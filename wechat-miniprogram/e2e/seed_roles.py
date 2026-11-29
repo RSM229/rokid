@@ -21,13 +21,14 @@ async def main():
         for username, name, role in ACCOUNTS:
             user = (await db.execute(select(User).where(User.username == username))).scalars().first()
             if not user:
-                user = User(username=username, name=name, role=role,
+                user = User(username=username, real_name=name, role=role, audit_status="approved",
                             password_hash=pwd_context.hash(PASSWORD), project_id=PROJECT_ID)
                 db.add(user)
                 await db.flush()
                 print("CREATED", username, role, user.id)
             else:
                 user.role = role
+                user.audit_status = "approved"
                 user.password_hash = pwd_context.hash(PASSWORD)
                 print("UPDATED", username, role, user.id)
             member = (await db.execute(select(ProjectMember).where(
