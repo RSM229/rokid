@@ -2408,7 +2408,7 @@ Page(themed({
           provider: selected?.provider,
           model: selected?.model,
         },
-        timeout: 60000,
+        timeout: 180000,
       })
       plan.request_id = plan.request_id || requestId
       return plan
@@ -3604,7 +3604,7 @@ Page(themed({
           provider: selModel?.provider || undefined,
           model: selModel?.model || undefined,
         },
-        timeout: 120000,
+        timeout: 180000,
       })
       // 🔴 2026-11-16 用户口径「识别的内容只保留到思考里，不需要写出来」：
       // 不再把 formatWatermark(wmFields) 逐项拼进对话。水印值仍由 wmFields /
@@ -4045,7 +4045,7 @@ Page(themed({
           provider: selectedModel?.provider,
           model: selectedModel?.model,
         },
-        timeout: 120000,
+        timeout: 180000,
       })
       this.updateAgentForm(messageIndex, current => ({ ...current, busy: false }))
       this.applyAgentReply(result, this.data.messages)
@@ -4131,7 +4131,7 @@ Page(themed({
           use_llm: true,
           knowledge_scope: this.data.knowledgeScope,
         },
-        timeout: 120000,
+        timeout: 180000,
       })
       let answer = result.answer || ''
       if (!answer && result.context_results?.length) {
@@ -4192,7 +4192,7 @@ Page(themed({
         provider: selModel?.provider || undefined,
         model: selModel?.model || undefined,
       },
-      timeout: 120000,
+      timeout: 180000,
     })
     this.activeChatAbort = abort
     try {
@@ -4468,7 +4468,7 @@ Page(themed({
       const res = await request<{ doc_id: number; title: string }>('/form-docs/generate', {
         method: 'POST',
         data: { record_id: recordId },
-        timeout: 60000,
+        timeout: 180000,
       })
       let archiveKbId = 0
       try {
@@ -4540,7 +4540,7 @@ Page(themed({
           history: [],
           mode: this.data.mode,
         },
-        timeout: 120000,
+        timeout: 180000,
       })
       const cards: AgentCard[] = result.cards && result.cards.length
         ? result.cards
@@ -5314,7 +5314,7 @@ Page(themed({
         previous_text: previousText,
         auto_time: autoTime || this.currentHm(),
       },
-      timeout: 120000,
+      timeout: 180000,
     })
   },
 
