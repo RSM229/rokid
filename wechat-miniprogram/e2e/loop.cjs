@@ -9,11 +9,12 @@
 const fs = require('fs')
 const path = require('path')
 const automator = require('miniprogram-automator')
+const { execFile } = require('child_process')
 const ROUTES = require('./routes.cjs')
 
 const CLI = process.env.MP_CLI || 'C:\\Program Files (x86)\\Tencent\\微信web开发者工具\\cli.bat'
 const PROJECT = process.env.MP_PROJECT || 'D:\\xm\\rokid\\wechat-miniprogram'
-const ROUNDS = Math.max(0, Number(process.env.MP_ROUNDS || 0)) // 0 = 无限
+const ROUNDS = Math.max(1, Number(process.env.MP_ROUNDS || 1)) // 默认跑一轮就停，修完再跑
 const REPEAT = Math.max(1, Number(process.env.MP_REPEAT || 1))
 const ONLY = (process.env.MP_ROUTE || '').split(',').map(s => s.trim()).filter(Boolean)
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -217,6 +218,7 @@ async function connect() {
         continue
       }
       writeReport()
+      execFile('D:/xm/rokid/cloud-backend/.venv/Scripts/python.exe', [path.join(__dirname, 'make_xlsx.py')], () => {})
       log(`第 ${round} 轮完成，报告已更新`)
     } while (!ROUNDS || round < ROUNDS)
   } catch (e) {
