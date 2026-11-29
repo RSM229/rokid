@@ -118,6 +118,8 @@ export interface ReviewPlan {
   serverRevision?: number
   conversationId?: string
   status?: 'draft' | 'confirmed' | 'executed'
+  /** 服务端校验问题（表式/必填/格式），客户端本地判定看不到这一层 */
+  serverIssues?: string[]
   executedRevision?: number | null
   executionResult?: ReviewExecutionResult | null
   /** 对话内解释证据冲突或需要确认的原因。 */
@@ -336,6 +338,7 @@ function fromServerPlan(result: ReviewPlanResponse): ReviewPlan {
     serverRevision: result.revision,
     conversationId: result.conversation_id,
     status: result.status,
+    serverIssues: Array.isArray(result.issues) ? result.issues : [],
     executedRevision: result.executed_revision == null ? null : Number(result.executed_revision),
     executionResult: result.execution_result || null,
     notices: Array.isArray(raw.notices) ? raw.notices.map(String) : [],
@@ -938,7 +941,9 @@ export function mergeEvents(plan: ReviewPlan, selectedIds: string[], newId: stri
 }
 
 export function reviewIssues(plan: ReviewPlan): string[] {
-  const issues: string[] = []
+  // 先带服务端问题：表式不可执行/格式不合法这类只有服务端知道，
+  // 不带上会出现「按钮能点、点了 422」或「确认后被当成补充」。
+  const issues: string[] = [...(plan.serverIssues || [])]
   if (!plan.requestText.trim()) issues.push('请补充本次工作要求')
   if (!plan.events.length) issues.push('尚未确定现场事项')
   if (plan.unassignedIds.length) issues.push(`${plan.unassignedIds.length} 张资料尚未分配`)

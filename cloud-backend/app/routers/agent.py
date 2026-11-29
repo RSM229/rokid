@@ -3045,7 +3045,7 @@ async def _agent_chat_impl(
                 )
 
     # 隐患类描述：确定性路由到 create_hazard（不依赖模型 actions）
-    if not tool and not str(args.get("record_type") or "").strip() and _hazard_intent(message):
+    if _hazard_intent(message) and tool in ("", "create_work_record"):
         tool = "create_hazard"
         args = {"description": message.strip()}
 
