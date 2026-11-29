@@ -68,7 +68,9 @@ def _set_cell_text(cell: _Cell, text: str, font_name: str | None = None, font_si
     font_name/font_size 传入时对写入的所有 run 显式设置字体（如官方样表的宋体 10pt），
     避免新 run 无 rPr 回退到文档默认字体导致与标签格式不一致。
     """
-    lines = [ln for ln in str(text).split("\n")]
+    # 分点内容「1. …；2. …」一律拆成多行（含历史旧数据），避免挤成一段
+    text = re.sub(r"；(?=\s*\d+[.、])", "\n", str(text or ""))
+    lines = [ln for ln in text.split("\n")]
     first = cell.paragraphs[0]
     # 删除首段之后的所有段落
     for p in cell.paragraphs[1:]:
@@ -2349,6 +2351,81 @@ def _fix_table_layout(doc: DocxDocument) -> None:
         el_layout.set(qn("w:type"), "fixed")
 
 
+def _split_numbered_in_doc(doc: DocxDocument) -> None:
+    """把文档内所有「；1. /；2.」分点转成软换行。
+
+    部分填充器直接写 cell.text / run.text，不经过 _set_cell_text；这里在保存前
+    统一扫一遍全部段落和单元格，保证「凡是分点都分行」覆盖所有渲染路径。
+    """
+    pattern = re.compile(r"；(?=\s*\d+[.、])")
+    placeholder = re.compile(r"：_{4,}|_{4,}|待核")
+
+    def _walk(para: Paragraph) -> None:
+        for run in para.runs:
+            if "；" in run.text:
+                run.text = pattern.sub("\n", run.text)
+            # 2026-11-28：文书里不出现 ____ 占位符，渲染前统一留空
+            if "____" in run.text or "待核" in run.text:
+                run.text = placeholder.sub("", run.text)
+
+    for para in doc.paragraphs:
+        _walk(para)
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                for para in cell.paragraphs:
+                    _walk(para)
+
+
+def _polish_typography(doc: DocxDocument) -> None:
+    """统一文书排版：字体合适、行距舒展，避免内容挤成一团。
+
+    官方省统表模板的字号（标签多为宋体 10.5pt）保持不动，只补齐缺失项：
+      ① 未显式设字号的 run → 宋体 10.5pt（值格此前回退默认字体，与标签不一致）；
+      ② 表格内段落行距 1.2 倍、段后 2pt；正文段落行距 1.35 倍、段后 6pt；
+      ③ 单元格垂直居中，上下内边距 3pt，内容不再贴着表格边线。
+    """
+    from docx.shared import Pt
+    from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+
+    def _polish_para(para: Paragraph, body: bool) -> None:
+        pf = para.paragraph_format
+        if pf.line_spacing is None or pf.line_spacing == 1.0:
+            pf.line_spacing = 1.35 if body else 1.2
+        if pf.space_after is None or pf.space_after == Pt(0):
+            pf.space_after = Pt(6 if body else 2)
+        for run in para.runs:
+            if run.font.size is None:
+                run.font.size = Pt(10.5)
+            if not run.font.name:
+                _apply_run_font(run, "宋体", run.font.size)
+
+    for para in doc.paragraphs:
+        _polish_para(para, body=True)
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                try:
+                    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                except Exception:  # noqa: BLE001
+                    pass
+                tc_pr = cell._tc.get_or_add_tcPr()
+                mar = tc_pr.find(qn("w:tcMar"))
+                if mar is None:
+                    mar = tc_pr.makeelement(qn("w:tcMar"), {})
+                    tc_pr.append(mar)
+                for side in ("top", "bottom"):
+                    el = mar.find(qn("w:" + side))
+                    if el is None:
+                        el = mar.makeelement(qn("w:" + side), {})
+                        mar.append(el)
+                    if not el.get(qn("w:w")):
+                        el.set(qn("w:w"), "60")  # 3pt
+                        el.set(qn("w:type"), "dxa")
+                for para in cell.paragraphs:
+                    _polish_para(para, body=False)
+
+
 def render_form(form_code: str, data: dict, output_dir: Path | None = None) -> Path:
     """按省统表模板渲染一份 docx，返回输出路径。
 
@@ -2434,6 +2511,9 @@ def render_form(form_code: str, data: dict, output_dir: Path | None = None) -> P
     # 统一附加现场影像：记录/文书关联的照片（attached_images/image_path 等），
     # 有图才加「附：现场影像」，无图不加床
     _append_images(doc, data)
+    # 分点统一分行 + 排版美化（2026-11-27 用户反馈）
+    _split_numbered_in_doc(doc)
+    _polish_typography(doc)
 
     out_dir = (output_dir or settings.export_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2467,10 +2547,12 @@ def _render_plain_docx(spec, data: dict, output_dir: Path | None) -> Path:
 
     # ---- 聚合类文书专门分支 ----
     if getattr(spec, "source", None) == "aggregate":
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
         title_p = doc.add_paragraph()
+        title_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         run = title_p.add_run(spec.name)
         run.bold = True
-        run.font.size = Pt(18)
+        run.font.size = Pt(16)
 
         meta_lines = [
             ("工程项目名称", data.get("project_name")),
@@ -2513,6 +2595,8 @@ def _render_plain_docx(spec, data: dict, output_dir: Path | None) -> Path:
             doc.add_paragraph(f"总监理工程师（签名）：{signer}")
 
         _append_images(doc, data)
+        _split_numbered_in_doc(doc)
+        _polish_typography(doc)
         out_dir = (output_dir or settings.export_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         import uuid
@@ -2522,10 +2606,12 @@ def _render_plain_docx(spec, data: dict, output_dir: Path | None) -> Path:
         return output
 
     # ---- 非聚合类：原白名单标签渲染 ----
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     title = doc.add_paragraph()
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = title.add_run(spec.name)
     run.bold = True
-    run.font.size = Pt(18)
+    run.font.size = Pt(16)
     labels = {"project_name": "工程项目名称", "doc_number": "编号", "date": "业务日期",
               "construction_unit": "施工单位", "supervision_org": "项目监理机构", "section": "部位",
               "notice_number": "安全隐患整改通知编号", "notice_date": "安全隐患整改通知日期",
@@ -2574,6 +2660,8 @@ def _render_plain_docx(spec, data: dict, output_dir: Path | None) -> Path:
     elif spec.form_code == "witness_record":
         doc.add_paragraph("见证取样人（签名）：________________    日期：________________")
     _append_images(doc, data)
+    _split_numbered_in_doc(doc)
+    _polish_typography(doc)
     out_dir = (output_dir or settings.export_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     import uuid

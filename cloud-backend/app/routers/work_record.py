@@ -1,4 +1,5 @@
 """工作记录路由 — 巡视/验收/见证/旁站"""
+import re
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, update, or_, exists
@@ -1946,6 +1947,26 @@ async def get_work_record(
         "approved_at": record.approved_at.isoformat() if record.approved_at else None,
         "created_at": record.created_at.isoformat() if record.created_at else None,
     }
+    # 详情正文同样不显示内部「待核」占位标记（与文书渲染 _strip_pending_markers
+    # 一致：已提取的实际值已替换掉对应项，未提取的用 ____ 留空，不虚构结论）。
+    # 2026-11-27 UI 复测发现：文书已清理，记录详情仍露出"坍落度抽查：待核"等字样。
+    for _k in ("station_content", "station_supervision_status"):
+        _v = detail.get(_k)
+        if isinstance(_v, str) and ("待核" in _v or "____" in _v):
+            # 2026-11-28：不显示 ____ 占位符，直接留空
+            _v = re.sub(r"（待核）", "", _v)
+            _v = re.sub(r"：待核", "", _v)
+            _v = re.sub(r"\(待核\)", "", _v)
+            _v = re.sub(r"：_{4,}", "", _v)
+            _v = re.sub(r"_{4,}", "", _v)
+            detail[_k] = _v
+    # 🔴 2026-11-27：凡是「1. …；2. …」分点内容一律拆成多行显示（含历史旧数据）。
+    # 前端 detail-value 是 white-space: pre-wrap，\n 会真正换行。
+    for _k in ("station_content", "station_supervision_status", "work_content",
+               "problems", "treatment", "acceptance_content", "remark"):
+        _v = detail.get(_k)
+        if isinstance(_v, str) and "；" in _v:
+            detail[_k] = re.sub(r"；(?=\s*\d+[.、])", "\n", _v)
     # 详情页按「字段清单」xlsx 生成的 FORMS 分组渲染；原有字段全部保留，
     # 这里只追加一个视图字段，不改任何既有取值。2026-11-16 用户「工作记录
     # 那里要根据我的字段来的」。
