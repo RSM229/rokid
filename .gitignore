@@ -173,3 +173,7 @@ wechat-miniprogram/project.private.config.json.*
 !/tmp/setup_local_backend.bat
 !/tmp/setup_local_backend.ps1
 !/tmp/verify_pz_rag.py
+
+# e2e
+wechat-miniprogram/e2e/node_modules/
+wechat-miniprogram/e2e/artifacts/
