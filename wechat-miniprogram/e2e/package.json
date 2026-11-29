@@ -1,0 +1,12 @@
+{
+  "name": "jianlitong-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "监理通小程序工作台 E2E 自动化（miniprogram-automator）",
+  "scripts": {
+    "test": "node runner.cjs"
+  },
+  "devDependencies": {
+    "miniprogram-automator": "^0.13.0"
+  }
+}

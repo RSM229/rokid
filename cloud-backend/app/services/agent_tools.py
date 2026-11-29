@@ -2072,7 +2072,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     # 四五轮填表（2026-11-05 15:07 用户实测「怎么还是填表」）。
     # 待定记录同样放行（A 层·零必填）：类型已明确「待定」时允许空内容落草稿，
     # 后续在 work 页补内容/贴标签（眼镜端创建待定记录本就不强制字段）。
-    if (not content and not section and not location) and raw_type not in ("验收", "待定"):
+    # 2026-11-29 真机：点「记录工作」这类纯目的词，内容被清空后仍落了一条
+    # 「待定｜未填写区域」的空草稿。没有内容、没有部位、也没有照片时不该建档。
+    if (not content and not section and not location) and (
+        raw_type not in ("验收", "待定") or not _pending_images
+    ):
         return _need_more(["记录内容或施工区域"], "请说明记录内容与位置，例如「3号楼二层，钢筋绑扎，天气晴」。")
 
     # 记录类型识别（A 层·jj 零必填 → 2026-11-24 改版）：识别不出时不再
