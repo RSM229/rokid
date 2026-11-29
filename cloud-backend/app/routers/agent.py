@@ -477,6 +477,17 @@ def _plan_evidence_count(plan: dict) -> int:
     return count
 
 
+_HAZARD_WORDS = ("隐患", "滑倒风险", "坠落风险", "触电风险", "坍塌风险", "存在安全风险", "有安全风险")
+_RECORD_TYPE_WORDS = ("巡视", "旁站", "验收", "见证", "平行检验", "安拆检查")
+
+def _hazard_intent(message: str) -> bool:
+    """确定性路由：描述现场隐患/风险时直接走 create_hazard。"""
+    text = str(message or "")
+    if any(word in text for word in _RECORD_TYPE_WORDS):
+        return False
+    return any(word in text for word in _HAZARD_WORDS)
+
+
 def _missing_record_type_reply(has_evidence: bool) -> str:
     """记录类型待选时的追问文案。
 
@@ -3032,6 +3043,11 @@ async def _agent_chat_impl(
                     args, prefill, rtype,
                     protected_keys=set(form_values) if structured_submit else None,
                 )
+
+    # 隐患类描述：确定性路由到 create_hazard（不依赖模型 actions）
+    if not tool and not str(args.get("record_type") or "").strip() and _hazard_intent(message):
+        tool = "create_hazard"
+        args = {"description": message.strip()}
 
     if tool:
         spec = agent_tools.TOOL_BY_NAME[tool]

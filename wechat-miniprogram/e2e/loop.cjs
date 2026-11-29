@@ -88,6 +88,19 @@ async function say(text, timeout = 180000) {
   throw new Error('等待回复超时')
 }
 
+
+async function waitForAssistant(pattern, timeout = 30000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    const d = await page.data()
+    const last = [...d.messages].reverse().find(m => m.role === 'assistant')
+    const text = String(last?.text || '')
+    if (pattern.test(text)) return text
+    await page.waitFor(1500)
+  }
+  return ''
+}
+
 async function runVariant(route, variant) {
   const record = { round, route: route.name, variant: variant.id, ok: false, reply: '', error: '', shot: '' }
   try {
@@ -97,7 +110,10 @@ async function runVariant(route, variant) {
       throw new Error(`未命中 ${variant.expect.join('/')}：${reply.slice(0, 80)}`)
     }
     if (route.confirm && variant.confirm !== false) {
-      const after = await say(route.confirm)
+      let after = await say(route.confirm)
+      if (!/已记录|已生成|已创建/.test(after)) {
+        after = await waitForAssistant(/已记录|已生成|已创建/, 30000) || after
+      }
       if (!/已记录|已生成|已创建/.test(after)) throw new Error(`确认后未生成：${after.slice(0, 80)}`)
       reply = after
     }
