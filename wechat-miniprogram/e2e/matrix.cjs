@@ -13,6 +13,7 @@ const CLI = process.env.MP_CLI || 'C:\\Program Files (x86)\\Tencent\\微信web�
 const PROJECT = process.env.MP_PROJECT || 'D:\\xm\\rokid\\wechat-miniprogram'
 const REPEAT = Math.max(1, Number(process.env.MP_REPEAT || 2))
 const ONLY = (process.env.MP_ROUTE || '').split(',').map(s => s.trim()).filter(Boolean)
+const ONLY_V = (process.env.MP_VARIANT || '').split(',').map(s => s.trim()).filter(Boolean)
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 const OUT = path.join(__dirname, 'artifacts', RUN_ID)
 
@@ -142,6 +143,7 @@ img{max-width:220px;border:1px solid #e5e9f0;border-radius:6px}</style></head><b
     const routes = ROUTES.filter(r => !ONLY.length || ONLY.includes(r.id))
     for (const route of routes) {
       for (const variant of route.variants) {
+        if (ONLY_V.length && !ONLY_V.includes(variant.id)) continue
         for (let rep = 1; rep <= REPEAT; rep += 1) {
           await runVariant(route, variant, rep)
         }
