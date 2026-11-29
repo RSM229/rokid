@@ -704,6 +704,10 @@ _AGENT_SYSTEM = """你是「广东建设智慧监理」工程监理智能助手�
 参数说明（只用于 facts/args 的字段命名）：
 {catalog}
 
+字段拆分通用规则：一句话里同时出现「工序」和「部位」时，部位只写部位（如 3号楼二层、
+k10-360段、dxw8-9段），工序写到对应工序字段（如 station_process、work_content），
+不要把工序和部位合并塞进 section。
+
 只输出一个 JSON 对象，不要输出任何其它文字、不要加代码块标记：
 {{"intent": "create_record|archive|analyze_hazard|query|generate_document|navigate|undo|dispatch|chat|clarify",
  "actions": [{{"id": "动作 id", "confidence": 0.0, "reason": "简短依据"}}],
