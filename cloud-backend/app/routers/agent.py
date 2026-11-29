@@ -3045,9 +3045,11 @@ async def _agent_chat_impl(
                 )
 
     # 隐患类描述：确定性路由到 create_hazard（不依赖模型 actions）
-    if _hazard_intent(message) and tool in ("", "create_work_record"):
+    logger.info("hazard-check msg=%r intent=%s tool=%r rt=%r", str(message)[:40], _hazard_intent(message), tool, args.get("record_type"))
+    if _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
         tool = "create_hazard"
         args = {"description": message.strip()}
+        logger.info("hazard-check routed to create_hazard")
 
     if tool:
         spec = agent_tools.TOOL_BY_NAME[tool]
