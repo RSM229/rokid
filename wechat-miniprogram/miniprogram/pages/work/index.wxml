@@ -204,13 +204,15 @@
   <!-- 详情弹窗 -->
   <view wx:if="{{showDetail}}" class="mask" bindtap="closeDetail"></view>
   <view wx:if="{{showDetail}}" class="detail-sheet" style="top: {{navHeight}}px;">
-    <view class="sheet-head">
+    <view class="detail-grip"></view>
+    <view class="sheet-head detail-head">
       <view class="title">{{detail.record_type || '隐患'}}记录详情</view>
-      <text class="close" bindtap="closeDetail">×</text>
+      <text class="close detail-close" bindtap="closeDetail">×</text>
     </view>
     <scroll-view scroll-y class="detail-scroll">
-      <!-- 基本信息 -->
-      <view class="detail-section">
+      <!-- 记录信息 -->
+      <view class="detail-section detail-meta">
+        <view class="detail-title">记录信息</view>
         <view class="detail-row"><text class="detail-label">状态</text><text class="detail-value status-tag {{detail.status === '已提交' ? 'ok' : ''}}">{{detail.status}}</text></view>
         <view class="detail-row"><text class="detail-label">业务项目</text><text class="detail-value">{{detail.project_name || detail.station_project_name || '未填写'}}</text></view>
         <view wx:if="{{detail.project_mismatch}}" class="detail-row"><text class="detail-label">水印项目</text><text class="detail-value">{{detail.watermark_project_name || '-'}}</text></view>
