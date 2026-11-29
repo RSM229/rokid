@@ -204,7 +204,6 @@
   <!-- 详情弹窗 -->
   <view wx:if="{{showDetail}}" class="mask" bindtap="closeDetail"></view>
   <view wx:if="{{showDetail}}" class="detail-sheet" style="top: {{navHeight}}px;">
-    <view class="detail-grip"></view>
     <view class="sheet-head detail-head">
       <view class="title">{{detail.record_type || '隐患'}}记录详情</view>
       <text class="close detail-close" bindtap="closeDetail">×</text>

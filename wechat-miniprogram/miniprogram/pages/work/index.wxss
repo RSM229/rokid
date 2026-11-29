@@ -243,9 +243,8 @@
 .doc-sheet-note{margin:0 32rpx 8rpx;padding:14rpx 18rpx;border-radius:12rpx;background:#f6f8fb;font-size: 22rpx;color:#4b5563;line-height: 1.5;}
 
 /* ---- 详情弹层视觉优化（2026-11-29） ---- */
-.detail-sheet { background: #f4f6f9; border-top: none; border-radius: 32rpx 32rpx 0 0; box-shadow: 0 -8rpx 32rpx rgba(17,19,26,0.08); }
-.detail-grip { width: 72rpx; height: 8rpx; margin: 16rpx auto 0; border-radius: 999rpx; background: rgba(17,19,26,0.12); }
-.detail-head { padding: 20rpx 32rpx 16rpx; }
+.detail-sheet { background: #f4f6f9; border-top: none; border-radius: 0; box-shadow: none; }
+.detail-head { padding: 24rpx 32rpx 12rpx; }
 .detail-head .title { font-size: 32rpx; font-weight: 600; color: #11131a; letter-spacing: 1rpx; }
 .detail-close { width: 56rpx; height: 56rpx; padding: 0; border-radius: 50%; background: rgba(17,19,26,0.06); color: #5b6675; font-size: 32rpx; line-height: 54rpx; text-align: center; }
 .detail-scroll { padding: 8rpx 24rpx calc(40rpx + env(safe-area-inset-bottom)); }
