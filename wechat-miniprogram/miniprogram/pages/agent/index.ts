@@ -1572,23 +1572,31 @@ Page(themed({
   async restorePendingReviewPlan(conversationId: string) {
     try {
       const plans = await listReviewPlans(conversationId)
-      const saved = plans.find(plan => plan.status === 'draft' || plan.status === 'confirmed')
+      // 已执行的计划也要恢复：否则用户从「工作记录」回来，最后一条只剩自己的消息，
+      // 看起来像助手根本没回复（2026-11-29 实测）。
+      const saved = plans.find(plan => ['draft', 'confirmed', 'executed'].includes(String(plan.status || '')))
       if (!saved?.serverId || this.data.messages.some(message => message.reviewPlan?.serverId === saved.serverId)) return
+      const executed = saved.status === 'executed'
+      const createdCount = Number(saved.executionResult?.created_count || 0)
       const issueList = reviewIssues(saved)
       this.addMessage({
         role: 'assistant',
         // 🔴 2026-11-26 用户「恢复草稿吐一长串缺项不智能」：
         // 不再把 issueList.join('；') 整串塞进气泡（字段清单只有内部判定用）。
         // 每条issue会由下方 reviewPlan 卡片的「待确认」区逐项呈现，文字只做自然承接。
-        text: '接着上次那笔记录继续写，我把已经记好的都留着了。你把卡片里标出来的项补一下就行，不方便也可以先跳过。',
+        text: executed
+          ? `这次整理已生成正式记录${createdCount ? `（${createdCount} 条）` : ''}，可在「工作记录」里查看。`
+          : '接着上次那笔记录继续写，我把已经记好的都留着了。你把卡片里标出来的项补一下就行，不方便也可以先跳过。',
         reviewPlan: saved,
         reviewEvents: this.inlineReviewEvents(saved),
         reviewUnassignedEvidence: this.inlineReviewUnassignedEvidence(saved),
         reviewMergeSelection: [],
         reviewEventOptions: this.inlineReviewEventOptions(saved),
         reviewIssues: issueList,
-        reviewCanConfirm: issueList.length === 0,
-        reviewResult: issueList.length ? '尚未生成正式记录：请先处理上方待确认项。' : '',
+        reviewCanConfirm: !executed && issueList.length === 0,
+        reviewResult: executed
+          ? '已生成正式记录。'
+          : (issueList.length ? '尚未生成正式记录：请先处理上方待确认项。' : ''),
         reviewProgress: this.reviewProgress(saved),
       })
     } catch {
