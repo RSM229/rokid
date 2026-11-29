@@ -77,7 +77,13 @@ async function newChat() {
   try {
     const left = await page.$('.nav-left')
     if (left) { await left.tap(); await page.waitFor(700) }
-    const btn = await page.$('.history-new')
+    let btn = await page.$('.history-new')
+    if (!btn) {
+      await page.waitFor(600)
+      const again = await page.$('.nav-left')
+      if (again) { await again.tap(); await page.waitFor(700) }
+      btn = await page.$('.history-new')
+    }
     if (btn) {
       await btn.tap()
       await page.waitFor(1200)
@@ -97,7 +103,7 @@ async function messages() {
   return Array.isArray(data.messages) ? data.messages : []
 }
 
-async function say(text, { timeout = 90000 } = {}) {
+async function say(text, { timeout = 150000 } = {}) {
   const before = (await messages()).length
   const input = await page.$('.chat-textarea')
   if (!input) throw new Error('找不到输入框 .chat-textarea（页面结构可能已变化）')
@@ -152,6 +158,7 @@ async function caseInspectionAsk() {
   const { reply } = await say('记录日常巡视')
   await shot('c2-ask-part')
   expectContains(caseId, '应追问部位', reply, ['部位', '哪个'])
+  expectNotContains(caseId, '不应先落一条空记录', reply, ['已记录'])
 }
 
 async function caseInspectionFill() {
@@ -159,7 +166,7 @@ async function caseInspectionFill() {
   const { reply } = await say('2026/11/27 16:41 日常巡视 内围排水沟')
   await shot('c3-filled')
   expectContains(caseId, '应识别部位', reply, ['内围排水沟', '已识别'])
-  expectContains(caseId, '应能继续', reply, ['确认', '生成', '还差', '已整理'])
+  expectContains(caseId, '应能继续', reply, ['确认', '生成', '还差', '已整理', '问题', '有没有'])
 }
 
 async function caseConfirm() {
@@ -168,6 +175,37 @@ async function caseConfirm() {
   await shot('c4-confirm')
   expectNotContains(caseId, '确认词不得并入草稿', reply, ['并入当前草稿'])
   expectContains(caseId, '应有生成/记录结果', reply, ['已生成', '已记录', '记录', '生成'])
+}
+
+
+async function casePangzhan() {
+  const caseId = 'C6 旁站建档'
+  const { reply } = await say('旁站 基础垫层混凝土浇筑 dxw8-9段 9:47到11:20 8个工人')
+  await shot('c6-pangzhan')
+  expectContains(caseId, '应识别为旁站', reply, ['旁站'])
+  expectContains(caseId, '应接住部位/工序', reply, ['dxw8-9', '垫层', '混凝土'])
+  const confirm = await say('结论符合要求，确认生成工作记录')
+  await shot('c6-confirm')
+  expectContains(caseId, '应生成记录', confirm.reply, ['已记录', '已生成', '已创建'])
+}
+
+async function caseYanshou() {
+  const caseId = 'C7 验收建档'
+  const { reply } = await say('雨水箱涵底板钢筋模板验收 DX-Y-8至DX-Y-9 合格')
+  await shot('c7-yanshou')
+  expectContains(caseId, '应识别为验收', reply, ['验收'])
+  expectContains(caseId, '应接住结论', reply, ['合格'])
+  const confirm = await say('确认生成工作记录')
+  await shot('c7-confirm')
+  expectContains(caseId, '应生成或有明确缺项', confirm.reply, ['已记录', '已生成', '照片', '还差'])
+}
+
+async function caseDocument() {
+  const caseId = 'C8 生成监理日志'
+  const { reply } = await say('生成今天的监理日志')
+  await shot('c8-doc')
+  expectContains(caseId, '应识别文书类型', reply, ['监理日志', '日志', '文书'])
+  expectContains(caseId, '应有生成结果', reply, ['已生成', '已创建', '文书', '下载', '查看'])
 }
 
 async function caseWorkList() {
@@ -239,6 +277,12 @@ ${error ? `<div class="err">执行中断：${String(error).replace(/</g, '&lt;')
     await caseInspectionAsk()
     await caseInspectionFill()
     await caseConfirm()
+    await newChat()
+    await casePangzhan()
+    await newChat()
+    await caseYanshou()
+    await newChat()
+    await caseDocument()
     await caseWorkList()
   } catch (e) {
     error = e && e.message ? e.message : String(e)

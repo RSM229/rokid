@@ -193,6 +193,34 @@ _PURPOSE_ONLY_WORDS = (
 )
 
 
+
+_PLACEHOLDER_WORDS = (
+    "日常", "常规", "例行", "今天", "今日", "现在", "一次", "现场",
+    "记录", "工作", "一下", "帮我", "给我", "请", "整理", "生成", "创建", "新建", "的", "吧",
+)
+
+
+def _content_is_placeholder(text: str, record_type: str) -> bool:
+    """内容是否只是「类型词 + 目的词/时间词」，没有真正的现场描述。
+
+    2026-11-29 E2E 实测：「记录日常巡视」落了一条 content=日常巡视、无部位无时间的
+    空记录。这里按记录类型的名称/别名（RECORD_TYPES 数据）剥掉类型词，再剥通用目的词，
+    剩下的才是「内容」；剩不下东西就当没内容，交给追问。
+    """
+    rest = str(text or "")
+    if not rest.strip():
+        return True
+    from app.services.agent_request_plan import RECORD_TYPES as _TYPE_SPECS
+
+    aliases = [record_type] if record_type else []
+    config = _TYPE_SPECS.get(record_type) or {}
+    aliases.extend(config.get("aliases") or ())
+    for alias in sorted({str(a) for a in aliases if a}, key=len, reverse=True):
+        rest = rest.replace(alias, "")
+    for word in sorted(_PLACEHOLDER_WORDS, key=len, reverse=True):
+        rest = rest.replace(word, "")
+    return not rest.strip()
+
 def is_purpose_only(text: str) -> bool:
     """整句只是「记录工作 / 工作」这类目的词，不是工作内容。
 
@@ -1987,9 +2015,9 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     if content:
         content = multi_image_split.scrub_watermark_noise(content)
         content = multi_image_split.scrub_reading_noise(content)
-    # 用户只说了「记录工作 / 工作」这类目的词时，不能当成工作内容落库
-    # （2026-11-27 真机：点「记录工作」生成了一条「待定｜未填写区域 内容：工作」的空记录）。
-    if content and is_purpose_only(content):
+    # 用户只说了「记录工作 / 日常巡视」这类类型词+目的词时，不能当成工作内容落库
+    # （2026-11-27/29 真机：空记录内容分别是「工作」「日常巡视」）。
+    if content and _content_is_placeholder(content, _norm_record_type(str(args.get("record_type") or ""))):
         content = ""
         args["work_content"] = ""
         args["content"] = ""
@@ -2003,6 +2031,15 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         section = str(args.get("station_part") or args.get("station_location")
                       or args.get("acceptance_section") or args.get("work_area") or "").strip()
         if section:
+            args["section"] = section
+    # 旁站句子里「工序 + 部位」常连在一起（「基础垫层混凝土浇筑 dxw8-9段」），
+    # 模型会把工序也塞进 section。工序已经单独抽到 station_process 时，
+    # 从 section 里剥离它，只留部位——不针对某句话，按已有字段做拆分。
+    _process_text = str(args.get("station_process") or "").strip()
+    if section and _process_text and _process_text in section:
+        _rest = section.replace(_process_text, "").strip(" ，,、;；")
+        if _rest:
+            section = _rest
             args["section"] = section
     location = str(args.get("location") or "").strip()
     # 内容同理：工序/作业描述兜底 work_content

@@ -68,3 +68,13 @@ def test_purpose_only_text_is_not_a_record_content():
     assert is_purpose_only("记录今天工作")
     assert not is_purpose_only("三层梁板钢筋绑扎")
     assert not is_purpose_only("沟槽开挖，10 个工人")
+
+
+def test_placeholder_content_is_detected_by_type_aliases():
+    """「日常巡视」这类只有类型词的内容，不能当工作内容落库。"""
+    from app.services.agent_tools import _content_is_placeholder
+
+    assert _content_is_placeholder("日常巡视", "巡视")
+    assert _content_is_placeholder("记录工作", "待定")
+    assert not _content_is_placeholder("日常巡视内围排水沟", "巡视")
+    assert not _content_is_placeholder("沟槽开挖，10 个工人", "巡视")
