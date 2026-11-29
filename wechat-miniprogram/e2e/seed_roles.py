@@ -3,6 +3,7 @@
 """
 import asyncio
 from sqlalchemy import select, text
+import app.models  # noqa: F401  注册全部 mapper
 from app.db import async_session
 from app.models.user import User, UserRole
 from app.models.project_member import ProjectMember
