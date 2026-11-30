@@ -55,7 +55,7 @@ async function openAgent() {
   await page.waitFor(600)
 }
 
-async function switchToLocalModel() {
+async function switchToCloudModel() {
   try {
     const chip = await page.$('.model-chip')
     if (!chip) return
@@ -63,11 +63,11 @@ async function switchToLocalModel() {
     await page.waitFor(500)
     const items = await page.$$('.model-menu-item')
     const target = (await Promise.all(items.map(async it => ({ it, m: await it.attribute('data-model') }))))
-      .find(x => x.m === 'deepseek-v4.1-flash')
+      .find(x => x.m === 'deepseek-v4.1-flash-1017')
     if (!target) { await chip.tap(); return }
     await target.it.tap()
     await page.waitFor(600)
-    log({ action: '切换模型', detail: '本地 DS V4.1（deepseek-v4.1-flash）', ok: true })
+    log({ action: '切换模型', detail: '云端 DS V4.1（deepseek-v4.1-flash-1017）', ok: true })
   } catch (e) {
     log({ action: '切换模型', detail: '跳过：' + e.message, ok: null })
   }
@@ -270,7 +270,7 @@ ${error ? `<div class="err">执行中断：${String(error).replace(/</g, '&lt;')
     }
     await openAgent()
     await shot('00-agent-home')
-    await switchToLocalModel()
+    await switchToCloudModel()
     await newChat()
     await caseRecordWorkEmpty()
     await newChat()
