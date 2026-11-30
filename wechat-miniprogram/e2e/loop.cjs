@@ -9,11 +9,12 @@
 const fs = require('fs')
 const path = require('path')
 const automator = require('miniprogram-automator')
+const { execFile } = require('child_process')
 const ROUTES = require('./routes.cjs')
 
 const CLI = process.env.MP_CLI || 'C:\\Program Files (x86)\\Tencent\\微信web开发者工具\\cli.bat'
 const PROJECT = process.env.MP_PROJECT || 'D:\\xm\\rokid\\wechat-miniprogram'
-const ROUNDS = Math.max(0, Number(process.env.MP_ROUNDS || 0)) // 0 = 无限
+const ROUNDS = Math.max(1, Number(process.env.MP_ROUNDS || 1)) // 默认跑一轮就停，修完再跑
 const REPEAT = Math.max(1, Number(process.env.MP_REPEAT || 1))
 const ONLY = (process.env.MP_ROUTE || '').split(',').map(s => s.trim()).filter(Boolean)
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -46,13 +47,13 @@ async function openAgent() {
   await page.waitFor(500)
 }
 
-async function switchToLocalModel() {
+async function switchToCloudModel() {
   try {
     await (await page.$('.model-chip')).tap()
     await page.waitFor(500)
     const items = await page.$$('.model-menu-item')
     const target = (await Promise.all(items.map(async it => ({ it, m: await it.attribute('data-model') }))))
-      .find(x => x.m === 'deepseek-v4.1-flash')
+      .find(x => x.m === 'deepseek-v4.1-flash-1017')
     if (target) { await target.it.tap(); await page.waitFor(600) }
     else { await (await page.$('.model-chip')).tap() }
   } catch { /* 保持默认 */ }
@@ -88,6 +89,19 @@ async function say(text, timeout = 180000) {
   throw new Error('等待回复超时')
 }
 
+
+async function waitForAssistant(pattern, timeout = 30000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    const d = await page.data()
+    const last = [...d.messages].reverse().find(m => m.role === 'assistant')
+    const text = String(last?.text || '')
+    if (pattern.test(text)) return text
+    await page.waitFor(1500)
+  }
+  return ''
+}
+
 async function runVariant(route, variant) {
   const record = { round, route: route.name, variant: variant.id, ok: false, reply: '', error: '', shot: '' }
   try {
@@ -97,7 +111,10 @@ async function runVariant(route, variant) {
       throw new Error(`未命中 ${variant.expect.join('/')}：${reply.slice(0, 80)}`)
     }
     if (route.confirm && variant.confirm !== false) {
-      const after = await say(route.confirm)
+      let after = await say(route.confirm)
+      if (!/已记录|已生成|已创建/.test(after)) {
+        after = await waitForAssistant(/已记录|已生成|已创建/, 30000) || after
+      }
       if (!/已记录|已生成|已创建/.test(after)) throw new Error(`确认后未生成：${after.slice(0, 80)}`)
       reply = after
     }
@@ -155,7 +172,7 @@ async function reconnect() {
     try {
       mp = await connect()
       await openAgent()
-      await switchToLocalModel()
+      await switchToCloudModel()
       blocked = false
       log('重连成功')
       return true
@@ -178,7 +195,7 @@ async function connect() {
   try {
     mp = await connect()
     await openAgent()
-    await switchToLocalModel()
+    await switchToCloudModel()
     const routes = ROUTES.filter(r => !ONLY.length || ONLY.includes(r.id))
     do {
       round += 1
@@ -201,6 +218,7 @@ async function connect() {
         continue
       }
       writeReport()
+      execFile('D:/xm/rokid/cloud-backend/.venv/Scripts/python.exe', [path.join(__dirname, 'make_xlsx.py')], () => {})
       log(`第 ${round} 轮完成，报告已更新`)
     } while (!ROUNDS || round < ROUNDS)
   } catch (e) {

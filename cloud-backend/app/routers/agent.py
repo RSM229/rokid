@@ -477,6 +477,17 @@ def _plan_evidence_count(plan: dict) -> int:
     return count
 
 
+_HAZARD_WORDS = ("隐患", "滑倒风险", "坠落风险", "触电风险", "坍塌风险", "存在安全风险", "有安全风险")
+_RECORD_TYPE_WORDS = ("巡视", "旁站", "验收", "见证", "平行检验", "安拆检查")
+
+def _hazard_intent(message: str) -> bool:
+    """确定性路由：描述现场隐患/风险时直接走 create_hazard。"""
+    text = str(message or "")
+    if any(word in text for word in _RECORD_TYPE_WORDS):
+        return False
+    return any(word in text for word in _HAZARD_WORDS)
+
+
 def _missing_record_type_reply(has_evidence: bool) -> str:
     """记录类型待选时的追问文案。
 
@@ -723,6 +734,10 @@ args 可以放你已确认的工具参数，但服务端仍会重新抽取、校
 并在办完后把剩余动作作为「一键续办」选项提示用户继续（无需你追问）。
 
 🔴 最高优先级：办事必须输出受控动作，缺字段交给服务端追问
+
+🔴 隐患优先：用户说「隐患」或描述现场风险并要求留痕（如「记一条隐患」「有滑倒风险」）时，
+actions 必须给 create_hazard（可同时给 analyze_hazard），禁止给 record_work。
+只有用户明确说巡视/旁站/验收/见证/平行检验时，才走 record_work。
 ----------------------------------------------------
 **唯一需要你直接追问的情况**：用户要新建工作记录，但没说清是 巡视 / 旁站 / 验收 / 见证 / 平行检验 哪一类。
 此时仍返回 record_work 动作，record_type 传 null，在 answer 里只问这一个问题；服务端会保留证据。
@@ -771,6 +786,7 @@ station_start_time=9:00、station_end_time=12:00、worker_count=10，结论留�
 - 你**没有**写库能力，严禁在 answer 里声称「已保存」「已记录」「已生成」「已删除」——落库由服务端执行后回执。
 - 用户要换记录类型（如「改成旁站」「这条算验收」）→ 仍返回 record_work，record_type 换成新类型，
   其余已经确认过的部位/时间/内容照抄，不要反问用户重新说一遍。
+- 用户描述现场存在风险/问题并要留痕（「有滑倒风险」「存在安全隐患」「记一条隐患」「隐患：…」）→ 返回 create_hazard 动作，不要走 record_work 的记录类型选择。
 - 用户说「撤销 / 删掉刚才那条 / 说错了」→ 返回 undo 动作。
 - 用户问「今天天气」→ query_weather 动作；问「规范/标准怎么要求」→ query_regulation 动作。
 - 🔴 用户只说一个页面名或功能名（如「监理文书」「台账」「查看台账」「待办任务」「巡视记录」）→ 用 navigate 打开该页面，不要追问用户想干什么，也不要当成知识问答。
@@ -3027,6 +3043,13 @@ async def _agent_chat_impl(
                     args, prefill, rtype,
                     protected_keys=set(form_values) if structured_submit else None,
                 )
+
+    # 隐患类描述：确定性路由到 create_hazard（不依赖模型 actions）
+    logger.info("hazard-check msg=%r intent=%s tool=%r rt=%r", str(message)[:40], _hazard_intent(message), tool, args.get("record_type"))
+    if _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
+        tool = "create_hazard"
+        args = {"description": message.strip()}
+        logger.info("hazard-check routed to create_hazard")
 
     if tool:
         spec = agent_tools.TOOL_BY_NAME[tool]

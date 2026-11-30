@@ -34,13 +34,13 @@ async function openAgent() {
   await page.waitFor(500)
 }
 
-async function switchToLocalModel() {
+async function switchToCloudModel() {
   try {
     await (await page.$('.model-chip')).tap()
     await page.waitFor(500)
     const items = await page.$$('.model-menu-item')
     const target = (await Promise.all(items.map(async it => ({ it, m: await it.attribute('data-model') }))))
-      .find(x => x.m === 'deepseek-v4.1-flash')
+      .find(x => x.m === 'deepseek-v4.1-flash-1017')
     if (!target) { await (await page.$('.model-chip')).tap(); return }
     await target.it.tap()
     await page.waitFor(600)
@@ -79,6 +79,19 @@ async function say(text, timeout = 150000) {
   throw new Error('等待回复超时')
 }
 
+
+async function waitForAssistant(pattern, timeout = 30000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    const d = await page.data()
+    const last = [...d.messages].reverse().find(m => m.role === 'assistant')
+    const text = String(last?.text || '')
+    if (pattern.test(text)) return text
+    await page.waitFor(1500)
+  }
+  return ''
+}
+
 async function runVariant(route, variant, rep) {
   const record = { route: route.name, variant: variant.id, rep, ok: false, reply: '', error: '', shot: '' }
   try {
@@ -87,7 +100,10 @@ async function runVariant(route, variant, rep) {
     const hit = variant.expect.some(w => reply.includes(w))
     if (!hit) throw new Error(`未命中 ${variant.expect.join('/')}：${reply.slice(0, 80)}`)
     if (route.confirm && variant.confirm !== false) {
-      const after = await say(route.confirm)
+      let after = await say(route.confirm)
+      if (!/已记录|已生成|已创建/.test(after)) {
+        after = await waitForAssistant(/已记录|已生成|已创建/, 30000) || after
+      }
       if (!/已记录|已生成|已创建/.test(after)) throw new Error(`确认后未生成：${after.slice(0, 80)}`)
       reply = after
     }
@@ -139,7 +155,7 @@ img{max-width:220px;border:1px solid #e5e9f0;border-radius:6px}</style></head><b
     mp = process.env.MP_WS ? await automator.connect({ wsEndpoint: process.env.MP_WS })
       : await automator.launch({ cliPath: CLI, projectPath: PROJECT, port: 9420 })
     await openAgent()
-    await switchToLocalModel()
+    await switchToCloudModel()
     const routes = ROUTES.filter(r => !ONLY.length || ONLY.includes(r.id))
     for (const route of routes) {
       for (const variant of route.variants) {
