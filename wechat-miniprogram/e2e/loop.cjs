@@ -47,13 +47,13 @@ async function openAgent() {
   await page.waitFor(500)
 }
 
-async function switchToLocalModel() {
+async function switchToCloudModel() {
   try {
     await (await page.$('.model-chip')).tap()
     await page.waitFor(500)
     const items = await page.$$('.model-menu-item')
     const target = (await Promise.all(items.map(async it => ({ it, m: await it.attribute('data-model') }))))
-      .find(x => x.m === 'deepseek-v4.1-flash')
+      .find(x => x.m === 'deepseek-v4.1-flash-1017')
     if (target) { await target.it.tap(); await page.waitFor(600) }
     else { await (await page.$('.model-chip')).tap() }
   } catch { /* 保持默认 */ }
@@ -172,7 +172,7 @@ async function reconnect() {
     try {
       mp = await connect()
       await openAgent()
-      await switchToLocalModel()
+      await switchToCloudModel()
       blocked = false
       log('重连成功')
       return true
@@ -195,7 +195,7 @@ async function connect() {
   try {
     mp = await connect()
     await openAgent()
-    await switchToLocalModel()
+    await switchToCloudModel()
     const routes = ROUTES.filter(r => !ONLY.length || ONLY.includes(r.id))
     do {
       round += 1

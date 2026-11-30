@@ -34,13 +34,13 @@ async function openAgent() {
   await page.waitFor(500)
 }
 
-async function switchToLocalModel() {
+async function switchToCloudModel() {
   try {
     await (await page.$('.model-chip')).tap()
     await page.waitFor(500)
     const items = await page.$$('.model-menu-item')
     const target = (await Promise.all(items.map(async it => ({ it, m: await it.attribute('data-model') }))))
-      .find(x => x.m === 'deepseek-v4.1-flash')
+      .find(x => x.m === 'deepseek-v4.1-flash-1017')
     if (!target) { await (await page.$('.model-chip')).tap(); return }
     await target.it.tap()
     await page.waitFor(600)
@@ -155,7 +155,7 @@ img{max-width:220px;border:1px solid #e5e9f0;border-radius:6px}</style></head><b
     mp = process.env.MP_WS ? await automator.connect({ wsEndpoint: process.env.MP_WS })
       : await automator.launch({ cliPath: CLI, projectPath: PROJECT, port: 9420 })
     await openAgent()
-    await switchToLocalModel()
+    await switchToCloudModel()
     const routes = ROUTES.filter(r => !ONLY.length || ONLY.includes(r.id))
     for (const route of routes) {
       for (const variant of route.variants) {
