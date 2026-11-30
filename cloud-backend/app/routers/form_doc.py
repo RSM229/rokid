@@ -279,9 +279,12 @@ def _strip_pending_markers(text: str) -> str:
     既不虚构"符合要求"结论，也不留刺眼的"待核"（2026-11-27 用户反馈）。
     """
     s = str(text or "")
-    s = re.sub(r"（待核）", "____", s)
-    s = re.sub(r"：待核", "：____", s)
-    s = re.sub(r"\(待核\)", "____", s)
+    # 🔴 2026-11-28：用户要求文书里不要出现 ____ 占位符，直接留空
+    s = re.sub(r"（待核）", "", s)
+    s = re.sub(r"：待核", "", s)
+    s = re.sub(r"\(待核\)", "", s)
+    s = re.sub(r"：_{4,}", "", s)
+    s = re.sub(r"_{4,}", "", s)
     return s
 
 
@@ -330,8 +333,12 @@ def _content_from_record(
         "weather": record.weather or "",
         "remark": record.remark or "",
         "construction_unit": str(business.get("construction_unit") or ""),
-        "problems": problem_text(record),
-        "handling": record.treatment or "",
+        # 用户明确说了「符合要求/无异常」但没说具体问题时，按字段表 kind=ask
+        # 落进「旁站发现的问题及处理情况」；处理意见无则记「无」（无问题需处理）。
+        "problems": problem_text(record) or str(record.station_conclusion or "").strip(),
+        "handling": record.treatment or (
+            "无" if (problem_text(record) or str(record.station_conclusion or "").strip()) else ""
+        ),
         "treatment": record.treatment or "",
         "owner_unit": str(business.get("owner_unit") or extracted.get("owner_unit") or ""),
         "construction_unit": str(business.get("construction_unit") or extracted.get("construction_unit") or ""),
@@ -378,7 +385,9 @@ def _content_from_record(
             # station_supervision_status，市政填充器读 supervision）。
             "content": _strip_pending_markers(record.station_content or work_content or extracted_content or ""),
             "conclusion": record.station_conclusion or "",
-            "problems": problem_text(record),
+            # 旁站分支会覆盖 base 的 problems，这里同样用「结论」兜底：
+            # 用户说了「符合要求/无异常」即无发现问题，按字段表落进问题栏。
+            "problems": problem_text(record) or str(record.station_conclusion or "").strip(),
             "supervision": _strip_pending_markers(record.station_supervision_status or record.station_content or ""),
             "supervision_status": _strip_pending_markers(record.station_supervision_status or ""),
         })

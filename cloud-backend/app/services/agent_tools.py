@@ -2288,12 +2288,20 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                 "mechanical": "机械", "safety_onsite": "安全员",
             }.get(key, key)
             _supervision = re.sub(
-                rf"([^；]*{re.escape(_alias)}[^；]*?)：待核",
+                rf"([^\n]*{re.escape(_alias)}[^\n]*?)：待核",
                 lambda m: m.group(1) + f"：{val}（已提取）",
                 _supervision,
             )
         if not str(args.get("station_supervision_status") or "").strip():
             args["station_supervision_status"] = _supervision
+        # 🔴 2026-11-30：监理情况=检查事实，结论=对事实的判断，两者不能混。
+        # 「符合要求/无异常」是对监理情况的判断，落到「发现问题及处理情况」
+        # (problems) 栏表示未发现问题；绝不拼进 station_supervision_status。
+        _conclusion = str(args.get("station_conclusion") or "").strip()
+        if _conclusion:
+            _problems = str(args.get("problems") or "").strip()
+            if not _problems:
+                args["problems"] = _conclusion
 
         # 🔴 施工情况正文 = 用户原话，不再拼范本检查项清单。
         # 范本检查项（"【内置模板·施工情况核查要点（待核）】1. …待核"）是给用户看的
@@ -2767,7 +2775,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     if _agent_images:
         reply += f"\n本轮 {len(_agent_images)} 张现场照片已挂到这条记录，无需重复上传。"
     else:
-        reply += "\n现场照片可以直接在下方表单里添加（可选，自动加水印挂到这条记录）。"
+        reply += "\n现场照片可点下方「+」选择相册或拍摄（可选，自动加水印挂到这条记录）。"
     return _ok(
         reply,
         card={

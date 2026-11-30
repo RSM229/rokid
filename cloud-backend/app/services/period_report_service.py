@@ -514,6 +514,7 @@ async def generate_supervision_log(
                 "doc_number": (existing.content or {}).get("doc_number", ""),
                 "status": existing.status,
                 "pdf_url": existing.pdf_path,
+                "docx_url": existing.docx_path,
                 "skipped": True,
                 "summary": {"reason": "当日日志已存在"},
             }
@@ -918,8 +919,8 @@ async def generate_supervision_log(
             pdf_filename = f"doc_{doc.id}_{diary_suffix}_{target_date.isoformat()}.pdf"
             pdf_path = settings.export_dir / pdf_filename
             await asyncio.to_thread(convert_docx_to_pdf, str(docx_out), str(pdf_path))
-            docx_out.unlink(missing_ok=True)
-            doc.docx_path = None  # docx 已删（中间产物），清空悬空引用，防 Word 下载 404
+            # 2026-11-29：日报 docx 不再是中间产物，与周报/月报一样保留，
+            # 让用户可下载 Word（纯 PDF 无法编辑/导出）。
             doc.pdf_path = f"/exports/{pdf_filename}"
             await db.commit()
         except Exception as exc:  # noqa: BLE001
@@ -953,6 +954,7 @@ async def generate_supervision_log(
         "doc_number": content["doc_number"],
         "status": doc.status,
         "pdf_url": doc.pdf_path,
+        "docx_url": doc.docx_path,
         "markdown_url": doc.markdown_path,
         "skipped": False,
         "work_count": summary["work_records"],
