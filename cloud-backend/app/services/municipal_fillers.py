@@ -115,7 +115,8 @@ def fill_shijian_24_rizhi(doc, data: dict) -> None:
         wd = _norm_weekday(data.get("weekday") or _WEEKDAY_CN[date_val.weekday()])
         if wd:
             _insert_after_text(r2.cells[1].paragraphs, "星期：", wd)
-    weather = str(data.get("weather") or "").strip()
+    # 聚合报告（日/周/月）用 weather_morning 等键，省统表用 weather，兼容两者
+    weather = str(data.get("weather") or data.get("weather_morning") or "").strip()
     if weather:
         _insert_after_text(r2.cells[2].paragraphs, "天气：", weather)
     # 模板 R2 col3 本身已含「℃」占位（最高气温：℃   最低气温：℃），
@@ -152,13 +153,26 @@ def fill_shijian_24_rizhi(doc, data: dict) -> None:
         (12, "监理主要工作、活动（会议、指令、文件、检查等）、存在问题；", "content_supervision"),
         (13, "设计变更、工程洽商情况：", "content_change"),
     )
+    # 聚合报告（period_report_service）产出的 section 键与省统表 content_* 键不同，
+    # 这里做兜底映射，避免日/周/月报渲染成空表（2026-11-29）。
+    _aggregate_fallback = {
+        "content_inspection": ("content_inspection", "problems_section"),
+        "content_quality": ("content_quality", "acceptance_section"),
+        "content_material": ("content_material", "material_section"),
+        "content_safety": ("content_safety", "construction_progress"),
+        "content_personnel": ("content_personnel", "meeting_section"),
+        "content_supervision": ("content_supervision", "supervision_section", "construction_progress"),
+        "content_change": ("content_change", "other_section"),
+    }
     for ri, label, key in content_areas:
-        val = data.get(key)
+        val = next((data.get(k) for k in _aggregate_fallback[key]
+                    if data.get(k) and str(data.get(k)).strip()), "")
         if val:
             _append_after_label(table.rows[ri].cells[0], label, str(val))
 
     # 其它重要事项 + 总监/填表人/日期（R14 同格）
-    other = str(data.get("content_other") or "").strip()
+    other = str(data.get("content_other") or data.get("other_section")
+                or data.get("other_work_section") or "").strip()
     r14 = table.rows[14]
     if other:
         _append_after_label(r14.cells[0], "其它重要事项：", other)
@@ -190,19 +204,31 @@ def fill_shijian_9_pangzhan(doc, data: dict) -> None:
                        "单位（子单位）工程名称：", str(data.get("project_name") or ""))
 
     # R1：col0 旁站日期：标签 | col1-4 年 月 日占位 | col5-8 星期： | col9-12 旁站时气候：
+    def _cell_by_label(label: str):
+        """合并单元格导致网格列号不可靠，按标签文字找单元格。"""
+        trs = table._tbl.findall(qn("w:tr"))
+        if len(trs) <= 1:
+            return None
+        for tc in trs[1].findall(qn("w:tc")):
+            cell = _Cell(tc, table)
+            if label in cell.text:
+                return cell
+        return None
+
     date_val = _coerce_datetime(data.get("station_date") or data.get("date"))
     if hasattr(date_val, "strftime"):
         c = _cell_at(table, 1, 1)
         if c is not None:
-            _fill_date_cell(c, date_val)
+            # 模板把年/月/日拆成三段（三行），合并成一行显示
+            _set_cell_text(c, f"{date_val.year}年{date_val.month}月{date_val.day}日")
     wd = _norm_weekday(data.get("weekday") or (date_val.weekday() if hasattr(date_val, "weekday") else None))
     if wd:
-        c = _cell_at(table, 1, 5)
+        c = _cell_by_label("星期")
         if c is not None:
             _insert_after_text(c.paragraphs, "星期：", wd)
     climate = str(data.get("weather") or data.get("climate") or "").strip()
     if climate:
-        c = _cell_at(table, 1, 9)
+        c = _cell_by_label("旁站时气候")
         if c is not None:
             _insert_after_text(c.paragraphs, "旁站时气候：", climate)
 

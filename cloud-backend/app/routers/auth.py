@@ -465,7 +465,7 @@ def _audit(
     db.add(SecurityAudit(
         user_id=user_id if user_id is not None else getattr(user, "id", None),
         username=username or getattr(user, "username", None),
-        action=action,
+        action=action[:32],
         detail=(detail or None) and detail[:500],
         ip=ip,
     ))

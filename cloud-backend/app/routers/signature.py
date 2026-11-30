@@ -401,7 +401,8 @@ async def confirm_offline_signoff(
     db.add(SecurityAudit(
         user_id=user.id,
         username=user.username,
-        action="document_offline_signoff_confirmed",
+        # security_audit.action 为 String(32)，原 34 字符会 1406 报错
+        action="doc_offline_signoff",
         detail=f"doc={doc.id} revision={doc.content_revision or 1} slot={req.slot}",
     ))
     from app.services.collaboration import complete_action_items
