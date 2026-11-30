@@ -9,6 +9,7 @@ import pytest
 from app.services.szcj_enterprise import (
     CONTRACTOR_ROLE,
     SUPERVISION_ROLE,
+    enterprise_cache_scope,
     enterprises_from_tree,
     resolve_enterprise_code,
     resolve_enterprises,
@@ -118,6 +119,64 @@ def test_unknown_role_rejected(monkeypatch):
     _stub(monkeypatch, QueryResult(ok=True, items=_TREE, response={"data": {"participatingTree": _TREE}}))
     with pytest.raises(ValueError, match="未知企业角色"):
         _run(resolve_enterprise_code("PRJ2026S", "OTHER"))
+
+
+def test_request_cache_deduplicates_batch_queries(monkeypatch):
+    """批量推送的请求级缓存：同项目只查一次，跨请求/跨项目不复用。"""
+    import app.services.szcj_enterprise as E
+
+    calls: list[str] = []
+
+    async def _q(project_code, *, client=None):
+        calls.append(project_code)
+        return QueryResult(
+            ok=True, items=_TREE,
+            response={"data": {"participatingTree": _TREE}},
+        )
+
+    monkeypatch.setattr(E, "query_project_detail", _q)
+
+    async def scenario():
+        # 未开启 scope：逐次查询（push_one 的既有行为）。
+        await resolve_enterprises("PRJ-A")
+        await resolve_enterprises("PRJ-A")
+        assert calls == ["PRJ-A", "PRJ-A"]
+        calls.clear()
+        # 开启 scope：同项目复用，不同项目仍各自查。
+        with enterprise_cache_scope():
+            first = await resolve_enterprises("PRJ-A")
+            second = await resolve_enterprises("PRJ-A")
+            assert first is second
+            await resolve_enterprises("PRJ-B")
+        assert calls == ["PRJ-A", "PRJ-B"]
+        calls.clear()
+        # scope 结束后缓存失效。
+        await resolve_enterprises("PRJ-A")
+        assert calls == ["PRJ-A"]
+
+    _run(scenario())
+
+
+def test_request_cache_keeps_credentials_error_raised(monkeypatch):
+    """缓存不能吞掉凭证缺失异常，否则单条失败不会收敛成统一回执。"""
+    import app.services.szcj_enterprise as E
+
+    calls: list[str] = []
+
+    async def _q(project_code, *, client=None):
+        calls.append(project_code)
+        raise PushNotConfiguredError("凭证未配置")
+
+    monkeypatch.setattr(E, "query_project_detail", _q)
+
+    async def scenario():
+        with enterprise_cache_scope():
+            for _ in range(2):
+                with pytest.raises(PushNotConfiguredError):
+                    await resolve_enterprises("PRJ-A")
+
+    _run(scenario())
+    assert len(calls) == 2
 
 
 # ---------------------------------------------------------------------------

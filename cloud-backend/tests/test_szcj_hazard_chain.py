@@ -19,9 +19,13 @@ def test_update_codes_registered_for_new_sup():
 
 
 def test_query_kinds_cover_the_first_batch():
-    # 已接入的查询接口应覆盖：隐患、质量问题、通知单、参建信息
+    # 已接入的查询接口：首批（隐患/质量问题/通知单/参建信息）
+    # + 2026-11-27 补齐的整改回复链与安全联系单。
     assert set(QUERY_ENDPOINTS) == {
-        "hazard_record", "quality_record", "notice", "project_detail"}
+        "hazard_record", "quality_record", "notice", "project_detail",
+        "notice_reply", "hazard_reply", "quality_reply",
+        "hazard_reply_form", "contact_sheet",
+    }
 
 
 def test_sup013_required_set_matches_platform():

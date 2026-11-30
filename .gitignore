@@ -179,3 +179,6 @@ wechat-miniprogram/e2e/node_modules/
 wechat-miniprogram/e2e/artifacts/
 t_llm.py
 *调用key.txt
+
+# 本地代理工作目录（含备份/截图/部署临时文件，不入库）
+.workbuddy/

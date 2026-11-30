@@ -107,6 +107,7 @@ from app.services.szcj_enterprise import (
     CONTRACTOR_ROLE,
     DEPUTY_CHIEF_ROLE,
     PROFESSIONAL_SUPERVISOR_ROLE,
+    enterprise_cache_scope,
     project_role_user,
     resolve_enterprises,
 )
@@ -1370,6 +1371,14 @@ async def push_range(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """按日期范围批量推当前项目（近 7 天缺省）；同批共用一次参建信息查询。"""
+    with enterprise_cache_scope():
+        return await _push_range_impl(req, user, db)
+
+
+async def _push_range_impl(
+    req: PushRangeRequest, user: User, db: AsyncSession,
+) -> PushReply:
     """按日期范围批量推当前项目（近 7 天缺省）。
 
     分桶取数：巡视/旁站/验收/见证走 WorkRecord，平行检验走 ParallelInspection，

@@ -14,8 +14,10 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterator
 
 from app.services.szcj_push_client import PushNotConfiguredError
 from app.services.szcj_query_client import query_project_detail
@@ -26,6 +28,23 @@ logger = logging.getLogger(__name__)
 
 SUPERVISION_ROLE = "SUPERVISION"
 CONTRACTOR_ROLE = "GENERAL_CONTRACTOR"
+
+# 批量推送时同一项目的参建信息会被多个 SUP 重复查询（每次都是带退避重试的
+# HTTP GET）。缓存只存活于一个请求/任务的 ContextVar，跨请求自动隔离，
+# 运营修改参建信息后下一个请求即生效。失败结果也缓存，避免逐条重复退避。
+_ENTERPRISE_CACHE: ContextVar[dict[str, "EnterpriseCodes"] | None] = ContextVar(
+    "szcj_enterprise_cache", default=None
+)
+
+
+@contextmanager
+def enterprise_cache_scope() -> Iterator[None]:
+    """开启一次请求级的参建信息缓存（仅 push_range 批量入口使用）。"""
+    token = _ENTERPRISE_CACHE.set({})
+    try:
+        yield
+    finally:
+        _ENTERPRISE_CACHE.reset(token)
 
 
 @dataclass
@@ -94,16 +113,25 @@ async def resolve_enterprises(
     project_code: str, *, client: Any = None,
 ) -> EnterpriseCodes:
     """查参建信息解析企业编码；查询失败收敛进 error，凭证缺失照常抛。"""
+    cache = _ENTERPRISE_CACHE.get()
+    if cache is not None and project_code in cache:
+        return cache[project_code]
     try:
-        result = await query_project_detail(project_code, client=client)
+        query = await query_project_detail(project_code, client=client)
     except PushNotConfiguredError:
+        # 凭证缺失不涉及网络调用，不需要缓存；继续逐条抛出以便统一收敛回执。
         raise
     except ValueError as exc:
-        return EnterpriseCodes(fetched=False, error=str(exc))
-    if not result.ok:
-        return EnterpriseCodes(fetched=False, error=result.error)
-    data = result.response.get("data") or {}
-    return enterprises_from_tree(data.get("participatingTree"), project_code)
+        result = EnterpriseCodes(fetched=False, error=str(exc))
+    else:
+        if not query.ok:
+            result = EnterpriseCodes(fetched=False, error=query.error)
+        else:
+            data = query.response.get("data") or {}
+            result = enterprises_from_tree(data.get("participatingTree"), project_code)
+    if cache is not None:
+        cache[project_code] = result
+    return result
 
 
 async def resolve_enterprise_code(
