@@ -161,6 +161,19 @@ export const authApi = {
   // 已登录用户用项目邀请码加入项目（后端 /auth/invite-codes/{code}/join）
   joinProjectByInvite: (code: string) =>
     http.post(`/auth/invite-codes/${encodeURIComponent(code)}/join`),
+  // ---- 自助申请加入项目（2026-11-30）----
+  // 申请只生成待办，不产生项目权限；管理员通过后才有成员关系。
+  joinableProjects: () => http.get('/auth/join-projects'),
+  applyJoinProject: (data: { project_id: number; role: string; message?: string | null }) =>
+    http.post('/auth/join-requests', data),
+  myJoinRequests: () => http.get('/auth/join-requests/mine'),
+  cancelJoinRequest: (id: number) => http.delete(`/auth/join-requests/${id}`),
+  // 管理员待办（权限 key = user_approve）
+  joinRequests: (status = 'pending') =>
+    http.get(`/auth/join-requests?status=${encodeURIComponent(status)}`),
+  approveJoinRequest: (id: number) => http.post(`/auth/join-requests/${id}/approve`),
+  rejectJoinRequest: (id: number, reason?: string) =>
+    http.post(`/auth/join-requests/${id}/reject`, { reason: reason || null }),
   // 项目负责人为本项目生成邀请码（权限 key = member_manage；码带 project_id + role）。
   // 注意：该接口挂在 auth router 下（/api/auth），不是 /api/project
   createProjectInviteCode: (projectId: number, data: {
@@ -519,7 +532,7 @@ export const projectApi = {
   // Step 5：项目生命周期（权限 project_complete，默认仅超管）
   complete: (projectId: number) => http.post(`/project/${projectId}/complete`),
   reopen: (projectId: number) => http.post(`/project/${projectId}/reopen`),
-  // 项目转让（仅超管或项目负责人）：移交负责人标记 owner_id；
+  // 项目转让（仅超管或项目管理员）：移交管理员标记 owner_id；
   // 权限边界仍由成员表决定，对方无岗位时后端返回 warning 提示
   transfer: (projectId: number, userId: number) =>
     http.post(`/project/${projectId}/transfer`, { user_id: userId }),

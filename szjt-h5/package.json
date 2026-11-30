@@ -1,0 +1,25 @@
+{
+  "name": "gdjl-szjt-h5",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "监理通·穗建通服务窗 H5（薄工程：SSO 免登 + 任务 + umSdk 能力页）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-legacy": "^5.2.3",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "terser": "^5.37.0",
+    "typescript": "~5.7.2",
+    "vue-tsc": "^2.2.0",
+    "vite": "^5.4.11"
+  }
+}

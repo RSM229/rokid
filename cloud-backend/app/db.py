@@ -146,12 +146,15 @@ async def init_db():
     from app.models import equipment  # noqa: F401
     from app.models import archive  # noqa: F401,F811  # P3.7：追加 ArchiveRecord/IssueTicket（archive 上方已导入）
     from app.models import project_member, security_audit  # noqa: F401  # 项目成员边界 + 安全审计
+    from app.models import project_join_request  # noqa: F401  # 用户自助申请加入项目
     from app.models import verification_code  # noqa: F401  # 短信验证码（手机号注册/登录）
     from app.models import invite_code  # noqa: F401  # 邀请码（含 project_id 升级）
     from app.models import role_permission  # noqa: F401  # Step 3：角色与权限矩阵
     from app.models import security_question  # noqa: F401  # 密保问题（忘记密码自助重置）
     from app.models import agent_draft  # noqa: F401  # 聊天追问草稿（多轮补字段持久状态）
     from app.models import collaboration, project_archive  # noqa: F401
+    from app.models import szcj_push_code  # noqa: F401  # 穗建通定位码回写
+    from app.models import szcj_external_code  # noqa: F401  # 穗建通上游编码映射
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_reconcile_missing_columns)

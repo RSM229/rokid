@@ -1,4 +1,5 @@
 import { bindAccount, loginWithWechat } from '../../services/auth'
+import { ssoTicketExchange, szjtPhoneLogin } from '../../services/szjt'
 import { session } from '../../services/session'
 import { themed } from '../../utils/theme'
 import { ROLE_KEYS, ROLE_LABELS } from '../../utils/role'
@@ -29,6 +30,9 @@ Page(themed({
   data: {
     loading: false,
     needBind: false,
+    // 穗建通手机号登录（双登录第二入口）：false=微信登录态，true=穗建通话输入态
+    needSzjt: false,
+    szjtPhone: '',
     username: '',
     password: '',
     // 绑定时可选填的微信昵称：微信平台不提供真实微信号（wxid），
@@ -40,7 +44,13 @@ Page(themed({
     roleLabels: ROLE_KEYS.map((k) => ROLE_LABELS[k]),
     error: '',
   },
-  onLoad() {
+  onLoad(query: Record<string, string | undefined>) {
+    // 穗建通待办中心跳转：URL 带 ticket（30 秒一次性），立即兑换免登
+    const ticket = query?.ticket || ''
+    if (ticket) {
+      this.ssoTicketAutoLogin(ticket)
+      return
+    }
     if (session.getToken()) wx.redirectTo({ url: '/pages/agent/index' })
   },
   onInput(event: WechatMiniprogram.Input) {
@@ -70,6 +80,45 @@ Page(themed({
       this.setData({ loading: false })
     }
   },
+
+  // ============ 穗建通登录（双登录第二入口） ============
+
+  showSzjtLogin() {
+    this.setData({ needSzjt: true, error: '' })
+  },
+  hideSzjtLogin() {
+    this.setData({ needSzjt: false, error: '' })
+  },
+  /** 穗建通待办跳转自动免登（ticket 30 秒一次性，进入即换）。 */
+  async ssoTicketAutoLogin(ticket: string) {
+    this.setData({ loading: true, error: '' })
+    try {
+      await ssoTicketExchange(ticket)
+      enterAfterLogin()
+    } catch (error) {
+      // 票据过期等：回到登录页让用户手动选入口（401 文案已含指引）
+      this.setData({ error: (error as Error).message })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+  async szjtLogin() {
+    const phone = (this.data.szjtPhone || '').trim()
+    if (!/^1\d{10}$/.test(phone)) {
+      this.setData({ error: '请输入正确的手机号' })
+      return
+    }
+    this.setData({ loading: true, error: '' })
+    try {
+      await szjtPhoneLogin(phone)
+      enterAfterLogin()
+    } catch (error) {
+      this.setData({ error: (error as Error).message })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+
   async bind() {
     if (!this.data.username || !this.data.password) {
       this.setData({ error: '请输入现有广东建设智慧监理账号和密码' })

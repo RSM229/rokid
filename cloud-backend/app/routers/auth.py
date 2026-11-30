@@ -40,6 +40,7 @@ from app.models.miniprogram import WechatBindingAudit, WechatUserBinding
 from app.models.organization import Organization
 from app.models.project_member import ProjectMember
 from app.models.security_audit import SecurityAudit
+from app.models.project_join_request import ProjectJoinRequest
 from app.models.security_question import (
     MAX_SECURITY_QUESTIONS,
     UserSecurityQuestion,
@@ -108,11 +109,17 @@ class ChangePasswordRequest(BaseModel):
 
 
 class CreateUserRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=64)
+    # Web 建号已把「用户名 / 真实姓名」合为一个字段：登录账号即姓名。
+    # 2 字中文姓名（如「李四」）必须可用，故最小长度放宽到 1；
+    # 公开注册 RegisterRequest 仍保留 3 位 + ASCII 规则，不受影响。
+    username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=8, max_length=128)
     real_name: str = Field(min_length=1, max_length=64)
-    role: str
+    # 主岗可空：所有公司成员都是用户，但并非人人有项目岗位；岗位后续由
+    # 「项目成员管理」指派。None / "" 一律按「暂无主岗」落库为空串。
+    role: str | None = None
     phone: str | None = Field(default=None, max_length=20)
+    # 所属项目可空：建号不强制入项目，None 表示暂不归属任何项目
     project_id: int | None = None
     # 公司级角色（跨项目）。None / "" = 纯项目级成员。仅超管可设。
     org_role: str | None = None
@@ -120,8 +127,10 @@ class CreateUserRequest(BaseModel):
 
 class UpdateUserRequest(BaseModel):
     real_name: str | None = Field(default=None, min_length=1, max_length=64)
+    # None（未传）= 不修改；"" = 清除主岗
     role: str | None = None
     phone: str | None = Field(default=None, max_length=20)
+    # 未传 = 不修改；显式 null = 清除所属项目（用 model_fields_set 区分）
     project_id: int | None = None
     is_active: bool | None = None
     new_password: str | None = Field(default=None, min_length=8, max_length=128)
@@ -402,6 +411,23 @@ def require_permission(permission: str):
             )
         return user
     return permission_checker
+
+
+def require_user_directory_access():
+    """人员名录**只读**入口：``settings`` 或公司级管理员。
+
+    管理员默认权限矩阵里没有 ``settings``（该键历史绑定总监在本项目查看同事），
+    但「管理员能看到所有人员信息，不隔离」要求其能进用户管理名录。这里只放
+    读接口；增删改仍走 ``user_manage``，审批仍走 ``user_approve``。
+    """
+    async def checker(user: User = Depends(get_current_user)) -> User:
+        if not user.has_permission("settings") and not user.is_org_admin():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="无权查看人员名录",
+            )
+        return user
+    return checker
 
 
 def require_role(*roles: str):
@@ -839,9 +865,10 @@ async def list_wechat_bindings(
 
 
 class ApproveRegistrationRequest(BaseModel):
-    """批准入册。``project_id`` 可空（只激活不落项目）。
+    """批准入册。``project_id`` / ``roles`` 均可空（只激活账号，不落项目、不设岗）。
 
     ``roles`` = 岗位集合：第 1 个为主岗，其余为附加岗（排他岗位不得作附加岗）。
+    留空表示此人暂无主岗，岗位后续在「项目成员管理」指派。
     ``org_role`` = 公司级角色，**仅超管可给**（复用 ``_validate_org_role``）。
     """
     project_id: int | None = None
@@ -916,10 +943,12 @@ async def approve_registration(
 
     1. ``audit_status='approved'`` + ``approved_by`` + ``approved_at``；
     2. ``users.org_id`` 补齐；
-    3. ``users.role`` = 岗位集合主岗（兜底展示口径）；
+    3. ``users.role`` = 岗位集合主岗，未指定岗位则为空串（暂无主岗）；
     4. 指定了项目 → **Upsert ``project_members``**（归属落定，顺带修 §2.5 坑 1）；
     5. 写 ``security_audit``。
 
+    2026-11-30：``roles`` 留空不再兜底成 inspector —— 公司成员可只激活账号，
+    岗位与项目归属留给「项目成员管理」决定。
     约束：**不得批自己**；排他岗位（总监/总监代表）每项目 1 名；
     ``org_role`` 仅超管可给（走 ``_validate_org_role`` 的双保险与防锁死规则）。
     """
@@ -941,10 +970,14 @@ async def approve_registration(
     ):
         raise HTTPException(status_code=403, detail="只能审批本企业的注册申请")
 
-    # 岗位集合：roles[0] = 主岗，其余 = 附加岗
+    # 岗位集合：roles[0] = 主岗，其余 = 附加岗；留空 = 仅激活账号、暂无主岗
     roles = [r for r in (req.roles or []) if r]
-    main_role = roles[0] if roles else (target.role or UserRole.INSPECTOR.value)
-    main_role, extra_roles = _validate_member_roles(main_role, roles[1:] if len(roles) > 1 else [])
+    main_role = roles[0] if roles else ""
+    main_role, extra_roles = _validate_member_roles(
+        main_role or None, roles[1:] if len(roles) > 1 else []
+    )
+    # 校验函数用 None 表示「无主岗」；落库仍用空串（兼容 NOT NULL 的历史列）
+    main_role = main_role or ""
 
     # 公司级角色（仅超管）—— 复用既有校验：None=不改 / ""=清除 / 有效值=授予
     new_org_role = _validate_org_role(req.org_role, manager)
@@ -982,11 +1015,11 @@ async def approve_registration(
             db.add(ProjectMember(
                 project_id=req.project_id,
                 user_id=target.id,
-                role=main_role,
+                role=main_role or None,  # 入项目但暂未定岗
                 extra_roles=extra_roles or None,
             ))
         else:
-            existing_member.role = main_role
+            existing_member.role = main_role or None
             existing_member.extra_roles = extra_roles or None
             existing_member.left_at = None
         # 首个项目即设为该用户的上下文项目，便于登录后直接落到工作台
@@ -1449,6 +1482,318 @@ async def join_project_by_invite(
     }
 
 
+# ============ 用户自助申请加入项目（2026-11-30） ============
+# 邀请码 = 负责人主动发码；这里 = 员工主动申请 → 管理员在待办审核。
+# 申请本身绝不产生项目权限，批准时才写 project_members（与邀请码同一授权真源）。
+
+JOIN_REQUEST_STATUSES = ("pending", "approved", "rejected")
+
+
+class CreateJoinRequestRequest(BaseModel):
+    project_id: int
+    # 申请时由用户自选期望岗位；公司级角色不能作为项目岗位申请。
+    role: str = Field(default="inspector", max_length=32)
+    message: str | None = Field(default=None, max_length=256)
+
+
+class RejectJoinRequestRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=256)
+
+
+def _join_role_valid(role: str) -> bool:
+    return role in {item.value for item in UserRole}
+
+
+def _join_request_brief(row: ProjectJoinRequest, project: Project | None, applicant: User | None) -> dict:
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "username": applicant.username if applicant else None,
+        "real_name": applicant.real_name if applicant else None,
+        "project_id": row.project_id,
+        "project_name": project.name if project else None,
+        "role": row.role,
+        "role_label": ROLE_LABELS.get(row.role, row.role),
+        "message": row.message,
+        "status": row.status,
+        "reject_reason": row.reject_reason,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "decided_at": row.decided_at.isoformat() if row.decided_at else None,
+    }
+
+
+@router.get("/join-projects")
+async def list_joinable_projects(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """列出可供自助申请的项目（仅进行中；字段精简，不返回内部管理信息）。
+
+    任何已登录账号都能查看 —— 否则无项目用户无从知道该申请哪个项目。
+    同时返回 ``already_member`` / ``pending`` 便于两端界面直接禁用重复申请。
+    """
+    stmt = select(Project).where(or_(Project.status == "active", Project.status.is_(None)))
+    if user.org_id is not None:
+        stmt = stmt.where(or_(Project.org_id == user.org_id, Project.org_id.is_(None)))
+    projects = (await db.execute(stmt.order_by(Project.created_at.desc()))).scalars().all()
+    if not projects:
+        return {"items": []}
+    ids = [p.id for p in projects]
+    member_ids = set((await db.execute(
+        select(ProjectMember.project_id).where(
+            ProjectMember.user_id == user.id,
+            ProjectMember.project_id.in_(ids),
+            ProjectMember.left_at.is_(None),
+        )
+    )).scalars().all())
+    pending_ids = set((await db.execute(
+        select(ProjectJoinRequest.project_id).where(
+            ProjectJoinRequest.user_id == user.id,
+            ProjectJoinRequest.status == "pending",
+            ProjectJoinRequest.project_id.in_(ids),
+        )
+    )).scalars().all())
+    return {
+        "items": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "code": p.code,
+                "engineering_code": getattr(p, "engineering_code", None),
+                "location": p.location,
+                "already_member": p.id in member_ids,
+                "pending": p.id in pending_ids,
+            }
+            for p in projects
+        ]
+    }
+
+
+@router.post("/join-requests")
+async def create_join_request(
+    req: CreateJoinRequestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """提交「申请加入项目」。重复申请 / 已是成员 → 409；不写任何授权表。"""
+    project = await db.get(Project, req.project_id)
+    if project is None:
+        raise HTTPException(404, "目标项目不存在")
+    if user.org_id and project.org_id and user.org_id != project.org_id:
+        raise HTTPException(403, "只能申请加入本企业的项目")
+    if (project.status or "active") != "active":
+        raise HTTPException(400, "该项目已结项，无法申请加入")
+    role = (req.role or "").strip()
+    if not _join_role_valid(role):
+        raise HTTPException(400, "期望岗位无效，只能申请项目级岗位")
+    existing_member = (await db.execute(
+        select(ProjectJoinRequest.id).where(
+            ProjectJoinRequest.user_id == user.id,
+            ProjectJoinRequest.project_id == project.id,
+            ProjectJoinRequest.status == "pending",
+        )
+    )).first()
+    if existing_member:
+        raise HTTPException(409, "该项目已有待审批申请，请勿重复提交")
+    is_member = (await db.execute(
+        select(ProjectMember.id).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.left_at.is_(None),
+        )
+    )).first()
+    if is_member:
+        raise HTTPException(409, "您已是该项目成员")
+    row = ProjectJoinRequest(
+        user_id=user.id,
+        project_id=project.id,
+        org_id=user.org_id or project.org_id,
+        role=role,
+        message=(req.message or "").strip() or None,
+    )
+    db.add(row)
+    await db.commit()
+    return {
+        "detail": "申请已提交，等待管理员审核",
+        "id": row.id,
+        "status": row.status,
+        "project_name": project.name,
+        "role_label": ROLE_LABELS.get(role, role),
+    }
+
+
+@router.get("/join-requests/mine")
+async def list_my_join_requests(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """本人申请记录（含审批结果与驳回理由），供两端展示进度。"""
+    rows = (await db.execute(
+        select(ProjectJoinRequest, Project)
+        .join(Project, Project.id == ProjectJoinRequest.project_id)
+        .where(ProjectJoinRequest.user_id == user.id)
+        .order_by(ProjectJoinRequest.created_at.desc())
+    )).all()
+    return {"items": [_join_request_brief(row, project, user) for row, project in rows]}
+
+
+@router.delete("/join-requests/{request_id}")
+async def cancel_join_request(
+    request_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """申请人撤回自己的待审申请；已审批的不可撤回。"""
+    row = await db.get(ProjectJoinRequest, request_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(404, "申请不存在")
+    if row.status != "pending":
+        raise HTTPException(409, "该申请已处理，无法撤回")
+    await db.delete(row)
+    await db.commit()
+    return {"detail": "已撤回申请"}
+
+
+@router.get("/join-requests")
+async def list_join_requests(
+    status_filter: str = Query("pending", alias="status"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    manager: User = Depends(require_permission("user_approve")),
+    db: AsyncSession = Depends(get_db),
+):
+    """管理员待办：加入项目申请（权限 key = user_approve，与注册审批一致）。"""
+    if status_filter not in JOIN_REQUEST_STATUSES:
+        raise HTTPException(400, "status 无效")
+    stmt = (
+        select(ProjectJoinRequest, User, Project)
+        .join(User, User.id == ProjectJoinRequest.user_id)
+        .join(Project, Project.id == ProjectJoinRequest.project_id)
+        .where(ProjectJoinRequest.status == status_filter)
+    )
+    if manager.org_id is not None:
+        stmt = stmt.where(
+            or_(
+                ProjectJoinRequest.org_id == manager.org_id,
+                ProjectJoinRequest.org_id.is_(None),
+            )
+        )
+    total = (await db.execute(
+        select(func.count()).select_from(stmt.subquery())
+    )).scalar() or 0
+    rows = (await db.execute(
+        stmt.order_by(ProjectJoinRequest.id.asc())
+        .offset((page - 1) * page_size).limit(page_size)
+    )).all()
+    return {
+        "total": total,
+        "items": [_join_request_brief(row, project, applicant) for row, applicant, project in rows],
+    }
+
+
+@router.post("/join-requests/{request_id}/approve")
+async def approve_join_request(
+    request_id: int,
+    manager: User = Depends(require_permission("user_approve")),
+    db: AsyncSession = Depends(get_db),
+):
+    """批准加入：把申请人按**自选岗位**写入 project_members，并同步用户上下文。"""
+    from app.routers.project import _assert_exclusive_ok
+
+    row = await db.get(ProjectJoinRequest, request_id)
+    if row is None:
+        raise HTTPException(404, "申请不存在")
+    if row.status != "pending":
+        raise HTTPException(409, "该申请已处理")
+    if (
+        manager.org_id is not None
+        and row.org_id is not None
+        and row.org_id != manager.org_id
+    ):
+        raise HTTPException(403, "只能审批本企业的申请")
+    target = await db.get(User, row.user_id)
+    project = await db.get(Project, row.project_id)
+    if target is None or project is None:
+        raise HTTPException(404, "申请人或项目不存在")
+    if not target.is_active:
+        raise HTTPException(400, "申请人账号已停用")
+    if not _join_role_valid(row.role):
+        raise HTTPException(400, "申请岗位已失效，请在成员管理中重新指派")
+    await _assert_exclusive_ok(db, project.id, row.role, exclude_user_id=target.id)
+
+    member = (await db.execute(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == target.id,
+        )
+    )).scalar_one_or_none()
+    if member:
+        member.role = row.role
+        member.left_at = None
+    else:
+        db.add(ProjectMember(project_id=project.id, user_id=target.id, role=row.role))
+    # 只在用户尚无项目上下文时顺带补默认岗位；已有其他项目主岗时不覆盖。
+    # 申请岗位以 project_members 为准（跨项目角色串权的关键）。
+    if target.project_id is None:
+        target.project_id = project.id
+        if not target.role:
+            target.role = row.role
+
+    row.status = "approved"
+    row.decided_at = datetime.now()
+    row.decided_by = manager.id
+    db.add(SecurityAudit(
+        user_id=manager.id,
+        username=manager.username,
+        action="join_request_approve",
+        detail=(
+            f"批准加入申请 id={row.id} user_id={target.id} username={target.username}"
+            f" project_id={project.id} role={row.role}"
+        ),
+    ))
+    await db.commit()
+    return {
+        "detail": "已批准，申请人已成为项目成员",
+        "project_id": project.id,
+        "project_name": project.name,
+        "role": row.role,
+        "role_label": ROLE_LABELS.get(row.role, row.role),
+    }
+
+
+@router.post("/join-requests/{request_id}/reject")
+async def reject_join_request(
+    request_id: int,
+    req: RejectJoinRequestRequest,
+    manager: User = Depends(require_permission("user_approve")),
+    db: AsyncSession = Depends(get_db),
+):
+    """驳回加入申请；理由回显给申请人。"""
+    row = await db.get(ProjectJoinRequest, request_id)
+    if row is None:
+        raise HTTPException(404, "申请不存在")
+    if row.status != "pending":
+        raise HTTPException(409, "该申请已处理")
+    if (
+        manager.org_id is not None
+        and row.org_id is not None
+        and row.org_id != manager.org_id
+    ):
+        raise HTTPException(403, "只能审批本企业的申请")
+    row.status = "rejected"
+    row.decided_at = datetime.now()
+    row.decided_by = manager.id
+    row.reject_reason = (req.reason or "").strip() or None
+    db.add(SecurityAudit(
+        user_id=manager.id,
+        username=manager.username,
+        action="join_request_reject",
+        detail=f"驳回加入申请 id={row.id} 理由={row.reject_reason or ''}",
+    ))
+    await db.commit()
+    return {"detail": "已驳回申请"}
+
+
 # ============ 注册接口（手机号 + 短信验证码） ============
 @router.post("/register")
 async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
@@ -1871,13 +2216,19 @@ _OWNERSHIP_TABLES = {
 
 
 def _col_is_unique(col) -> bool:
-    """判断某列是否承担唯一约束（单列 unique 或复合唯一约束的一部分）。"""
+    """判断某列是否承担唯一约束（单列 unique 或复合唯一约束的一部分）。
+
+    🔴 ``UniqueConstraint.columns`` 是 ColumnCollection，`col in constraint.columns`
+    只接受字符串（传 Column 会抛 ``ArgumentError: __contains__ requires a string
+    argument``），导致删除账号时清理关联表报 500。这里按列名比对。
+    """
     if col.unique:
         return True
+    names: set[str] = set()
     for constraint in col.table.constraints:
-        if isinstance(constraint, UniqueConstraint) and col in constraint.columns:
-            return True
-    return False
+        if isinstance(constraint, UniqueConstraint):
+            names.update(column.name for column in constraint.columns)
+    return col.name in names
 
 
 async def _purge_user_references(db: AsyncSession, user_id: int, manager_id: int) -> None:
@@ -1944,15 +2295,17 @@ def _can_manage_all_projects(user: User) -> bool:
 
 
 def _can_view_all_projects(user: User) -> bool:
-    """项目**可见性**总开关（项目列表 / 项目切换 / 项目编辑范围）。
+    """项目**写入范围 / 结项项目切换**总开关（项目编辑等）。
 
-    与 :func:`_can_manage_all_projects`（公司级管理动作）刻意分离：
-    2026-10-20 起「管理员」定位为项目负责人——默认**只能查看自己的项目**
-    （成员项目 ∪ 当前绑定项目）；要看其他项目负责人的项目，由超管将其
-    加为该项目成员（成员关系即授权，成员管理＝公司级全部项目）。
-    超管仍全量可见。
+    2026-11-30 起与「项目列表可见性」拆开：公司级管理员可**查看**全部项目，
+    但修改任意项目仍只限超管或该项目有效成员，避免把"可见"误当成"可写"。
     """
     return user.is_super_admin()
+
+
+def _can_list_all_projects(user: User) -> bool:
+    """项目列表 / 切换的可见性开关：超管与公司级管理员均全量可见（不隔离）。"""
+    return user.is_super_admin() or user.is_org_admin()
 
 
 async def _is_project_member(db: AsyncSession, user: User, project_id: int | None) -> bool:
@@ -2050,7 +2403,7 @@ def _validate_org_role(raw: str | None, manager: User) -> str | None:
 
 @router.get("/users")
 async def list_users(
-    user: User = Depends(require_permission("settings")),
+    user: User = Depends(require_user_directory_access()),
     db: AsyncSession = Depends(get_db),
 ):
     """账号列表。Step 2：非公司级的可见范围改按**成员归属**判定。
@@ -2123,23 +2476,30 @@ async def create_user(
     **为什么必须改**：``settings`` 是总监也持有的业务 key，而本接口能指定
     任意项目角色 —— 留在 ``settings`` 上等于"总监可在本项目内建号并设任意岗位"，
     属真实越权。设计说明 §7.2 明确「修改人员信息」＝ ``user_manage``（仅超管）。
+
+    2026-11-30：``role`` / ``project_id`` 均改为可选 —— 公司成员先入册，
+    有项目、有主岗的才由「项目成员管理」指派。留空时 ``users.role`` 存空串
+    （暂无主岗）、``users.project_id`` 存 NULL，且**不写** project_members。
     """
     # 保留用户名校验：与超管判据无关（`admin` 只是禁止被抢注的保留名）
     if req.username.strip().lower() == "admin":
         raise HTTPException(status_code=400, detail="admin 为保留账号")
-    if req.role not in {role.value for role in UserRole}:
+    if req.role and req.role not in {role.value for role in UserRole}:
         raise HTTPException(status_code=400, detail="用户角色无效")
     # 公司级角色：可空；设了则建号即为公司级（仅超管可授，见 _validate_org_role）
     org_role = _validate_org_role(req.org_role, manager)
     existing = await db.execute(select(User).where(User.username == req.username.strip()))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="用户名已存在")
-    project_id = await _validate_managed_project(manager, req.project_id, db)
+    # 未选项目 = 仅建账号，不走项目管辖校验、不建成员行
+    project_id: int | None = None
+    if req.project_id is not None:
+        project_id = await _validate_managed_project(manager, req.project_id, db)
     created = User(
         username=req.username.strip(),
         password_hash=hash_password(req.password),
         real_name=req.real_name.strip(),
-        role=req.role,
+        role=req.role or "",  # "" = 暂无主岗（兼容 NOT NULL 的历史列，无需迁移）
         org_role=org_role,
         phone=req.phone,
         project_id=project_id,
@@ -2147,8 +2507,9 @@ async def create_user(
     )
     db.add(created)
     await db.flush()  # 取 created.id 供成员关系外键使用
-    # 管理员建号即授权：同步写入项目成员关系（权限边界的源头）
-    db.add(ProjectMember(project_id=project_id, user_id=created.id, role=created.role))
+    # 建号即授权（仅限明确指定了项目时）：同步写项目成员关系（权限边界的源头）
+    if project_id is not None:
+        db.add(ProjectMember(project_id=project_id, user_id=created.id, role=req.role or None))
     await db.commit()
     await db.refresh(created)
     return {"detail": "账号已创建", "user_id": created.id}
@@ -2203,17 +2564,26 @@ async def update_user(
                     )
             target.org_role = new_org_role
     if req.role is not None:
-        if req.role not in {role.value for role in UserRole}:
+        # 空串 = 清空主岗（与 org_role 的"未传/清空"口径一致：
+        # 未传 None 不修改；显式 "" 表示此人暂无主岗）
+        if req.role == "":
+            target.role = ""
+        elif req.role not in {role.value for role in UserRole}:
             raise HTTPException(status_code=400, detail="用户角色无效")
-        target.role = req.role
-    if req.project_id is not None:
-        effective_id = await _validate_managed_project(manager, req.project_id, db)
-        # Step 2（设计说明 §7.7①）：**取消对成员表的写入**。
-        # `project_id` 只表示「当前上下文」，归属真源是 project_members，
-        # 只由成员管理接口写。原先"改所属项目就删旧成员行 + 加新成员行"
-        # 会把「一人多项目」误判为「调岗」，导致跨项目归属被静默删除。
-        # 双写问题不是靠"同步"解决，是靠取消这次写。
-        target.project_id = effective_id
+        else:
+            target.role = req.role
+    if "project_id" in req.model_fields_set:
+        # 显式 null = 清除所属项目；未传该字段 = 不修改（兼容旧调用方）
+        if req.project_id is None:
+            target.project_id = None
+        else:
+            effective_id = await _validate_managed_project(manager, req.project_id, db)
+            # Step 2（设计说明 §7.7①）：**取消对成员表的写入**。
+            # `project_id` 只表示「当前上下文」，归属真源是 project_members，
+            # 只由成员管理接口写。原先"改所属项目就删旧成员行 + 加新成员行"
+            # 会把「一人多项目」误判为「调岗」，导致跨项目归属被静默删除。
+            # 双写问题不是靠"同步"解决，是靠取消这次写。
+            target.project_id = effective_id
     if req.real_name is not None:
         target.real_name = req.real_name.strip()
     if req.phone is not None:
@@ -2689,9 +3059,9 @@ async def download_user_import_template(
         ("列名", "填写要求"),
         ("用户名", "可选。留空则自动生成（优先用手机号，其次 user001 递增）；填了就必须是 3~64 位字母/数字/下划线/点/横线。"),
         ("姓名", "必填。证件姓名。"),
-        ("主岗", "必填。可填中文或英文 key：总监理工程师/总监代表/专业监理工程师/监理员/资料员/见证员/安全监理员。"),
+        ("主岗", "可选。可填中文或英文 key：总监理工程师/总监代表/专业监理工程师/监理员/资料员/见证员/安全监理员；留空 = 暂无主岗，后续在「项目成员管理」指派。"),
         ("公司级角色", "可选。只能填 超级管理员 / 管理员，且只有超级管理员能导入；其余人留空。"),
-        ("所属项目", "可选。填项目全称或编号；留空则归属当前登录账号所在项目。非超管只能导入自己项目。"),
+        ("所属项目", "可选。填项目全称或编号；留空 = 不归属任何项目、不写项目成员关系。填了则必须匹配真实项目，非超管只能填自己项目。"),
         ("手机号", "可选。填了必须 11 位手机号，且不能与已有账号重复。"),
         ("密码", "可选。留空统一使用 " + DEFAULT_IMPORT_PASSWORD + "；填了至少 8 位。"),
         ("", ""),
@@ -2796,8 +3166,9 @@ async def batch_import_users(
             continue
 
         role = _norm_role_text(role_text)
-        if not role:
-            fail(f"主岗「{role_text or '空'}」无法识别，可填：总监理工程师/总监代表/专业监理工程师/监理员/资料员/见证员/安全监理员")
+        # 主岗可留空 = 只建账号、暂无主岗；填了但识别不出才报错（不静默兜底成 inspector）
+        if role_text and not role:
+            fail(f"主岗「{role_text}」无法识别，可填：总监理工程师/总监代表/专业监理工程师/监理员/资料员/见证员/安全监理员")
             continue
         if role in ORG_ROLES:
             fail(f"「{role_text}」是公司级角色，请填在「公司级角色」列")
@@ -2839,7 +3210,8 @@ async def batch_import_users(
             fail(f"用户名 {username} 已存在")
             continue
 
-        project_id = manager_project_id
+        # 留空 = 公司成员账号，不落项目、不写项目成员关系（不再默认塞进操作者项目）
+        project_id = None
         if project_text:
             # 🔴 用循环前解引用好的 project_lookup（纯元组）匹配：
             # rollback 之后再读 p.name / p.code 会触发同步懒加载而崩溃。
@@ -2855,9 +3227,6 @@ async def batch_import_users(
                 fail(f"非超级管理员只能导入到自己项目，不能导入「{project_text}」")
                 continue
             project_id = matched[0][0]
-        if project_id is None and not can_all:
-            fail("当前账号还没有所属项目，请先选择项目或填写「所属项目」")
-            continue
 
         # 🔴 导出表的密码列在用户自行改密后是「—（用户已自行设置）」占位符。
         # 现场常见做法是「导出 → 改几行 → 再导回去」，占位符必须视为未填，
@@ -2892,9 +3261,9 @@ async def batch_import_users(
             )
             db.add(account)
             await db.flush()
-            # 建号即授权：与 create_user 一致，同步写项目成员关系（权限边界的源头）
+            # 建号即授权：与 create_user 一致，仅明确填了项目时才写成员关系
             if project_id is not None:
-                db.add(ProjectMember(project_id=project_id, user_id=account.id, role=role))
+                db.add(ProjectMember(project_id=project_id, user_id=account.id, role=role or None))
             await db.commit()
         except Exception as exc:  # noqa: BLE001 - 单行失败回滚该行，继续下一行
             await db.rollback()

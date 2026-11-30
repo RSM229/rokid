@@ -29,6 +29,7 @@ from app.routers import work_session
 from app.routers import provform, meeting, progress, parallel, resources, visa, equipment, archive
 from app.routers import stats_company
 from app.routers import szcj_push
+from app.routers import szjt_sso
 from app.routers import files
 from app.routers import role_permissions
 from app.routers import agent
@@ -302,6 +303,11 @@ app.include_router(
     szcj_push.router,
     prefix="/api/szcj",
     tags=["穗建通数据推送"],
+)
+app.include_router(
+    szjt_sso.router,
+    prefix="/api/szjt/sso",
+    tags=["穗建通SSO登录"],
 )
 app.include_router(
     role_permissions.router,

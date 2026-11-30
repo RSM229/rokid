@@ -11,7 +11,7 @@
         type="info"
         :closable="false"
         show-icon
-        title="管理员 = 项目负责人，默认只能查看自己的项目；「可授权查看的管理员」为该管理员额外开放的管理员——勾选某管理员即授权其查看该管理员名下的全部项目（含其所有成员项目），与项目成员关系相互独立。"
+        title="管理员可查看全部项目与全部人员（不隔离），但修改任意项目仍需是该项目的有效成员；「可授权查看的管理员」是 2026-10-20 的历史授权，现已并入全量可见，仅保留记录供追溯。"
         style="margin-bottom: 12px"
       />
       <el-table :data="tableRows" v-loading="loading" stripe size="small" row-key="id">

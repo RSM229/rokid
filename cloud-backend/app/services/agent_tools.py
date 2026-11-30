@@ -2150,6 +2150,20 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             )
     record_date = _parse_date(args.get("record_date")) or datetime.now().date()
 
+    # 🔴 2026-11-30：部位(section)是巡视/旁站/验收/见证的必填栏。为空时不能直接建档
+    # 落成「未填写区域」（实测见证记录部位没填仍建档，回执「见证｜未填写区域」）。
+    # 豁免：带照片（水印可带部位）、待定、用户明确「先记着」。
+    if (
+        record_type in ("巡视", "旁站", "验收", "见证")
+        and not str(section or "").strip()
+        and not str(location or "").strip()
+        and not _pending_images
+    ):
+        return _need_more(
+            ["施工部位"],
+            f"这条{record_type}记在哪个部位？例如「三层梁板」「K10-360段」，说完我就补上。",
+        )
+
     if record_type == "平行检验":
         from app.services.agent_form_requirements import resolve_event_form
 

@@ -177,3 +177,5 @@ wechat-miniprogram/project.private.config.json.*
 # e2e
 wechat-miniprogram/e2e/node_modules/
 wechat-miniprogram/e2e/artifacts/
+t_llm.py
+*调用key.txt

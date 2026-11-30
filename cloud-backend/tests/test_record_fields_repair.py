@@ -394,7 +394,7 @@ class RecordRepairTests(unittest.IsolatedAsyncioTestCase):
         # 例外（响应合成字段，非 ORM 列）：
         #   - owner_name: b7a11fc 由 _fill_owner_names 查 User 回填（便于列表直显）
         #   - warning: 875d6b5 N12 日志时点告警，仅 update 响应携带
-        SYNTHETIC_RESPONSE_FIELDS = {"owner_name", "warning"}
+        SYNTHETIC_RESPONSE_FIELDS = {"owner_name", "warning", "chief_supervisor_name"}
         missing=set(project.ProjectInfo.model_fields)-set(Project.__table__.columns.keys())-SYNTHETIC_RESPONSE_FIELDS
         self.assertFalse(missing,f'ProjectInfo 字段缺少 ORM 列: {sorted(missing)}')
         # 滚动发布时旧 Project 模型可能还没有 eng_type；列表读取必须降级为 None 而不是 500。

@@ -12,7 +12,11 @@ interface LoginResponse extends Partial<UserInfo> {
   /** 管理员把账号重置为一次性临时口令（需先强制改密） */
   must_change_password?: boolean
   message?: string
+  /** 穗建通 SSO 路径附加：登录来源（szjt_todo / szjt_phone / szjt_framework） */
+  login_source?: string
 }
+
+export type { LoginResponse }
 
 function wxLoginCode(): Promise<string> {
   if (config.mockWechatLogin) {
@@ -40,6 +44,7 @@ function persistLogin(data: LoginResponse): void {
     username: data.username,
     real_name: data.real_name,
     role: data.role,
+    org_role: data.org_role,
     project_id: data.project_id,
     project_name: data.project_name,
     permissions: data.permissions || [],
@@ -263,6 +268,90 @@ export async function joinProjectByInvite(code: string): Promise<JoinProjectResu
     })
   }
   return data
+}
+
+// ============ 自助申请加入项目（2026-11-30） ============
+// 邀请码 = 负责人主动发码；这里 = 员工主动申请 → 管理员在待办审批。
+// 申请阶段只写申请单，不产生任何项目权限；批准后才写 project_members。
+
+export interface JoinableProject {
+  id: number
+  name: string
+  code?: string
+  engineering_code?: string
+  location?: string
+  already_member?: boolean
+  pending?: boolean
+}
+
+export interface JoinRequestItem {
+  id: number
+  user_id: number
+  username?: string
+  real_name?: string
+  project_id: number
+  project_name?: string
+  role: string
+  role_label?: string
+  message?: string
+  status: 'pending' | 'approved' | 'rejected'
+  reject_reason?: string
+  created_at?: string
+  decided_at?: string
+}
+
+export interface ApplyJoinResult {
+  detail: string
+  id: number
+  status: string
+  project_name?: string
+  role_label?: string
+}
+
+/** 可申请项目目录（进行中；含已加入 / 待审批标记，便于界面禁用重复申请）。 */
+export async function listJoinableProjects(): Promise<{ items: JoinableProject[] }> {
+  return await request<{ items: JoinableProject[] }>('/auth/join-projects')
+}
+
+/** 提交申请：role 为用户自选的项目级岗位 key。 */
+export async function applyJoinProject(data: {
+  project_id: number
+  role: string
+  message?: string | null
+}): Promise<ApplyJoinResult> {
+  return await request<ApplyJoinResult>('/auth/join-requests', { method: 'POST', data })
+}
+
+/** 本人申请记录（含驳回理由），用于展示进度。 */
+export async function listMyJoinRequests(): Promise<{ items: JoinRequestItem[] }> {
+  return await request<{ items: JoinRequestItem[] }>('/auth/join-requests/mine')
+}
+
+/** 申请人撤回待审申请。 */
+export async function cancelJoinRequest(id: number): Promise<{ detail: string }> {
+  return await request<{ detail: string }>(`/auth/join-requests/${id}`, { method: 'DELETE' })
+}
+
+// ---- 管理员待办（权限 key = user_approve）----
+
+export async function listPendingJoinRequests(): Promise<{
+  total: number
+  items: JoinRequestItem[]
+}> {
+  return await request<{ total: number; items: JoinRequestItem[] }>(
+    '/auth/join-requests?status=pending',
+  )
+}
+
+export async function approveJoinRequest(id: number): Promise<{ detail: string }> {
+  return await request<{ detail: string }>(`/auth/join-requests/${id}/approve`, { method: 'POST' })
+}
+
+export async function rejectJoinRequest(id: number, reason: string): Promise<{ detail: string }> {
+  return await request<{ detail: string }>(`/auth/join-requests/${id}/reject`, {
+    method: 'POST',
+    data: { reason },
+  })
 }
 
 // ============ 「忘记密码」自助重置（公开接口）与密保问题 ============
