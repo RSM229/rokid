@@ -2641,8 +2641,12 @@ Page(themed({
     const plannerMessage = selectedType
       ? `请整理为${selectedType}记录。${priorRequest}`.trim()
       : [priorRequest, reply].filter(Boolean).join('\n')
+    // 2026-12-01 修：证据转成规划器需要的下划线字段名。此前只传 camelCase，
+    // 服务端 _evidence_identity 读不到 record_date/project/location/section，
+    // 事项被归成「需确认类型」，模型看到字段缺失还会把水印里的词当用户事实。
     const plannerEvidence = current.evidence.map(item => ({
       kind: 'image',
+      record_date: item.observedDate,
       observed_date: item.observedDate,
       observed_date_source: item.observedDateSource || '',
       project: item.project || '',
@@ -2652,6 +2656,7 @@ Page(themed({
       observation: item.observation || '',
       note: item.note || '',
       watermark_fields: item.watermarkFields || {},
+      watermark_items: (item.watermarkItems || []).map(row => ({ label: row.label, value: row.value })),
       field_sources: {
         ...(item.observedDate && item.observedDateSource ? { record_date: item.observedDateSource } : {}),
         ...(item.project ? { project: 'watermark' } : {}),

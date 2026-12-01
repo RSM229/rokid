@@ -38,6 +38,26 @@ _EVIDENCE_CONTEXT_KEYS = {
     "inspector": ("inspector", "person"),
     "weather": ("weather",),
 }
+# 🔴 2026-12-01 UI 实测：带图验收草稿的「施工单位自检结论」被灌进整句对话
+# （「对，这是10月27日下午4点半拍的，按水印内容帮我整理」）。这类对上一轮的
+# 确认 + 补充时间 + 「帮我整理」指令，其实是「沿用刚才的日期/内容」，不是栏位答案。
+# 判据（宁窄勿宽，任一命中即视为对话指令，不进表式业务栏）：
+#   1. 以确认词开头（对/是的/没错/好的/嗯/没问题…）；
+#   2. 含时光词（今天/昨天/下午X点/上午X点…）；
+#   3. 含「帮我/按水印/接着整理/继续补」这类把活交回智能体的指令。
+_CONFIRM_LEAD = (
+    "对", "对的", "是的", "没错", "好的", "好", "嗯", "没问题", "可以", "行",
+    "就这样", "就这样吧", "确认", "同意",
+)
+_TIME_WORDS = (
+    "今天", "昨天", "前天", "明天", "上午", "下午", "中午", "晚上", "早上",
+    "今早", "今晚", "本周", "上周", "这个月", "上个月",
+)
+_ASSIGN_WORDS = (
+    "帮我", "帮我整理", "按水印", "水印的内容", "接着整理", "继续整理",
+    "帮我补", "帮我记", "整理一下", "重新整理", "接着补",
+)
+
 _FIELD_LABELS = {
     "record_date": "日期",
     "start_time": "开始时间",
@@ -62,6 +82,27 @@ def _usable(value: Any) -> bool:
     return _text(value).lower() not in _EMPTY_VALUES
 
 
+def looks_like_dialog_instruction(value: Any) -> bool:
+    """一句话是不是「对话指令 / 对上一轮的确认」，而不是某个栏位的答案。
+
+    只用来拦截用户来源的表式业务栏 fact（自检结论、监理结论等）：
+    照片/签章/时间栏另有链路，不受此判断影响。
+    """
+    text = _text(value)
+    if not text:
+        return False
+    if any(word in text for word in _ASSIGN_WORDS):
+        return True
+    if any(word in text for word in _TIME_WORDS):
+        return True
+    stripped = text.lstrip("，,。.、；;：: ")
+    if stripped.startswith(_CONFIRM_LEAD):
+        # 「对的/可以」开头的短答仍可能是枚举值（如「符合要求」），
+        # 只有明确确认词开头且像整句（带逗号/指令/时间）才拦。
+        return len(text) > 12 or any(p in text for p in ("，", ",", "的，")) and len(text) > 8
+    return False
+
+
 def _fact_map(facts: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for item in facts or []:
@@ -72,6 +113,45 @@ def _fact_map(facts: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
         if field and _usable(value) and field not in out:
             out[field] = value
     return out
+
+
+def _evidence_texts(evidence_items: Iterable[dict[str, Any]] | None) -> list[str]:
+    """照片证据里能用来比对写法的文字：水印字段值与识别原文。"""
+    texts: list[str] = []
+    for item in evidence_items or []:
+        if not isinstance(item, dict):
+            continue
+        fields = item.get("watermark_fields")
+        if isinstance(fields, dict):
+            for value in fields.values():
+                if isinstance(value, str) and value.strip():
+                    texts.append(value.strip())
+        items = item.get("watermark_items")
+        if isinstance(items, list):
+            for row in items:
+                if isinstance(row, dict):
+                    value = _text(row.get("value"))
+                    if value:
+                        texts.append(value)
+        note = _text(item.get("note"))
+        if note:
+            texts.append(note)
+    return texts
+
+
+def _contained_in_evidence(value: str, evidence_items: Iterable[dict[str, Any]] | None) -> bool:
+    """用户给的值是不是照片水印里某段文字的切片（同一事实的不同写法）。"""
+    text = _text(value)
+    if not text:
+        return False
+    return any(text in evidence_text for evidence_text in _evidence_texts(evidence_items))
+
+
+def _names_overlap(left: str, right: str) -> bool:
+    a, b = _text(left), _text(right)
+    if not a or not b:
+        return False
+    return a in b or b in a
 
 
 def _evidence_identity(item: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
@@ -142,6 +222,7 @@ def _field_views(
     evidence_sources: dict[str, str] | None = None,
     context_fields: dict[str, dict[str, Any]] | None = None,
     system_fields: dict[str, Any] | None = None,
+    evidence_items: Iterable[dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     sources = evidence_sources or {}
@@ -176,6 +257,16 @@ def _field_views(
         system_value = system_fields.get(field)
         evidence_source = _text(sources.get(field)) or "evidence"
         objective_evidence = evidence_source in _OBJECTIVE_SOURCES
+        # 🔴 2026-12-01 UI 实测：水印写「单位工程：沙盛四路」，规划模型却把同一个词
+        # 当「项目」fact 吐出来，于是 item.fields.project 缺失、前端报「请先确认记录类型」。
+        # 修法（宁窄勿宽）：用户来源的项目/地点/部位值只是水印里某个标签的子串时，
+        # 视为同一事实的不同切法，不作为用户事实覆盖客观证据。
+        if field in PROJECT_PARTY_FIELDS and _usable(user_value):
+            if _contained_in_evidence(user_value, evidence_items):
+                user_value = ""
+        if field in ("location", "section"):
+            if _usable(user_value) and _contained_in_evidence(user_value, evidence_items):
+                user_value = ""
         if field in PROJECT_PARTY_FIELDS:
             # 项目身份字段：用户明说 > 当前项目 > 水印（防止跨项目照片污染归属）。
             if _usable(user_value):
@@ -209,6 +300,12 @@ def _field_views(
                 )
             elif _usable(system_value):
                 add_view(field, system_value, "system_project", "system_configured")
+        # 用户明说的项目名与照片水印里的主体一致（互相包含）时补上项目视图，
+        # 避免「水印只有一个词的项目名」被当成分组字段缺失。
+        if field == "project" and field not in out and evidence_value:
+            if _usable(user_value) and _names_overlap(user_value, evidence_value):
+                add_view(field, evidence_value, evidence_source, "evidence_extracted",
+                         user_value, system_value)
     for field, candidate in (context_fields or {}).items():
         if field in out:
             continue
@@ -292,6 +389,10 @@ def _add_form_ask_fields(
             continue
         if source not in FORM_ASK_FIELD_SOURCES:
             continue
+        # 对话指令/对上一轮的确认不是栏位答案（2026-12-01 实测：「对，这是10月27日
+        # 下午4点半拍的，按水印内容帮我整理」曾被写进「施工单位自检结论」）。
+        if looks_like_dialog_instruction(value):
+            continue
         if field not in user_sources:
             user_sources[field] = {
                 "value": value,
@@ -372,7 +473,7 @@ def build_item_plan(
         if target is None:
             target = {
                 "identity": {}, "sources": {}, "evidence_indexes": [], "notes": [],
-                "context": {},
+                "context": {}, "record_type": _text(item.get("record_type")),
             }
             groups.append(target)
         target["evidence_indexes"].append(index)
@@ -401,6 +502,10 @@ def build_item_plan(
             }
         fields = _field_views(
             identity, fact_map, group.get("sources"), context, system_map,
+            evidence_items=[
+                evidence_items[i] for i in group["evidence_indexes"]
+                if 0 <= i < len(evidence_items)
+            ],
         )
         _add_context_fields(fields, fact_map, system_map)
         _add_form_ask_fields(fields, facts, record_type)
@@ -416,9 +521,12 @@ def build_item_plan(
             issues.append(
                 f"{_FIELD_LABELS.get(field, field)}存在多个候选值，当前优先采用{source_label}，需用户确认后才能建档"
             )
+        # 同一批次内不同事项可以各有类型（2026-12-01 双图实测：一张验收、一张巡视，
+        # 曾被统一塞成同一种而整批不建档）。
+        _group_type = _text(group.get("record_type"))
         items.append({
             "id": f"item_{index}",
-            "record_type": record_type,
+            "record_type": _group_type or record_type,
             "record_type_confidence": record_type_confidence,
             "fields": fields,
             "evidence_indexes": group["evidence_indexes"],
@@ -429,6 +537,11 @@ def build_item_plan(
             "status": "candidate",
         })
 
+    # 计划级类型只在「全部事项同一类型」时给出；批次内多类型时置空，
+    # 由每个事项自己的 record_type 决定（否则整批会被统一成一种类型）。
+    _item_types = {_text(item.get("record_type")) for item in items if _text(item.get("record_type"))}
+    if len(_item_types) > 1:
+        record_type = None
     plan_issues: list[str] = []
     if unassigned and not groups:
         fields = _field_views({}, fact_map, system_fields=system_map)

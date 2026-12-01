@@ -372,6 +372,12 @@ def _inject_missing_field_fact(
     from app.services.record_fields import is_instruction_only
     if is_instruction_only(text):
         return None
+    # 🔴 2026-12-01 UI 实测：这一层只认「纯短答」。「对，这是10月27日下午4点半拍的，
+    # 按水印内容帮我整理」是对上一轮的确认 + 补充时间 + 把活交回智能体的指令，
+    # 整句当值会写进「施工单位自检结论」（生产日志可复现）。
+    from app.services.agent_item_plan import looks_like_dialog_instruction
+    if looks_like_dialog_instruction(text):
+        return None
     located = _asked_field_from_history(history)
     if located is None:
         return None
@@ -1382,14 +1388,27 @@ async def _generate_request_plan(
                 )
         # 🔴 带图请求主链路是 request-plan → review-plans，未必走 /agent/chat；
         # 模型/供应商跟随本轮用户所选，判不出/多类型/失败一律回退原链路。
-        if not plan.get("record_type") and evidence_items:
+        # 逐张判型：单类型批次给计划类型，多类型批次按证据分组、由 item_plan 分事项。
+        if evidence_items:
             try:
                 from app.services import watermark_type_classifier
 
-                _wm = await watermark_type_classifier.judge_from_evidence(
+                _wm = await watermark_type_classifier.judge_each(
                     evidence_items, provider=provider, model=model,
                 )
-                if _wm:
+                if _wm and _wm.get("groups"):
+                    # 多类型批次：计划级类型置空，等 item_plan 按证据类型分事项
+                    if plan.get("record_type"):
+                        plan["_wm_superseded_type"] = plan.get("record_type")
+                    plan["record_type"] = None
+                    plan["record_type_confidence"] = 0
+                    plan["_watermark_type_judgement"] = _wm
+                    logger.info(
+                        "水印判型分组(request-plan): %s | model=%s",
+                        [g["record_type"] for g in _wm["groups"]], model,
+                    )
+                elif _wm:
+                    _wm = dict(_wm)
                     plan["record_type"] = _wm["record_type"]
                     plan["record_type_confidence"] = max(
                         float(plan.get("record_type_confidence") or 0),
@@ -1586,11 +1605,12 @@ async def recommend_purpose(
     加鉴权不影响正常使用。
     """
     evidence_count = 1 if req.evidence_summary.strip() else 0
+    # 🔴 2026-12-01 修：此前把 evidence_count 当关键字传给 _generate_request_plan，
+    # 该函数没有这个参数 → 每次都 TypeError → 静默走降级计划（永远追问记录类型）。
     plan, model_id = await _generate_request_plan(
         message=req.message,
         evidence_summary=req.evidence_summary,
         attachment_count=max(0, req.attachment_count or evidence_count),
-        evidence_count=evidence_count,
         provider=req.provider,
         model=req.model,
     )

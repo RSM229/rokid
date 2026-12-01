@@ -31,6 +31,13 @@ _SYSTEM = """你是工程监理现场照片的记录类型判定助手。只根�
 - 平行检验：监理独立实测读数、平行检查、实测实量。
 - 起重机械安拆检查：塔吊/起重机械安装、拆卸、顶升加节。
 - 待定：信息不足、会议交底、无法判断。
+补充口径（2026-12-01 实测纠正）：
+- 「混凝土浇筑」「开挖」「铺管」「回填」只是施工内容，单凭施工内容不能判旁站；
+  只有水印/画面明确写了「旁站」或「关键工序旁站」时才判旁站。
+- 现场随手拍的施工照片（有沟槽、管道、机械、工人）更适合巡视；
+  除非照片里有验收公示牌、验收记录字样。
+- 同时出现多种类型特征时，选证据最明确的那一种，并把理由写在水印原文里；
+  实在冲突再给待定。
 严格只输出 JSON，不要 Markdown、不要解释：
 {"items":[{"index":1,"record_type":"验收","reason":"水印写明四层柱钢筋隐蔽验收","confidence":0.95}]}
 index 必须与输入一一对应。"""
@@ -98,17 +105,74 @@ def material_from_evidence(evidence: list[dict] | None) -> tuple[str, int]:
     return "\n\n".join(blocks), index
 
 
+def _image_items(evidence: list[dict] | None) -> list[dict]:
+    return [item for item in (evidence or [])
+            if isinstance(item, dict)
+            and (not str(item.get("kind") or "").strip() or str(item.get("kind") or "").strip() == "image")]
+
+
+async def judge_each(
+    evidence: list[dict] | None,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict | None:
+    """逐张判型再汇总：不同类型时给出分组，且计划级类型置空。
+
+    双图放一起判，模型会把两张的文字混着读（2026-12-01 实测：一张验收、一张
+    混凝土浇筑，被统一判成验收）。逐张判 + 分组才能让每个事项带上自己的类型。
+
+    返回：
+      - 单类型批次：{"record_type", "confidence", "reason", "items"}
+      - 多类型批次：{"record_type": None, "groups": [{"record_type", "indexes"}]}
+      - 全部判不出：None（回退追问/待定链路）
+    """
+    items = _image_items(evidence)
+    if not items:
+        return None
+    results: list[dict | None] = []
+    for item in items:
+        material, n = material_from_evidence([item])
+        results.append(await judge(material, n_images=n, provider=provider, model=model) if material else None)
+    judged = [r for r in results if r]
+    if not judged:
+        return None
+    for item, result in zip(items, results):
+        item["record_type"] = (result or {}).get("record_type") or ""
+    groups: dict[str, list[int]] = {}
+    for index, result in enumerate(results):
+        if result:
+            groups.setdefault(result["record_type"], []).append(index)
+    if not groups:
+        return None
+    if len(groups) == 1:
+        only = next(iter(groups))
+        best = max((r for r in judged if r["record_type"] == only),
+                   key=lambda r: r.get("confidence") or 0)
+        return {
+            "record_type": only,
+            "reason": best.get("reason", ""),
+            "confidence": best.get("confidence", 0),
+            "items": judged,
+            "model": model or _DEFAULT_MODEL,
+        }
+    return {
+        "record_type": None,
+        "groups": [{"record_type": k, "indexes": v} for k, v in groups.items()],
+        "items": judged,
+        "model": model or _DEFAULT_MODEL,
+    }
+
+
 async def judge_from_evidence(
     evidence: list[dict] | None,
     *,
     provider: str | None = None,
     model: str | None = None,
 ) -> dict | None:
-    """从 request-plan 的结构化证据里读水印判类型。"""
-    material, n_images = material_from_evidence(evidence)
-    if not material or n_images <= 0:
-        return None
-    return await judge(material, n_images=n_images, provider=provider, model=model)
+    """从 request-plan 的结构化证据里读水印判类型（单类型批次）。"""
+    out = await judge_each(evidence, provider=provider, model=model)
+    return out if out and out.get("record_type") else None
 
 
 async def judge(
