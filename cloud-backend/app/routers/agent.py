@@ -1369,6 +1369,32 @@ async def _generate_request_plan(
                 plan["record_type_confidence"] = max(
                     float(plan.get("record_type_confidence") or 0), 0.9
                 )
+        # 🔴 带图请求主链路是 request-plan → review-plans，未必走 /agent/chat；
+        # 模型/供应商跟随本轮用户所选，判不出/多类型/失败一律回退原链路。
+        if not plan.get("record_type") and evidence_items:
+            try:
+                from app.services import watermark_type_classifier
+
+                _wm = await watermark_type_classifier.judge_from_evidence(
+                    evidence_items, provider=provider, model=model,
+                )
+                if _wm:
+                    plan["record_type"] = _wm["record_type"]
+                    plan["record_type_confidence"] = max(
+                        float(plan.get("record_type_confidence") or 0),
+                        float(_wm.get("confidence") or 0),
+                    )
+                    plan["_watermark_type_judgement"] = _wm
+                    plan["reason"] = (
+                        str(plan.get("reason") or "").strip()
+                        + "；水印判型：" + str(_wm.get("reason") or "")
+                    ).strip("；")
+                    logger.info(
+                        "水印判型命中(request-plan): %s | model=%s | reason=%s",
+                        _wm["record_type"], model, _wm.get("reason", ""),
+                    )
+            except Exception:  # noqa: BLE001 —— 判型失败不能影响原计划链路
+                logger.warning("水印判型异常(request-plan)，回退原链路", exc_info=True)
         plan = agent_request_plan.enrich_plan_facts(
             plan,
             extract_explicit_message_facts(message, message_ref=message),

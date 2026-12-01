@@ -55,6 +55,62 @@ def _normalize(value: object) -> str | None:
     return rtype
 
 
+def material_from_evidence(evidence: list[dict] | None) -> tuple[str, int]:
+    """把前端证据项里的水印文字拼成 judge() 可消费的逐图素材。
+
+    带图请求的主链路是 request-plan → review-plans，未必调用 /agent/chat；
+    那一链路的证据是结构化 ``watermarkItems`` / ``watermarkFields`` / ``note``，
+    而不是 ``【图片 N】`` 素材块。这里统一转成同一套逐图块，保证两条链路
+    都走同一个模型判型口径。
+    """
+    blocks: list[str] = []
+    index = 0
+    for item in evidence or []:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("kind") or "").strip()
+        if kind and kind != "image":
+            continue
+        segments: list[str] = []
+        wm_items = item.get("watermarkItems")
+        if isinstance(wm_items, list):
+            for row in wm_items[:30]:
+                if not isinstance(row, dict):
+                    continue
+                label = str(row.get("label") or "").strip()
+                value = str(row.get("value") or "").strip()
+                if value:
+                    segments.append((label + "：" if label else "") + value)
+        fields = item.get("watermarkFields")
+        if isinstance(fields, dict):
+            for key, value in fields.items():
+                if key.startswith("label:") or not value:
+                    continue
+                segments.append(f"{key}：{value}")
+        note = str(item.get("note") or "").strip()
+        if note:
+            segments.append(note)
+        text = "；".join(dict.fromkeys(segments))[:2000]
+        if not text:
+            continue
+        index += 1
+        blocks.append(f"【图片 {index}】\n【水印识别原文】{text}")
+    return "\n\n".join(blocks), index
+
+
+async def judge_from_evidence(
+    evidence: list[dict] | None,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict | None:
+    """从 request-plan 的结构化证据里读水印判类型。"""
+    material, n_images = material_from_evidence(evidence)
+    if not material or n_images <= 0:
+        return None
+    return await judge(material, n_images=n_images, provider=provider, model=model)
+
+
 async def judge(
     material: str,
     *,
