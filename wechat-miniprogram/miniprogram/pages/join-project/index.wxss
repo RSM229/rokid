@@ -100,3 +100,148 @@
 .btn-primary::after {
   border: none;
 }
+
+.tabs {
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 28rpx;
+}
+
+.tab {
+  flex: 1;
+  text-align: center;
+  padding: 18rpx 0;
+  border-radius: 14rpx;
+  background: rgba(47, 50, 55, 0.06);
+  color: #666;
+  font-size: 28rpx;
+}
+
+.tab.active {
+  background: var(--brand-d, #0060df);
+  color: #fff;
+  font-weight: 600;
+}
+
+.picker {
+  min-height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24rpx;
+  background: #fff;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  color: #333;
+}
+
+.arrow {
+  color: #9aa0a6;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 140rpx;
+  padding: 18rpx 24rpx;
+  box-sizing: border-box;
+  background: #fff;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+}
+
+.field-hint {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #8a8f8c;
+  line-height: 1.5;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 32rpx 0 16rpx;
+}
+
+.section-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1a1a1a;
+}
+
+.section-count,
+.empty {
+  font-size: 24rpx;
+  color: #8a8f8c;
+}
+
+.empty {
+  padding: 36rpx 0;
+  text-align: center;
+}
+
+.request-card {
+  background: #fff;
+  border: 2rpx solid rgba(var(--brand-rgb, 47, 50, 55), 0.12);
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.request-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.request-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #222;
+}
+
+.state {
+  font-size: 24rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(47, 50, 55, 0.08);
+  color: #666;
+}
+
+.state-pending {
+  background: rgba(230, 162, 40, 0.14);
+  color: #a86b00;
+}
+
+.state-approved {
+  background: rgba(26, 138, 60, 0.12);
+  color: #1a8a3c;
+}
+
+.state-rejected {
+  background: rgba(231, 76, 60, 0.12);
+  color: #c0392b;
+}
+
+.request-meta,
+.request-note {
+  font-size: 26rpx;
+  color: #666;
+  line-height: 1.6;
+}
+
+.request-note.danger {
+  color: #c0392b;
+}
+
+.btn-ghost {
+  margin-top: 16rpx;
+  color: #c0392b;
+  border: 2rpx solid rgba(192, 57, 43, 0.35);
+  background: transparent;
+}
+
+.btn-ghost::after {
+  border: none;
+}

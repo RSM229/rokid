@@ -22,6 +22,10 @@
     <text class="list-count">共 {{tasks.length}} 项</text>
   </view>
 
+  <view wx:if="{{view === 'join-review'}}" class="filter-row">
+    <text class="list-count">共 {{joinRequests.length}} 项待审批</text>
+  </view>
+
   <view wx:if="{{view === 'cc' || view === 'sent' || view === 'done'}}" class="filter-row">
     <picker mode="selector" range="{{collabStatuses}}" value="{{collabStatusIndex}}" bindchange="onCollabStatusChange">
       <view class="filter"><text class="filter-key">状态</text><text>{{collabStatuses[collabStatusIndex]}}</text><text class="filter-caret">⌄</text></view>
@@ -29,10 +33,32 @@
     <text class="list-count">{{items.length}}{{hasMore ? '+' : ''}} 项</text>
   </view>
 
-  <view wx:if="{{view !== 'tasks' && loading && !items.length}}" class="empty">正在加载待办事项…</view>
-  <view wx:elif="{{view !== 'tasks' && !loading && !items.length && !(view === 'action' && tasks.length)}}" class="empty">{{view === 'action' ? '当前没有待处理事项' : view === 'cc' ? '当前没有抄送事项' : view === 'done' ? '还没有处理记录' : '当前没有发出的事项'}}</view>
+  <!-- 入项审批：来自 /auth/join-requests，与协作收件箱分开 -->
+  <view wx:if="{{view === 'join-review' && joinLoading && !joinRequests.length}}" class="empty">正在加载入项申请…</view>
+  <view wx:if="{{view === 'join-review' && !joinLoading && !joinRequests.length}}" class="empty">暂无入项申请</view>
+  <view wx:if="{{view === 'join-review'}}" wx:for="{{joinRequests}}" wx:key="id" class="card task-row">
+    <view class="task-head">
+      <view class="task-title">{{item.real_name || item.username}} 申请加入</view>
+      <view class="state pending">待审批</view>
+    </view>
+    <view class="task-sub">
+      <text>{{item.project_name || '项目 #' + item.project_id}}</text>
+      <text class="dot">·</text>
+      <text>期望岗位 {{item.role_label || item.role}}</text>
+      <text class="dot">·</text>
+      <text>{{item.created_at_text || item.created_at}}</text>
+    </view>
+    <view wx:if="{{item.message}}" class="description">申请说明：{{item.message}}</view>
+    <view class="actions">
+      <button size="mini" class="action-ghost danger-text" disabled="{{joinActionId > 0}}" data-id="{{item.id}}" bindtap="rejectJoin">驳回</button>
+      <button size="mini" class="primary" loading="{{joinActionId === item.id}}" disabled="{{joinActionId > 0}}" data-id="{{item.id}}" bindtap="approveJoin">批准</button>
+    </view>
+  </view>
 
-  <view wx:if="{{view !== 'tasks'}}" wx:for="{{items}}" wx:key="id" class="card task-row" data-id="{{item.id}}" bindtap="openDetail">
+  <view wx:if="{{view !== 'tasks' && view !== 'join-review' && loading && !items.length}}" class="empty">正在加载待办事项…</view>
+  <view wx:elif="{{view !== 'tasks' && view !== 'join-review' && !loading && !items.length && !(view === 'action' && tasks.length)}}" class="empty">{{view === 'action' ? '当前没有待处理事项' : view === 'cc' ? '当前没有抄送事项' : view === 'done' ? '还没有处理记录' : '当前没有发出的事项'}}</view>
+
+  <view wx:if="{{view !== 'tasks' && view !== 'join-review'}}" wx:for="{{items}}" wx:key="id" class="card task-row" data-id="{{item.id}}" bindtap="openDetail">
     <view class="task-head">
       <view class="task-title">{{item.title}}</view>
       <view class="state state-{{item.status}}">{{item.status_label || item.status}}</view>
@@ -86,7 +112,7 @@
     </view>
   </view>
 
-  <view wx:if="{{view !== 'tasks' && hasMore}}" class="load-more" bindtap="loadMore">
+  <view wx:if="{{view !== 'tasks' && view !== 'join-review' && hasMore}}" class="load-more" bindtap="loadMore">
     <text wx:if="{{loadingMore}}">正在加载…</text>
     <text wx:else>显示更多</text>
   </view>

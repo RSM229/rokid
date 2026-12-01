@@ -4,7 +4,7 @@
     <div class="page-head">
       <div class="page-head-text">
         <h2 class="page-title">项目管理</h2>
-        <p class="page-sub">立项后在本页「分配人员」中任命项目成员与岗位</p>
+        <p class="page-sub">立项时可选总监（项目负责人）；其他成员与岗位在「分配人员」中指派</p>
       </div>
       <el-button v-if="canCreate" type="primary" @click="openCreate">
         <el-icon class="btn-icon"><Plus /></el-icon>
@@ -45,7 +45,7 @@
         <el-input
           v-model="keyword"
           class="tb-search"
-          placeholder="搜索名称 / 编号 / 地点"
+          placeholder="搜索名称 / 编号 / 工程编码 / 建设单位"
           clearable
         >
           <template #prefix>
@@ -82,14 +82,24 @@
             <span class="mono">{{ row.code }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="short_name" label="简称" min-width="100">
+        <el-table-column prop="engineering_code" label="工程编码" min-width="150">
           <template #default="{ row }">
-            <span :class="row.short_name ? '' : 'dim'">{{ row.short_name || '-' }}</span>
+            <span :class="row.engineering_code ? 'mono' : 'dim'">{{ row.engineering_code || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="负责人" min-width="90">
+        <el-table-column label="建设单位" min-width="140">
+          <template #default="{ row }">
+            <span :class="row.owner_unit ? '' : 'dim'">{{ row.owner_unit || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="管理员" min-width="90">
           <template #default="{ row }">
             <span :class="row.owner_name ? '' : 'dim'">{{ row.owner_name || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="总监（项目负责人）" min-width="130">
+          <template #default="{ row }">
+            <span :class="row.chief_supervisor_name ? '' : 'dim'">{{ row.chief_supervisor_name || '-' }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="location" label="地点" min-width="150">
@@ -148,16 +158,34 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑项目资料' : '新建项目'" width="600px">
-      <el-form :model="form" label-width="90px">
+      <el-form :model="form" label-width="112px">
         <el-form-item label="项目名称" required>
           <el-input v-model="form.name" placeholder="如：广东监理示范工程" maxlength="128" />
         </el-form-item>
         <el-form-item label="项目编号" required>
           <el-input v-model="form.code" placeholder="如：GDJL-002（全局唯一）" maxlength="64" />
-          <span class="form-hint">创建后不建议修改，用于对外标识</span>
+          <span class="form-hint">创建后不建议修改，用于系统内唯一标识</span>
         </el-form-item>
-        <el-form-item label="项目简称">
-          <el-input v-model="form.short_name" placeholder="选填" maxlength="64" />
+        <el-form-item label="工程编码">
+          <el-input v-model="form.engineering_code" placeholder="施工许可 / 国标工程编码，选填" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="建设单位"><el-input v-model="form.owner_unit" maxlength="256" /></el-form-item>
+        <el-form-item label="总监（项目负责人）">
+          <el-select
+            v-model="form.chief_supervisor_id"
+            filterable
+            clearable
+            placeholder="搜索姓名 / 账号后选择"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="u in chiefCandidates"
+              :key="u.id"
+              :label="`${u.real_name || u.username}（${u.username}）`"
+              :value="u.id"
+            />
+          </el-select>
+          <span class="form-hint">选中后自动任命为本项目总监理工程师；也可后续在「分配人员」中调整</span>
         </el-form-item>
         <el-form-item label="工程类型">
           <el-select v-model="form.eng_type" clearable placeholder="选填（影响举牌验收要点匹配）">
@@ -168,15 +196,16 @@
           <span class="form-hint">房建/市政用于验收要点消歧；不选则由项目名推断</span>
         </el-form-item>
         <el-form-item label="项目地点">
-          <el-input v-model="form.location" placeholder="选填" maxlength="128" />
+          <div class="location-row">
+            <el-input v-model="form.location" placeholder="选填，可在地图中选点" maxlength="256" />
+            <el-button @click="mapPickerVisible = true">地图选点</el-button>
+          </div>
+          <span v-if="form.latitude && form.longitude" class="form-hint">
+            已选坐标：{{ form.longitude }}, {{ form.latitude }}
+          </span>
         </el-form-item>
         <el-form-item label="施工单位"><el-input v-model="form.construction_unit" maxlength="256" /></el-form-item>
         <el-form-item label="监理单位"><el-input v-model="form.supervision_unit" maxlength="256" /></el-form-item>
-        <el-form-item label="项目监理机构"><el-input v-model="form.supervision_org" maxlength="256" /></el-form-item>
-        <el-form-item label="验收单位人员"><el-input v-model="form.acceptance_participants" type="textarea" placeholder="默认名单；实际验收时需确认" /></el-form-item>
-        <el-form-item label="项目纬度"><el-input v-model="form.latitude" placeholder="-90 至 90，用于获取气象" /></el-form-item>
-        <el-form-item label="项目经度"><el-input v-model="form.longitude" placeholder="-180 至 180，用于获取气象" /></el-form-item>
-        <el-form-item label="项目章"><el-select v-model="form.seal_signature_id" clearable placeholder="选择本人管理的项目章"><el-option v-for="sig in projectSignatures" :key="sig.id" :label="sig.name" :value="sig.id" /></el-select><span class="form-hint">仅配置用章主体，实际用章仍须密码授权</span></el-form-item>
         <el-form-item label="项目描述">
           <el-input
             v-model="form.description"
@@ -192,6 +221,15 @@
         <el-button type="primary" :loading="saving" @click="save">{{ editingId ? '保存' : '创建' }}</el-button>
       </template>
     </el-dialog>
+
+    <MapLocationPicker
+      :visible="mapPickerVisible"
+      :address="form.location"
+      :latitude="form.latitude"
+      :longitude="form.longitude"
+      @update:visible="mapPickerVisible = $event"
+      @confirm="onMapPicked"
+    />
 
     <el-dialog v-model="deleteVisible" title="删除项目" width="520px">
       <div v-if="deleting" class="del-target">
@@ -223,14 +261,14 @@
       </template>
     </el-dialog>
 
-    <!-- 项目转让：把负责人（owner_id）移交给另一位用户；成员权限仍由「分配人员」决定 -->
+    <!-- 项目转让：把管理员（owner_id）移交给另一位用户；成员权限仍由「分配人员」决定 -->
     <el-dialog v-model="transferVisible" title="转让项目" width="480px">
       <div v-if="transferring" class="del-target">
         <div class="del-name">{{ transferring.name }}</div>
-        <div class="del-code">当前负责人：{{ transferring.owner_name || '未设置' }}</div>
+        <div class="del-code">当前管理员：{{ transferring.owner_name || '未设置' }}</div>
       </div>
       <el-form label-width="90px">
-        <el-form-item label="新负责人" required>
+        <el-form-item label="新管理员" required>
           <el-select v-model="transferUserId" filterable placeholder="选择用户" style="width: 100%">
             <el-option
               v-for="u in transferCandidates"
@@ -246,7 +284,7 @@
         type="info"
         :closable="false"
         show-icon
-        title="转让后原负责人不再标记为项目负责人；若对方尚无本项目岗位，请到「分配人员」中任命。"
+        title="转让后原管理员不再标记为项目管理员；若对方尚无本项目岗位，请到「分配人员」中任命。"
       />
       <template #footer>
         <el-button @click="transferVisible = false">取消</el-button>
@@ -276,9 +314,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { projectApi, signatureApi, authApi } from '@/api'
+import { projectApi, authApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import MemberManageDialog from '@/components/MemberManageDialog.vue'
+import MapLocationPicker from '@/components/MapLocationPicker.vue'
 
 const auth = useAuthStore()
 
@@ -287,12 +326,20 @@ const loading = ref(false)
 const dialogVisible = ref(false)
 const saving = ref(false)
 const editingId = ref<number | null>(null)
-const projectSignatures = ref<any[]>([])
+// 总监（项目负责人）候选人：可搜索的用户列表；与「转让项目」共用 authApi.users
+const chiefCandidates = ref<any[]>([])
+// 地图选点弹窗（免 Key：高德瓦片 + Photon 搜索 + 逆地理编码）
+const mapPickerVisible = ref(false)
+function onMapPicked(v: { address: string; latitude: string; longitude: string }) {
+  form.location = v.address
+  form.latitude = v.latitude
+  form.longitude = v.longitude
+}
 // Step 5：默认只显示进行中项目；打开开关后连已结项（完工/归档）一并显示。
 // 2026-10-22 起改为**始终拉全量**（include_closed=true）再前端过滤，
 // 否则统计条拿不到已结项数量。
 const includeClosed = ref(false)
-// 名称/编号/简称/地点模糊搜索（纯前端，30 个项目里找比翻页快）
+// 名称/编号/工程编码/建设单位/总监/地点模糊搜索（纯前端，几十个项目里找比翻页快）
 const keyword = ref('')
 
 // 仅超管可立项（与后端 project_create 权限同口径）
@@ -308,11 +355,17 @@ const canEdit = computed(() => auth.hasPermission('project_edit'))
 const form = reactive({
   name: '',
   code: '',
-  short_name: '',
+  engineering_code: '',
+  owner_unit: '',
+  chief_supervisor_id: null as number | null,
   eng_type: '',
   location: '',
+  // 经纬度不再手填，仅由地图选点写入（天气/定位仍用得上）
+  latitude: '',
+  longitude: '',
   description: '',
-  construction_unit: '', supervision_unit: '', supervision_org: '', acceptance_participants: '', latitude: '', longitude: '', seal_signature_id: null as number | null,
+  construction_unit: '',
+  supervision_unit: '',
 })
 
 async function load() {
@@ -364,7 +417,7 @@ const visibleItems = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   if (kw) {
     sorted = sorted.filter((row) =>
-      [row.name, row.code, row.short_name, row.location]
+      [row.name, row.code, row.engineering_code, row.owner_unit, row.chief_supervisor_name, row.location]
         .some((v) => String(v || '').toLowerCase().includes(kw)),
     )
   }
@@ -425,7 +478,7 @@ function moreActions(row: any): RowAction[] {
   if (canEdit.value) out.push({ key: 'edit', label: '项目资料' })
   out.push({ key: 'members', label: '分配人员' })
   if (canComplete.value && active) out.push({ key: 'complete', label: '结项' })
-  // 转让项目：仅超管或项目负责人本人（与后端 transfer_project 同口径）
+  // 转让项目：仅超管或项目管理员本人（与后端 transfer_project 同口径）
   if (active && (isSuperAdmin.value || row.owner_id === myUserId.value)) {
     out.push({ key: 'transfer', label: '转让项目' })
   }
@@ -443,26 +496,32 @@ function handleCommand(cmd: string, row: any) {
   if (cmd === 'delete') return openDelete(row)
 }
 
+async function loadChiefCandidates() {
+  try {
+    const res: any = await authApi.users()
+    chiefCandidates.value = Array.isArray(res) ? res : res?.items || []
+  } catch {
+    chiefCandidates.value = []
+  }
+}
+
 async function openEdit(row: any) {
   editingId.value = row.id
-  for (const key of Object.keys(form)) (form as any)[key] = row[key] ?? (key === 'seal_signature_id' ? null : '')
-  projectSignatures.value = await signatureApi.list() as any
+  for (const key of Object.keys(form)) {
+    (form as any)[key] = row[key] ?? (key === 'chief_supervisor_id' ? null : '')
+  }
+  void loadChiefCandidates()
   dialogVisible.value = true
 }
 
 function openCreate() {
-  editingId.value = null
-  for (const key of Object.keys(form)) (form as any)[key] = key === 'seal_signature_id' ? null : ''
-  signatureApi.list().then((res: any) => { projectSignatures.value = res }).catch(() => { projectSignatures.value = [] })
   if (!canCreate.value) {
     ElMessage.warning('需要「立项」权限，请联系超级管理员')
     return
   }
-  form.name = ''
-  form.code = ''
-  form.short_name = ''
-  form.location = ''
-  form.description = ''
+  editingId.value = null
+  for (const key of Object.keys(form)) (form as any)[key] = key === 'chief_supervisor_id' ? null : ''
+  void loadChiefCandidates()
   dialogVisible.value = true
 }
 
@@ -480,16 +539,18 @@ async function save() {
     const payload = {
       name: form.name.trim(),
       code: form.code.trim(),
-      short_name: form.short_name.trim() || null,
+      engineering_code: form.engineering_code.trim() || null,
+      owner_unit: form.owner_unit.trim() || null,
+      // 清空下拉时 Element Plus 可能给 undefined，统一成 null 让后端能显式清空
+      chief_supervisor_id: form.chief_supervisor_id ?? null,
       eng_type: form.eng_type || null,
       location: form.location.trim() || null,
+      // 经纬度由地图选点带入；用户不再手填
+      latitude: form.latitude.trim() || null,
+      longitude: form.longitude.trim() || null,
       description: form.description.trim() || null,
       construction_unit: form.construction_unit.trim() || null,
       supervision_unit: form.supervision_unit.trim() || null,
-      supervision_org: form.supervision_org.trim() || null,
-      acceptance_participants: form.acceptance_participants.trim() || null,
-      latitude: form.latitude.trim() || null, longitude: form.longitude.trim() || null,
-      seal_signature_id: form.seal_signature_id,
     }
     const res: any = editingId.value ? await projectApi.update(editingId.value, payload) : await projectApi.create(payload)
     ElMessage.success(`项目资料已保存：${res?.name || ''}`)
@@ -595,7 +656,7 @@ const deleteCode = ref('')
 const memberDialogVisible = ref(false)
 const memberTargetId = ref<number | null>(null)
 
-// ---- 项目转让（2026-11-02）：移交负责人标记 owner_id ----
+// ---- 项目转让（2026-11-02）：移交管理员标记 owner_id ----
 const transferVisible = ref(false)
 const transferSaving = ref(false)
 const transferring = ref<any | null>(null)
@@ -783,6 +844,14 @@ onMounted(load)
   color: var(--el-text-color-secondary);
   line-height: 1.6;
   margin-top: 4px;
+}
+.location-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.location-row .el-input {
+  flex: 1;
 }
 
 /* ---- 操作列 ---- */

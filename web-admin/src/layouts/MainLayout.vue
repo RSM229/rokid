@@ -144,7 +144,7 @@ import { roleLabel } from '@/constants/role'
 import ProjectPickDialog from '@/components/ProjectPickDialog.vue'
 import AssistantBall from '@/components/assistant/AssistantBall.vue'
 import { projectApi } from '@/api'
-import { Fold, Expand, ArrowDown, OfficeBuilding } from '@element-plus/icons-vue'
+import { Fold, Expand, ArrowDown, OfficeBuilding, Link } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -233,7 +233,7 @@ async function onSwitchProject(projectId: number) {
     await auth.switchProject(projectId)
     ElMessage.success(`已切换到「${target?.name || projectId}」`)
     const perm = route.meta.permission as string | undefined
-    if (perm && !auth.hasPermission(perm)) {
+    if (perm && !auth.hasPermission(perm) && !route.meta.allowOrgAdmin) {
       router.replace('/dashboard')
     }
   } catch (e: any) {
@@ -294,10 +294,13 @@ const menuItems = computed(() => {
     items.push({ path: '/project-manage', title: '项目管理', icon: 'OfficeBuilding' })
   }
 
-  // 账号管理（总监可见列表；增删改后端要求 user_manage）
-  if (perm('settings') || perm('user_manage')) {
+  // 账号管理（总监/管理员可见名录；增删改后端要求 user_manage）
+  if (perm('settings') || perm('user_manage') || auth.isCompanyLevel) {
     items.push({ path: '/user-manage', title: '用户管理', icon: 'User' })
   }
+
+  // 自助申请加入项目：所有登录账号可见（无项目用户也能提交申请）
+  items.push({ path: '/join-project', title: '申请加入项目', icon: 'Link' })
 
   // 邀请码管理：超管看全量，总监（member_manage）看本项目 —— 页面内自动切换接口。
   if (perm('member_manage') || perm('user_manage')) {

@@ -50,14 +50,18 @@ test('平面体系在 app.wxss 里成体系：令牌 + 卡片 + 按钮 + 输入 
   assert.match(appWxss, /\.btn-flat \{[^}]*height: 104rpx;[^}]*border-radius: 52rpx;/)
 })
 
-test('业务两态保留：微信登录 / 绑定已有账号', () => {
-  // 只复刻视觉，不改 jl 没有的绑定流程
-  assert.match(loginWxml, /wx:if="\{\{!needBind\}\}"/)
+test('业务多态保留：微信登录 / 穗建通登录 / 绑定已有账号', () => {
+  // 复刻视觉 + 双登录入口（穗建通手机号）+ 绑定流程
+  assert.match(loginWxml, /wx:if="\{\{!needBind && !needSzjt\}\}"/)
   assert.match(loginWxml, /bindtap="login"/)
-  assert.match(loginWxml, /wx:else/)
+  assert.match(loginWxml, /wx:if="\{\{needSzjt\}\}"/)
+  assert.match(loginWxml, /bindtap="szjtLogin"/)
+  assert.match(loginWxml, /wx:if="\{\{needBind\}\}"/)
   assert.match(loginWxml, /bindtap="bind"/)
   assert.match(loginWxml, /bindtap="goRegister"/)
   assert.match(loginWxml, /bindtap="goForgot"/)
+  // 穗建通入口有独立次级样式（弱于微信主按钮）
+  assert.match(loginWxml, /class="szjt-entry"/)
   // 绑定态字段多，需要收紧底部留白
   assert.match(loginWxml, /class="page-flat login-page \{\{needBind \? 'bind-mode' : ''\}\}"/)
 })

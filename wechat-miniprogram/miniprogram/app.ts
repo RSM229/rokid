@@ -13,10 +13,24 @@ function maybeShowGuide(): void {
     // 否则下面 setTimeout 里的 reLaunch 会用引导页覆盖通知跳转。
     // 这里不写 ONBOARD_KEY：下次从主入口正常启动时仍会展示新手指引。
     const query = wx.getLaunchOptionsSync().query || {}
-    if (query.id || query.item_id) return
+    if (query.id || query.item_id || query.ticket) return
     setTimeout(() => {
       wx.reLaunch({ url: '/pages/guide/index' })
     }, 0)
+  } catch (e) {
+    void e
+  }
+}
+
+// 穗建通待办中心跳转冷启动：launch query 带 ticket（30 秒一次性）→
+// 送登录页由其 onLoad 兑换（登录页已有 ssoTicketAutoLogin 处理器）。
+// 未登录时优先送登录页（带 ticket）；已登录说明本地有会话，正常进目标页。
+function routeSzjtTicket(): void {
+  try {
+    const query = wx.getLaunchOptionsSync().query || {}
+    const ticket = (query.ticket || '') as string
+    if (!ticket || session.getToken()) return
+    wx.reLaunch({ url: `/pages/login/index?ticket=${encodeURIComponent(ticket)}` })
   } catch (e) {
     void e
   }
@@ -48,6 +62,7 @@ App({
       if (result.isConnected) retryPendingUploads(true)
     })
     maybeShowGuide()
+    routeSzjtTicket()
   },
   onShow() {
     if (session.getToken()) {

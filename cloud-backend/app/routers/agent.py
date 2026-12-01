@@ -1369,6 +1369,32 @@ async def _generate_request_plan(
                 plan["record_type_confidence"] = max(
                     float(plan.get("record_type_confidence") or 0), 0.9
                 )
+        # 🔴 带图请求主链路是 request-plan → review-plans，未必走 /agent/chat；
+        # 模型/供应商跟随本轮用户所选，判不出/多类型/失败一律回退原链路。
+        if not plan.get("record_type") and evidence_items:
+            try:
+                from app.services import watermark_type_classifier
+
+                _wm = await watermark_type_classifier.judge_from_evidence(
+                    evidence_items, provider=provider, model=model,
+                )
+                if _wm:
+                    plan["record_type"] = _wm["record_type"]
+                    plan["record_type_confidence"] = max(
+                        float(plan.get("record_type_confidence") or 0),
+                        float(_wm.get("confidence") or 0),
+                    )
+                    plan["_watermark_type_judgement"] = _wm
+                    plan["reason"] = (
+                        str(plan.get("reason") or "").strip()
+                        + "；水印判型：" + str(_wm.get("reason") or "")
+                    ).strip("；")
+                    logger.info(
+                        "水印判型命中(request-plan): %s | model=%s | reason=%s",
+                        _wm["record_type"], model, _wm.get("reason", ""),
+                    )
+            except Exception:  # noqa: BLE001 —— 判型失败不能影响原计划链路
+                logger.warning("水印判型异常(request-plan)，回退原链路", exc_info=True)
         plan = agent_request_plan.enrich_plan_facts(
             plan,
             extract_explicit_message_facts(message, message_ref=message),
@@ -2978,6 +3004,29 @@ async def _agent_chat_impl(
         isinstance(req.request_plan, dict)
         and req.request_plan.get("stash_as_pending")
     )
+    # 2026-11-30 水印内容智能判型（用户选定「模型读水印判类型」）：
+    # 无明确类型 + 有水印素材 + 非「你先记着」直达待定 + 无多图分组方案时，
+    # 让模型读水印文字判定工作记录类型，模型/供应商跟随本轮用户所选。
+    # 判不出/多图多类型/调用失败一律回退原追问或待定链路，不阻断建档。
+    if (material and _has_evidence and not _rt_known and not _stash_pending_plan
+            and not args.get("_agent_pending_split")):
+        try:
+            from app.services import watermark_type_classifier
+
+            _wm_judgement = await watermark_type_classifier.judge(
+                material, n_images=len(req.images or []),
+                provider=req.provider, model=req.model,
+            )
+            if _wm_judgement:
+                args["record_type"] = _wm_judgement["record_type"]
+                args["_watermark_type_judgement"] = _wm_judgement
+                _rt_known = True
+                needs_record_type = False
+                logger.info("水印判型命中: %s | model=%s | reason=%s",
+                            _wm_judgement["record_type"], req.model,
+                            _wm_judgement.get("reason", ""))
+        except Exception:  # noqa: BLE001 —— 判型失败不影响原有链路
+            logger.warning("水印判型异常，回退原链路", exc_info=True)
     # 🔴 带图/有内容的请求里，request-plan 往往已直接把 selected_tool 选成
     # create_work_record（而非留空等路由补），导致原来的 `if not tool` 守卫整轮失效、
     # 永远走「追问类型→落草稿」。守卫放宽到「plan 已选 create_work_record
@@ -3868,11 +3917,7 @@ async def agent_clear_drafts(
 
 
 def _permission_issues(plan: dict, user: User | None) -> list[str]:
-    """把「点了按钮才 403」的记录类型提前变成卡片上的待确认说明。
-
-    工作台的「生成工作记录」按钮只看 issues 是否为空；权限不足必须作为
-    serverIssues 回给客户端，按钮就不会出现，用户看到的是可理解的说明。
-    """
+    """把「点了按钮才 403」的记录类型提前变成卡片上的待确认说明。"""
     if user is None:
         return []
     from app.services.agent_review_execute import RECORD_PERMISSIONS

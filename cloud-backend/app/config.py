@@ -64,8 +64,8 @@ class Settings(BaseSettings):
     # 周报/月报是否走 LLM 润色（失败自动降级为规则汇总）
     daily_doc_use_llm: bool = os.getenv("DAILY_DOC_USE_LLM", "true").lower() == "true"
 
-    # 个人监理日记自动生成（与项目级日志分开的守护）
-    # 夜间 0 点左右生成「刚结束的自然日」日记；默认 00:10，避开 00:00 整点竞态。
+    # 个人监理日记 / 项目监理日志自动生成（夜间单队列）
+    # 夜间 0 点左右生成「刚结束的自然日」文书；默认 00:10，避开 00:00 整点竞态。
     diary_doc_auto: bool = os.getenv("DIARY_DOC_AUTO", "true").lower() == "true"
     diary_doc_hour: int = int(os.getenv("DIARY_DOC_HOUR", "0"))
     diary_doc_minute: int = int(os.getenv("DIARY_DOC_MINUTE", "10"))
@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     # 日记总结分析是否调用 AI（失败自动降级为规则汇总）
     diary_doc_use_llm: bool = os.getenv("DIARY_DOC_USE_LLM", "true").lower() == "true"
     # 停机/漏跑补偿：到点入队时一并补最近 N 个自然日（含目标日）。
-    # 无记录的日期不会入队，已有成功日记的日期会被跳过，因此可安全重复执行。
+    # 无记录的日期不会入队、已有成功文书的日期会被跳过，可安全重复执行。
     diary_doc_catch_up_days: int = int(os.getenv("DIARY_DOC_CATCH_UP_DAYS", "2"))
     # 单队列两次消费之间的间隔（秒），控制逐个生成的节奏。
     diary_doc_consume_delay: float = float(os.getenv("DIARY_DOC_CONSUME_DELAY", "1"))
@@ -212,13 +212,45 @@ class Settings(BaseSettings):
         "hazard_detected": os.getenv("WECHAT_TEMPLATE_HAZARD_DETECTED", ""),
     }
 
-    # 穗建通数据采集（21 类 /tenantgz/e-api/ods/push/**；文档全是占位符，
-    # 待穗建通下发后填 env。未配置时推送客户端直接拒绝，不猜地址不空跑。）
-    szcj_push_base_url: str = os.getenv("SZCJ_PUSH_BASE_URL", "")  # 如 http://x.x.x.x:port
+    # 穗建通数据采集（21 类 /tenantgz/e-api/ods/push/**）。
+    # 《软件公司数据接口调用操作手册 v1.0》：OAuth2 client_credentials 动态取
+    # token（Basic base64(client_id:client_secret)），基址测试/正式见 .env.example。
+    # 未配置时推送客户端直接拒绝，不猜地址不空跑。
+    szcj_push_base_url: str = os.getenv("SZCJ_PUSH_BASE_URL", "")  # 如 http://183.6.48.123:30282
     szcj_app_code: str = os.getenv("SZCJ_APP_CODE", "")           # appCode（数值串）
-    szcj_bearer_token: str = os.getenv("SZCJ_BEARER_TOKEN", "")   # Bearer 凭证
+    szcj_client_id: str = os.getenv("SZCJ_CLIENT_ID", "")         # OAuth2 client_id（运营下发）
+    szcj_client_secret: str = os.getenv("SZCJ_CLIENT_SECRET", "")  # OAuth2 client_secret（保密）
+    szcj_bearer_token: str = os.getenv("SZCJ_BEARER_TOKEN", "")   # 直填兜底（调试/应急），配了跳过 OAuth2
     # 项目编码映射（本地项目 id → 穗建通 PRJ2026…），JSON：{"1": "PRJ2026...", ...}
     szcj_project_codes: dict = json.loads(os.getenv("SZCJ_PROJECT_CODES", "{}") or "{}")
+
+    # 穗建通统一应用集成框架 + 统一待办中心（szjt_sso_client.py 使用）。
+    # 凭证体系 ≠ 上面 szcj 数据采集（AppKey/CheckSum 签名 vs Bearer/appCode），
+    # 两套独立申请：AppKey/AppSecret/windowsId 由框架管理员注册下发。
+    szjt_app_key: str = os.getenv("SZJT_APP_KEY", "")              # 框架分配 AppKey
+    szjt_app_secret: str = os.getenv("SZJT_APP_SECRET", "")        # 框架分配 AppSecret（保密）
+    szjt_windows_id: str = os.getenv("SZJT_WINDOWS_ID", "")        # 服务窗 ID
+    # 框架 API 基址（framework_intro.md 真实地址）：测试 183.6.48.123:30680 / 生产 sjt.gz-szcj.com:8000
+    szjt_framework_base_url: str = os.getenv(
+        "SZJT_FRAMEWORK_BASE_URL", "http://sjt.gz-szcj.com:8000"
+    )
+    # 统一待办中心基址（yypt-portals-user-api 工程；文档为占位示例域名，
+    # 生产值由穗建通随凭证下发时确认，未确认前保持空串 → 待办接口不可用）
+    szjt_todo_base_url: str = os.getenv("SZJT_TODO_BASE_URL", "")
+    # SSO 自动建号开关：穗建通侧验过的手机号，本地无账号时自动创建零权限裸用户
+    # （与微信注册同口径：org_role=None / project_id=None / AUDIT_APPROVED）。
+    # 关闭时 SSO 命中本地无账号一律 403 提示联系管理员。
+    szjt_auto_provision: bool = os.getenv("SZJT_AUTO_PROVISION", "true").lower() == "true"
+    # 穗建通手机号登录开关（双登录入口之第二入口：小程序手机号+穗建通验证）
+    szjt_phone_login_enabled: bool = os.getenv(
+        "SZJT_PHONE_LOGIN_ENABLED", "true"
+    ).lower() == "true"
+    # 待办跳转 URL 模板（{task_id} 占位）：用户在穗建通待办中心点待办时跳回
+    # 我方页面。留空 → 平台 fallbackInside 回退站内弹窗，待办仍可建。
+    # 域名须在穗建通白名单。示例（小程序落地需 URL Link 或 H5 中转，见上线手册）：
+    #   https://h5.example.com/mobile/todo?task_id={task_id}
+    szjt_todo_pc_url_tpl: str = os.getenv("SZJT_TODO_PC_URL_TPL", "")
+    szjt_todo_mobile_url_tpl: str = os.getenv("SZJT_TODO_MOBILE_URL_TPL", "")
 
     public_api_base_url: str = os.getenv("PUBLIC_API_BASE_URL", "http://localhost:8000")
     public_ws_base_url: str = os.getenv("PUBLIC_WS_BASE_URL", "ws://localhost:8000")

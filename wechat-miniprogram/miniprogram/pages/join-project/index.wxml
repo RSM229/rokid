@@ -3,23 +3,97 @@
 
   <view class="header">
     <view class="title">加入项目</view>
-    <view class="subtitle">填写项目负责人发放的项目邀请码，加入对应项目并获取岗位</view>
+    <view class="subtitle">可自助申请等待管理员审核，也可使用项目负责人发放的邀请码直接加入</view>
   </view>
 
-  <view class="form">
-    <view class="form-item">
-      <view class="label">项目邀请码 <text class="required">*</text></view>
-      <input class="input" placeholder="请输入项目邀请码" value="{{code}}" bindinput="onInput" data-field="code" />
+  <view class="tabs">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="tab {{tab === item.key ? 'active' : ''}}"
+      data-tab="{{item.key}}"
+      bindtap="switchTab"
+    >{{item.label}}</view>
+  </view>
+
+  <!-- 自助申请：申请人自选项目与岗位；批准后才有项目权限 -->
+  <block wx:if="{{tab === 'apply'}}">
+    <view class="form">
+      <view class="form-item">
+        <view class="label">目标项目 <text class="required">*</text></view>
+        <picker mode="selector" range="{{projectLabels}}" value="{{projectIndex}}" bindchange="onProjectChange">
+          <view class="picker">{{projectLabels.length ? projectLabels[projectIndex] : '暂无可申请项目'}}<text class="arrow"> ›</text></view>
+        </picker>
+      </view>
+      <view class="form-item">
+        <view class="label">期望岗位 <text class="required">*</text></view>
+        <picker mode="selector" range="{{roleOptions}}" value="{{roleIndex}}" bindchange="onRoleChange">
+          <view class="picker">{{roleOptions[roleIndex]}}<text class="arrow"> ›</text></view>
+        </picker>
+        <view class="field-hint">管理员只决定通过或驳回；通过后该岗位即为本项目主岗。</view>
+      </view>
+      <view class="form-item">
+        <view class="label">申请说明（选填）</view>
+        <textarea
+          class="textarea"
+          placeholder="可说明专业方向、到场时间等"
+          value="{{message}}"
+          maxlength="256"
+          bindinput="onInput"
+          data-field="message"
+        />
+      </view>
     </view>
-  </view>
 
-  <view wx:if="{{error}}" class="error">{{error}}</view>
+    <view wx:if="{{applyError}}" class="error">{{applyError}}</view>
+    <view wx:if="{{applyNotice}}" class="success">{{applyNotice}}</view>
 
-  <view wx:if="{{result}}" class="success">
-    已加入项目「{{result.project_name}}」，岗位：{{result.role_label}}
-  </view>
+    <button class="btn-primary" loading="{{applyLoading}}" disabled="{{applyLoading}}" bindtap="submitApply">提交申请</button>
 
-  <view class="notice">项目邀请码由项目负责人在 Web 管理后台为本项目生成，邀请码内含项目与岗位信息。注册账号本身不带任何项目权限，须加入项目后才能在手机端使用对应功能。</view>
+    <view class="section-head">
+      <text class="section-title">我的申请</text>
+      <text class="section-count">{{myRequests.length}} 条</text>
+    </view>
+    <view wx:if="{{!myRequests.length}}" class="empty">还没有提交过加入申请</view>
+    <view wx:for="{{myRequests}}" wx:key="id" class="request-card">
+      <view class="request-head">
+        <text class="request-title">{{item.project_name || '项目 #' + item.project_id}}</text>
+        <text class="state state-{{item.status}}">{{item.status_label || item.status}}</text>
+      </view>
+      <view class="request-meta">岗位：{{item.role_label || item.role}} · {{item.created_at_text || item.created_at}}</view>
+      <view wx:if="{{item.message}}" class="request-note">说明：{{item.message}}</view>
+      <view wx:if="{{item.status === 'rejected' && item.reject_reason}}" class="request-note danger">驳回理由：{{item.reject_reason}}</view>
+      <button
+        wx:if="{{item.status === 'pending'}}"
+        class="btn-ghost"
+        size="mini"
+        loading="{{cancelingId === item.id}}"
+        disabled="{{cancelingId > 0}}"
+        data-id="{{item.id}}"
+        bindtap="cancelApply"
+      >撤回申请</button>
+    </view>
 
-  <button class="btn-primary" loading="{{loading}}" disabled="{{loading}}" bindtap="submit">加入项目</button>
+    <view class="notice">申请本身不产生任何项目权限，须管理员在 Web「用户管理 → 入项申请」或小程序「待办 → 入项审批」通过后才能使用对应项目功能。</view>
+  </block>
+
+  <!-- 邀请码加入：负责人发码，输入后立即获得项目与岗位 -->
+  <block wx:else>
+    <view class="form">
+      <view class="form-item">
+        <view class="label">项目邀请码 <text class="required">*</text></view>
+        <input class="input" placeholder="请输入项目邀请码" value="{{code}}" bindinput="onInput" data-field="code" />
+      </view>
+    </view>
+
+    <view wx:if="{{error}}" class="error">{{error}}</view>
+
+    <view wx:if="{{result}}" class="success">
+      已加入项目「{{result.project_name}}」，岗位：{{result.role_label}}
+    </view>
+
+    <view class="notice">项目邀请码由项目负责人在 Web 管理后台为本项目生成，邀请码内含项目与岗位信息。注册账号本身不带任何项目权限，须加入项目后才能在手机端使用对应功能。</view>
+
+    <button class="btn-primary" loading="{{loading}}" disabled="{{loading}}" bindtap="submitInvite">加入项目</button>
+  </block>
 </view>

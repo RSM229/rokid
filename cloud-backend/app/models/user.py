@@ -215,6 +215,13 @@ class User(Base):
     platform_user_id: Mapped[str | None] = mapped_column(
         String(64), nullable=True, comment="外部平台用户标识（穗建通人员映射预留）"
     )
+    # 穗建通数据中台用户编码（userCode，如 UC1461…）——统一待办 API v2.0 的
+    # assigneeCode 唯一受理口径。SSO 登录时从穗建通回填；推送待办时缺省可
+    # 按 "UC"+platform_user_id 派生（见 szjt_sso_client.derive_user_code）。
+    # nullable → init_db 的 _reconcile_missing_columns 自动补列，存量库免停机。
+    szjt_user_code: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="穗建通数据中台用户编码（userCode）"
+    )
     # ---- Step 1 结束 ----
     role: Mapped[str] = mapped_column(
         String(32), default=UserRole.INSPECTOR.value,
@@ -313,6 +320,12 @@ class Project(Base):
     eng_type: Mapped[str | None] = mapped_column(
         String(16), nullable=True, comment="工程类型: 房建|市政|其他（NULL=未指定）",
     )
+    # 工程编码（施工许可 / 国标工程编码）—— 与系统内唯一编号 code 是两回事。
+    engineering_code: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="工程编码（施工许可/国标）"
+    )
+    # 建设单位（业主/甲方），与施工单位 construction_unit 不同。
+    owner_unit: Mapped[str | None] = mapped_column(String(256), nullable=True, comment="建设单位")
     # 记录文书的基础资料，未维护的数据不以通用占位冒充。
     construction_unit: Mapped[str | None] = mapped_column(String(256), nullable=True)
     supervision_unit: Mapped[str | None] = mapped_column(String(256), nullable=True)
@@ -321,6 +334,11 @@ class Project(Base):
     latitude: Mapped[str | None] = mapped_column(String(32), nullable=True)
     longitude: Mapped[str | None] = mapped_column(String(32), nullable=True)
     seal_signature_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 总监（项目负责人）：选中用户后同时任命为本项目 chief_supervisor 主岗。
+    # 与 owner_id（管理员 / 授权展开用）是两个不同概念。
+    chief_supervisor_id: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="总监（项目负责人）用户ID"
+    )
     # ---- Step 1：组织锚点与生命周期 ----
     org_id: Mapped[int | None] = mapped_column(
         ForeignKey("organizations.id"), nullable=True, index=True, comment="所属企业"

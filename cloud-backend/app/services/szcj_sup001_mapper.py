@@ -1,7 +1,7 @@
 """穗建通数据采集接口 SUP-001「巡视记录采集」映射器（原型）。
 
 来源：文档/穗建通SDK文档/supervision_data_api.md — DATA-IN-SUP-001
-     POST http://{ip:port}/tenantgz/e-api/ods/push/patrol_record
+     POST http://{ip:port}/tenantgz/e-api/ods/push/supervision/supervisor_patrol
 
 职责边界（刻意收窄）：
 - 只做「监理通记录 → 穗建通 data 对象」的纯函数映射，不碰 DB、不发 HTTP。
@@ -17,8 +17,17 @@
 """
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any, Callable
+
+# 时间/状态口径收口到公共转换器（batch mappers 仍从本模块导入这些别名）
+from app.services.szcj_field_converters import (
+    DEFAULT_STATUS as _DEFAULT_STATUS,
+    STATUS_MAP as _STATUS_MAP,
+    fmt_date as _fmt_date,
+    fmt_datetime as _fmt_datetime,
+    fmt_time as _fmt_time,
+    status_of as _status_of,
+)
 
 
 class MissingRequiredError(ValueError):
@@ -62,42 +71,6 @@ _CONTENT_TYPE_KEYWORDS: dict[str, tuple[str, ...]] = {
     "质量": ("工程设计文件", "质量标准", "工程材料", "构配件", "设备是否合格"),
 }
 
-# 监理通状态 → 穗建通 status：1-草稿 2-已提交 3-已锁定
-_STATUS_MAP: dict[str, int] = {
-    "草稿": 1,
-    "进行中": 1,
-    "已提交": 2,
-    "已审批": 2,
-    "已驳回": 2,
-    "已归档": 3,
-}
-_DEFAULT_STATUS = 1  # 未知状态一律按草稿，不冒充已提交
-
-
-def _fmt_date(value: Any) -> str:
-    """统一 yyyy-MM-dd。"""
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    return str(value or "").strip().replace("/", "-")[:10]
-
-
-def _fmt_time(value: Any) -> str:
-    """统一 HH:mm:ss（手册要求 24 小时制）。"""
-    if isinstance(value, datetime):
-        return value.strftime("%H:%M:%S")
-    text = str(value or "").strip()
-    return text if len(text) >= 8 else text + ":00" if len(text) == 5 else text
-
-
-def _fmt_datetime(value: Any) -> str:
-    """统一 yyyy-MM-dd HH:mm:ss。"""
-    if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%d %H:%M:%S")
-    return str(value or "").strip().replace("T", " ")[:19]
-
-
 def _yn(value: Any) -> int | None:
     """是否类字段 → 1/0；None 表示源数据没答，不默认为否。"""
     if value is None or value == "":
@@ -128,6 +101,8 @@ def map_sup001(
     *,
     project_code: str,
     user_name: str,
+    user_code: str | None = None,
+    update_code: str | None = None,
     photo_urls: list[str],
     created_time: Any,
     updated_time: Any,
@@ -143,7 +118,9 @@ def map_sup001(
             section, work_content, weather, inspection_remark, problems,
             treatment, status, content_json, location, longitude/latitude
         project_code: 穗建通项目编码（PRJ2026...）；调用方负责映射表。
-        user_name: 记录人姓名（对应数据中台 userCode 关联人）。
+        user_name: 记录人姓名。
+        user_code: 记录人数据中台编码（平台必填）；router 侧保证非空，mapper 不猜。
+        update_code: 平台首推发放的定位码；有值才带（更新推送），首推不传。
         photo_urls: 已上传文件服务的可访问 URL 列表（不能是 /uploads/ 本地路径）。
         created_time / updated_time: 记录创建/更新时间。
         created_id: 显式指定上报 id（幂等键）；默认取 record["id"]。
@@ -173,6 +150,8 @@ def map_sup001(
         "id": int(rid) if rid is not None else None,
         "projectCode": str(project_code or "").strip(),
         "userName": str(user_name or "").strip(),
+        "userCode": str(user_code or "").strip() or None,
+        "patrolRecordCode": str(update_code or "").strip() or None,  # 更新时必填
         "patrolDate": _fmt_date(record.get("record_date")),
         "patrolStartTime": _fmt_time(record.get("inspection_start_time")),
         "patrolArea": str(record.get("section") or "").strip(),
@@ -209,6 +188,8 @@ def map_sup001(
         if value not in (None, "", []):
             payload[key] = value
 
+    # 空值键一律不发（尤其是 userCode 未绑定时不要发 null 污染对端）
+    payload = {k: v for k, v in payload.items() if v not in (None, "", [])}
     missing = [f for f in REQUIRED_FIELDS if payload.get(f) in (None, "", [])]
     if missing:
         raise MissingRequiredError(missing)

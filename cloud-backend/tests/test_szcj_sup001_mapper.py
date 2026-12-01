@@ -67,6 +67,11 @@ class Sup001MapperTest(unittest.TestCase):
         self.assertEqual(d["status"], 2)  # 已提交
         self.assertEqual(d["createdTime"], "2026-11-17 10:20:00")
 
+    def test_update_code_only_on_update(self):
+        self.assertNotIn("patrolRecordCode", _call()["data"])
+        d = _call(update_code="SUPPT202607000001")["data"]
+        self.assertEqual(d["patrolRecordCode"], "SUPPT202607000001")
+
     def test_optional_fields_only_when_present(self):
         d = _call()["data"]
         self.assertEqual(d["patrolNo"], "GD-B-214-20261117-001")

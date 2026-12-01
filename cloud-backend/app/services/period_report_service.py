@@ -505,7 +505,6 @@ async def generate_supervision_log(
     kind_label = "监理日记" if is_diary else "监理日志"
     title = f"{kind_label}_{target_date.isoformat()}"
     if not is_diary and not allow_project_log:
-        # 生产批处理路径：项目日志只由夜间队列「先日记、后汇总」生成，此处不产出旧版。
         return {
             "doc_id": None, "doc_number": "", "status": "skipped",
             "pdf_url": None, "docx_url": None, "markdown_url": None,
@@ -513,8 +512,7 @@ async def generate_supervision_log(
             "summary": {"reason": "项目日志由夜间队列汇总个人日记生成"},
         }
     if not is_diary:
-        # 新版项目日志（全员流水 + AI 总结分析）由夜间单队列生成，落在本函数的
-        # 旧版聚合路径若发现新版台账已有成功件则直接跳过，避免同日两份监理日志。
+        # 新版项目日志由夜间单队列汇总个人日记生成；旧路径发现新版台账已成功则跳过。
         try:
             from app.models.diary_generation import DiaryGenerationRun
             from app.services.daily_diary_service import SCOPE_LOG
@@ -539,7 +537,7 @@ async def generate_supervision_log(
                     "skipped": True,
                     "summary": {"reason": "当日项目日志已由夜间队列生成"},
                 }
-        except Exception:  # noqa: BLE001 - 台账不可用时退回旧逻辑
+        except Exception:  # noqa: BLE001
             pass
     if not force:
         existing = await _find_existing(
@@ -1664,9 +1662,8 @@ async def generate_daily_batch(
                 report["no_member"].append(f"{pid}:{pname}")
                 continue
 
-            # 项目级监理日志已由夜间单队列生成（新版流水+总结分析）。此处保留
-            # 旧版调用仅为兼容补跑/回归测试；generate_supervision_log 内部会检查
-            # 新版台账，已有成品时直接跳过，不会重复建件。
+            # 个人日记与项目日志已由夜间单队列（daily_diary_service）生成；
+            # 此处保留旧调用仅为兼容补跑/回归，allow_project_log=False 时直接跳过。
             try:
                 res = await generate_supervision_log(
                     db, pid, day, supervisor=creator, force=force,

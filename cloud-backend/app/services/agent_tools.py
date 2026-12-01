@@ -2150,6 +2150,20 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             )
     record_date = _parse_date(args.get("record_date")) or datetime.now().date()
 
+    # 🔴 2026-11-30：部位(section)是巡视/旁站/验收/见证的必填栏。为空时不能直接建档
+    # 落成「未填写区域」（实测见证记录部位没填仍建档，回执「见证｜未填写区域」）。
+    # 豁免：带照片（水印可带部位）、待定、用户明确「先记着」。
+    if (
+        record_type in ("巡视", "旁站", "验收", "见证")
+        and not str(section or "").strip()
+        and not str(location or "").strip()
+        and not _pending_images
+    ):
+        return _need_more(
+            ["施工部位"],
+            f"这条{record_type}记在哪个部位？例如「三层梁板」「K10-360段」，说完我就补上。",
+        )
+
     if record_type == "平行检验":
         from app.services.agent_form_requirements import resolve_event_form
 
@@ -3318,8 +3332,8 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
     if period in period_map or form_code == "jianli_riji":
         from app.services.period_report_service import generate_aggregate_doc, now_cn
         # 🔴 个人监理日记：用户说「生成我的监理日记 / 今天的监理日记」时，
-        # form_code 已归一为 jianli_riji。日记=个人维度，必须限定 author_id=ctx.user.id，
-        # 不能走 generate_aggregate_doc 的项目级聚合（会把全项目记录混进来）。
+        # form_code 已归一为 jianli_riji。日记=个人维度、按记录细写，
+        # 统一走 daily_diary_service 与夜间队列共用台账，避免再造第二份。
         if form_code == "jianli_riji":
             diary_date = str(args.get("date") or "").strip()
             try:
@@ -3329,8 +3343,6 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
                 )
             except ValueError:
                 return _need_more(["date"], "日期格式不对，请给 YYYY-MM-DD 或直接说「生成我的监理日记」。")
-            # 2026-12-01：日记统一由 daily_diary_service 生成（流水 + 总结分析），
-            # 与夜间定时任务共用台账幂等；对话入口不再另起 force=True 链路造第二份日记。
             from app.services.daily_diary_service import generate_auto_diary
             try:
                 result = await generate_auto_diary(
@@ -3363,7 +3375,6 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
             )
         # 监理日志（项目级，period=day）只能由系统夜间自动生成：
         # 先为每位有工作的成员生成个人日记，再汇集日记成一份项目日志。
-        # 对话/手动一律不触发，避免绕过「单队列 + 先日记后日志」的口径。
         if period == "day" and (
             not form_code or form_code in ("gd_b_220_rizhi", "监理日志")
         ):

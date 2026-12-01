@@ -26,6 +26,7 @@ from app.models.project_view_grant import ProjectViewGrant
 from app.models.security_audit import SecurityAudit
 from app.routers.auth import (
 
+    _can_list_all_projects,
     _can_view_all_projects,
     _is_project_member,
     get_current_user,
@@ -88,9 +89,18 @@ async def _read_upload_limited(file: UploadFile) -> bytes:
 
 
 class CreateProjectRequest(BaseModel):
-    """创建项目请求"""
+    """创建项目请求。
+
+    Web 新建表单已收口：主岗/项目归属不强制，简称/监理机构/验收人员/经纬度手填/项目章
+    均不再暴露；下列旧字段仅保留给存量调用方（小程序等），传了仍照常入库。
+    """
     name: str
     code: str
+    # 新增：工程编码（区别于系统内唯一编号 code）、建设单位（业主/甲方）
+    engineering_code: Optional[str] = None
+    owner_unit: Optional[str] = None
+    # 新增：总监（项目负责人）；选中后自动任命为本项目 chief_supervisor 主岗
+    chief_supervisor_id: Optional[int] = None
     short_name: Optional[str] = None
     eng_type: Optional[str] = None
     location: Optional[str] = None
@@ -110,6 +120,9 @@ class CreateProjectRequest(BaseModel):
 class UpdateProjectRequest(BaseModel):
     """修改项目基本信息（仅传需要改的字段）"""
     name: Optional[str] = None
+    engineering_code: Optional[str] = None
+    owner_unit: Optional[str] = None
+    chief_supervisor_id: Optional[int] = None
     short_name: Optional[str] = None
     eng_type: Optional[str] = None
     location: Optional[str] = None
@@ -129,6 +142,10 @@ class ProjectInfo(BaseModel):
     id: int
     name: str
     code: str
+    engineering_code: Optional[str] = None
+    owner_unit: Optional[str] = None
+    chief_supervisor_id: Optional[int] = None
+    chief_supervisor_name: Optional[str] = None
     short_name: Optional[str] = None
     eng_type: Optional[str] = None
     location: Optional[str] = None
@@ -168,6 +185,9 @@ def _project_info(project: Project) -> ProjectInfo:
         id=project.id,
         name=project.name,
         code=project.code,
+        engineering_code=getattr(project, "engineering_code", None),
+        owner_unit=getattr(project, "owner_unit", None),
+        chief_supervisor_id=getattr(project, "chief_supervisor_id", None),
         short_name=project.short_name,
         # 兼容滚动发布：即使路由先上线、Project 模型尚未同步，列表也不应 500。
         # 完整功能仍需同时发布模型与数据库迁移；写接口由发布流程保证一致。
@@ -192,17 +212,24 @@ def _project_info(project: Project) -> ProjectInfo:
 async def _fill_owner_names(
     db: AsyncSession, projects: list[Project], infos: list[ProjectInfo]
 ) -> None:
-    """批量回填 owner_name（一次查询；姓名空则退回用户名）。"""
+    """批量回填 owner_name（管理员）与 chief_supervisor_name（总监），各一次查询。"""
     owner_ids = {p.owner_id for p in projects if p.owner_id}
-    if not owner_ids:
+    chief_ids = {
+        p.chief_supervisor_id for p in projects
+        if getattr(p, "chief_supervisor_id", None)
+    }
+    wanted = owner_ids | chief_ids
+    if not wanted:
         return
     rows = await db.execute(
-        select(User.id, User.real_name, User.username).where(User.id.in_(owner_ids))
+        select(User.id, User.real_name, User.username).where(User.id.in_(wanted))
     )
     names = {uid: (real or uname) for uid, real, uname in rows.all()}
     for p, info in zip(projects, infos):
         if p.owner_id:
             info.owner_name = names.get(p.owner_id)
+        if getattr(p, "chief_supervisor_id", None):
+            info.chief_supervisor_name = names.get(p.chief_supervisor_id)
 
 
 @router.get("/list", response_model=list[ProjectInfo])
@@ -213,19 +240,18 @@ async def list_projects(
 ):
     """返回当前用户有权访问的项目列表（用于项目切换）。
 
-    权限边界（对标保利 AI 监理通"候选项目权限过滤"）：
-    - 超级管理员：全平台项目；
-    - 其他角色（含公司级「管理员」）：仅本人为**有效成员**（``left_at IS NULL``）
-      的项目；另把当前绑定的 ``project_id`` 兜底并入，防止成员数据漂移把用户
-      锁在项目之外。管理员要看其他项目负责人的项目，由超管将其加为该项目
-      成员（成员关系即授权）——2026-10-20 起「管理员」默认只看自己的项目。
+    权限边界（2026-11-30 修订）：
+    - 公司级账号（超管 / 管理员）：**全部项目，不隔离**（管理员可查看所有
+      人员与项目；写权限仍按各接口的独立权限闸判定）；
+    - 其他角色：仅本人为**有效成员**（``left_at IS NULL``）的项目；另把当前
+      绑定的 ``project_id`` 兜底并入，防止成员数据漂移把用户锁在项目之外。
 
     Step 5：默认只返回**进行中**（``status='active'``）的项目 —— 已完工 /
     已归档项目从各方列表中收口（历史数据仍可查）。需要查看历史项目时传
     ``include_closed=true``。
     """
     query = select(Project).order_by(Project.created_at.desc())
-    if not _can_view_all_projects(user):
+    if not _can_list_all_projects(user):
         member_ids = select(ProjectMember.project_id).where(
             ProjectMember.user_id == user.id,
             # Step 5：只有**在岗**成员行才产生可见项目 —— 离场（软删除）后
@@ -251,6 +277,19 @@ async def list_projects(
 
 async def _validate_project_fields(db, user, req, previous=None):
     import math
+    if len(getattr(req, "engineering_code", None) or "") > 64:
+        raise HTTPException(400, "工程编码最多64个字符")
+    if len(getattr(req, "owner_unit", None) or "") > 256:
+        raise HTTPException(400, "建设单位名称最多256个字符")
+    chief_id = getattr(req, "chief_supervisor_id", None)
+    if chief_id is not None:
+        chief = await db.get(User, chief_id)
+        if chief is None:
+            raise HTTPException(400, "所选总监用户不存在")
+        if not getattr(chief, "is_active", True):
+            raise HTTPException(400, "所选总监账号已停用")
+        if user.org_id and chief.org_id and chief.org_id != user.org_id:
+            raise HTTPException(400, "总监必须属于本项目所属企业")
     for key, limit in (("latitude", 90), ("longitude", 180)):
         value = getattr(req, key, None)
         if value not in (None, ""):
@@ -271,6 +310,55 @@ async def _validate_project_fields(db, user, req, previous=None):
         signature = await db.get(Signature, req.seal_signature_id)
         if not signature or signature.user_id != user.id or not signature.is_active:
             raise HTTPException(403, "项目章必须选用本人持有的启用签章")
+
+
+async def _assign_chief_supervisor(
+    db: AsyncSession,
+    project: Project,
+    chief_id: int | None,
+    previous_chief_id: int | None,
+) -> None:
+    """把「总监（项目负责人）」落实为项目 chief_supervisor 主岗成员。
+
+    权限真源仍是 ``project_members``，这里只做任命动作：旧总监降级、确保每项目
+    仅 1 名在岗总监；所选用户若已离场则重新入岗。用户表项目上下文不动。
+    """
+    if chief_id == previous_chief_id:
+        return
+    chief_role = "chief_supervisor"
+    if previous_chief_id and previous_chief_id != chief_id:
+        old = (await db.execute(
+            select(ProjectMember).where(
+                ProjectMember.project_id == project.id,
+                ProjectMember.user_id == previous_chief_id,
+            )
+        )).scalar_one_or_none()
+        if old and old.role == chief_role:
+            old.role = None
+    if not chief_id:
+        return
+    others = (await db.execute(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.role == chief_role,
+            ProjectMember.left_at.is_(None),
+            ProjectMember.user_id != chief_id,
+        )
+    )).scalars().all()
+    for row in others:
+        row.role = None
+    member = (await db.execute(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == chief_id,
+        )
+    )).scalar_one_or_none()
+    if member:
+        member.role = chief_role
+        member.left_at = None
+        member.extra_roles = [r for r in (member.extra_roles or []) if r != chief_role]
+    else:
+        db.add(ProjectMember(project_id=project.id, user_id=chief_id, role=chief_role))
 
 
 @router.post("/create", response_model=ProjectInfo)
@@ -294,6 +382,9 @@ async def create_project(
     project = Project(
         name=req.name,
         code=req.code,
+        engineering_code=req.engineering_code,
+        owner_unit=req.owner_unit,
+        chief_supervisor_id=req.chief_supervisor_id,
         short_name=req.short_name,
         eng_type=req.eng_type,
         location=req.location,
@@ -315,6 +406,8 @@ async def create_project(
     user.project_id = project.id
     # 创建者自动成为项目成员（创建即授权——成员关系是权限边界的根基）
     db.add(ProjectMember(project_id=project.id, user_id=user.id, role=user.role))
+    # 总监（项目负责人）自动任命为本项目的 chief_supervisor 主岗成员
+    await _assign_chief_supervisor(db, project, req.chief_supervisor_id, None)
     await db.commit()
     await db.refresh(project)
     return _project_info(project)
@@ -327,14 +420,14 @@ async def update_project(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """修改项目基本信息（名称/简称/地点/描述/参建单位/经纬度/项目章）。
+    """修改项目基本信息（名称/工程编码/建设单位/总监/地点/描述/参建单位等）。
 
-    权限（2026-10-13 修订）：
+    权限（2026-11-30 修订）：
       - **范围闸**：仅**超管**（``_can_view_all_projects``）可改任意项目；
         其余账号（含公司级管理员）必须是该项目的**有效成员**（``project_members``
         中 ``left_at IS NULL``）才能修改。归属真源是成员表，**不是**
-        ``users.project_id`` 单值上下文。（2026-10-20 起公司级「管理员」定位为
-        项目负责人，默认只看自己项目，不再拥有跨项目修改范围。）
+        ``users.project_id`` 单值上下文。管理员现可**查看**全部项目，但「可见」
+        不等于「可写」，跨项目修改仍需超管或该项目成员身份。
       - **权限闸**：需 ``project_edit`` —— 2026-10-13 起为跨两层键，公司级
         默认持有，项目级岗位（总监）默认持有，其余岗位由超管在「角色权限」页授予。
     只更新请求里显式带上的字段，未传字段保持不变。
@@ -367,10 +460,16 @@ async def update_project(
                     "前一晚补录的记录可能赶不上汇总。建议设在 06:00 之后。"
                 )
                 logger.warning("[项目设置] 项目 %s 日志时点设为 %s（早于 06:00，可能漏当晚补录）", project_id, raw_time)
-    for key in ("eng_type", "construction_unit", "supervision_unit", "supervision_org", "acceptance_participants", "latitude", "longitude", "seal_signature_id", "log_daily_time"):
+    for key in ("engineering_code", "owner_unit", "eng_type", "construction_unit", "supervision_unit", "supervision_org", "acceptance_participants", "latitude", "longitude", "seal_signature_id", "log_daily_time"):
         if key in req.model_fields_set:
             value = getattr(req, key)
             setattr(project, key, (value.strip() or None) if isinstance(value, str) else value)
+
+    # 总监（项目负责人）：改人时同步调整成员表的 chief_supervisor 主岗
+    if "chief_supervisor_id" in req.model_fields_set:
+        previous_chief_id = getattr(project, "chief_supervisor_id", None)
+        project.chief_supervisor_id = req.chief_supervisor_id
+        await _assign_chief_supervisor(db, project, req.chief_supervisor_id, previous_chief_id)
 
     if req.name is not None:
         name = req.name.strip()
@@ -389,6 +488,7 @@ async def update_project(
     await db.commit()
     await db.refresh(project)
     info = _project_info(project)
+    await _fill_owner_names(db, [project], [info])
     # N12 告警透出：过早时点已保存但要让总监看到后果
     info.warning = log_hint or None
     return info
@@ -485,7 +585,8 @@ async def switch_project(
         await db.commit()
         raise HTTPException(status_code=403, detail="项目已结项，无法切换（历史项目请联系管理员查看）")
 
-    if not _can_view_all_projects(user) and project_id != user.project_id:
+    # 公司级管理员可见全部进行中项目（2026-11-30），切换不再要求成员关系。
+    if not _can_list_all_projects(user) and project_id != user.project_id:
         member = await db.execute(
             select(ProjectMember.id).where(
                 ProjectMember.project_id == project_id,

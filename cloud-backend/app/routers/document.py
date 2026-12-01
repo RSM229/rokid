@@ -1167,9 +1167,8 @@ async def generate_daily_diary(
 ):
     """生成指定作者、指定日期的监理日记（个人维度，Markdown 正式产物）。
 
-    该接口保留给资料库/对话等既有入口及服务端补跑；工作记录页的手动生成入口已移除。
-    生成逻辑与夜间定时任务共用 daily_diary_service，产物含「流水 + 总结分析」两段。
-    默认幂等：当天已有日记时只返回已有文档，不再删除重建成第二份。
+    生成逻辑与夜间单队列共用 daily_diary_service：流水为主、当日小结收尾。
+    默认幂等：当天已有日记时只返回已有文档，不再删除重建第二份。
     ``force=true`` 仅用于补录后的服务端重跑，复用同一 Document。
     """
     try:
@@ -1182,7 +1181,6 @@ async def generate_daily_diary(
     if author_id is not None and author_id != user.id:
         raise HTTPException(status_code=404, detail="日记只能为本人生成")
     target_author = author_id if author_id is not None else user.id
-
     result = await generate_auto_diary(
         db, project_id, target_author, target_date,
         force=force, trigger="api",

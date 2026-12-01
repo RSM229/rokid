@@ -77,7 +77,15 @@ const routes = [
         path: 'user-manage',
         name: 'UserManage',
         component: () => import('@/views/UserManage.vue'),
-        meta: { title: '用户管理', icon: 'User', permission: 'settings' },
+        // 公司级管理员没有 settings 权限，但必须能查看全体人员（不隔离）
+        meta: { title: '用户管理', icon: 'User', permission: 'settings', allowOrgAdmin: true },
+      },
+      {
+        // 自助申请加入项目：任何已登录账号都可进入（无项目也能用）
+        path: 'join-project',
+        name: 'JoinProject',
+        component: () => import('@/views/JoinProject.vue'),
+        meta: { title: '申请加入项目', icon: 'Link' },
       },
       {
         // 项目管理：查看/切换项目（有 project_create 者才能新建 = 仅超管）
@@ -250,9 +258,16 @@ router.beforeEach((to, _from, next) => {
     next('/force-password')
     return
   }
+  const orgRole = String(auth.userInfo?.org_role || '')
+  const isCompanyLevel = orgRole === 'super_admin' || orgRole === 'admin'
   if (to.meta.permission && !auth.hasPermission(to.meta.permission as string)) {
-    // 无权限时跳转到工作台
-    next('/dashboard')
+    // 公司级管理员虽无 settings 键，但人员名录只读入口对其开放
+    if (to.meta.allowOrgAdmin && isCompanyLevel) {
+      next()
+      return
+    }
+    // 无项目用户没有 dashboard 权限，回工作台会形成死循环，改为引导去申请项目
+    next(to.path === '/dashboard' ? '/join-project' : '/dashboard')
     return
   }
   next()

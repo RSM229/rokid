@@ -83,6 +83,14 @@ async def _finish_task(
         )
     await db.commit()
 
+    # assignee 关系是 lazy 的：session 关闭前把人查出（快照在 hook 内完成）
+    assignee_obj: User | None = None
+    if task.assignee_id:
+        assignee_result = await db.execute(
+            select(User).where(User.id == task.assignee_id)
+        )
+        assignee_obj = assignee_result.scalar_one_or_none()
+
     try:
         from app.services.notification import push_to_glasses, push_realtime
         await push_to_glasses(
@@ -102,6 +110,11 @@ async def _finish_task(
         )
     except Exception:
         pass
+
+    # 穗建通统一待办：任务完成 → 关闭被派人的平台待办（fire-and-forget）
+    from app.services.szjt_todo_hook import notify_todo_completed
+    notify_todo_completed(task, assignee_obj)
+
     return {"detail": "任务已完成"}
 
 
@@ -197,6 +210,10 @@ async def create_task(
             )
         except Exception:
             pass  # 通知失败不影响派单
+
+    # 穗建通统一待办推送（fire-and-forget，同上容错口径：失败不影响派单）
+    from app.services.szjt_todo_hook import notify_todo_assigned
+    notify_todo_assigned(task, assignee)
 
     return {"detail": "派单成功", "task_id": task.id}
 
@@ -417,6 +434,12 @@ async def respond_task(
         raise HTTPException(400, "action 必须为 accept 或 reject")
 
     await db.commit()
+
+    # 拒单 → 关闭穗建通平台待办（result=2 驳回，与完成区分语义）
+    if req.action == "reject":
+        from app.services.szjt_todo_hook import notify_todo_rejected
+        notify_todo_rejected(task, user, reason=req.reject_reason or "")
+
     return {"detail": detail}
 
 
@@ -565,6 +588,11 @@ async def reassign_task(
         raise HTTPException(400, f"用户 {new_assignee.real_name} 在该项目的岗位无法接收任务")
 
     old_assignee_id = task.assignee_id
+    # 旧处理人在改 assignee_id 前查出（穗建通待办取消需要其 userCode）
+    old_assignee_obj: User | None = None
+    if old_assignee_id:
+        old_result = await db.execute(select(User).where(User.id == old_assignee_id))
+        old_assignee_obj = old_result.scalar_one_or_none()
     task.assignee_id = req.new_assignee_id
     # 转派后状态回到 待接单
     task.status = TaskStatus.PENDING.value
@@ -573,6 +601,10 @@ async def reassign_task(
         f"\n[转派 {datetime.now().strftime('%Y-%m-%d %H:%M')}] {req.reason or ''}"
     )
     await db.commit()
+
+    # 穗建通统一待办：转派 = 旧处理人取消 + 新处理人新建（独立容错）
+    from app.services.szjt_todo_hook import notify_todo_reassigned
+    notify_todo_reassigned(task, old_assignee_obj, new_assignee, reason=req.reason or "")
 
     # 通知新被指派人
     try:
@@ -674,6 +706,11 @@ async def cancel_task(
 
     # 通知被指派人
     if task.assignee_id:
+        # assignee 查出（穗建通待办取消需要其身份）
+        assignee_result = await db.execute(
+            select(User).where(User.id == task.assignee_id)
+        )
+        assignee_obj = assignee_result.scalar_one_or_none()
         try:
             from app.services.notification import push_to_glasses, push_realtime
             await push_to_glasses(
@@ -693,6 +730,10 @@ async def cancel_task(
             )
         except Exception:
             pass
+        # 穗建通统一待办：取消派单 → 取消平台待办（fire-and-forget）
+        if assignee_obj is not None:
+            from app.services.szjt_todo_hook import notify_todo_cancelled
+            notify_todo_cancelled(task, assignee_obj)
     return {"detail": "任务已取消"}
 
 

@@ -29,6 +29,7 @@ from app.routers import work_session
 from app.routers import provform, meeting, progress, parallel, resources, visa, equipment, archive
 from app.routers import stats_company
 from app.routers import szcj_push
+from app.routers import szjt_sso
 from app.routers import files
 from app.routers import role_permissions
 from app.routers import agent
@@ -126,8 +127,7 @@ async def lifespan(app: FastAPI):
         if settings.daily_doc_auto
         else None
     )
-    # 个人监理日记守护：夜间 0 点左右生成刚结束自然日的日记。
-    # 与项目级日志守护分离；生成端用台账唯一键幂等，重复触发不产生第二份。
+    # 个人日记 / 项目日志夜间单队列：00:10 入队，先日记后日志逐个生成。
     diary_docs = (
         asyncio.create_task(diary_report_worker())
         if settings.diary_doc_auto
@@ -314,6 +314,11 @@ app.include_router(
     szcj_push.router,
     prefix="/api/szcj",
     tags=["穗建通数据推送"],
+)
+app.include_router(
+    szjt_sso.router,
+    prefix="/api/szjt/sso",
+    tags=["穗建通SSO登录"],
 )
 app.include_router(
     role_permissions.router,

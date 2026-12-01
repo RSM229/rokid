@@ -1,7 +1,14 @@
 import { request } from '../../services/request'
 import { session } from '../../services/session'
+import {
+  listPendingJoinRequests,
+  approveJoinRequest,
+  rejectJoinRequest,
+} from '../../services/auth'
+import type { JoinRequestItem } from '../../services/auth'
 import { requestSubscribeMessage, preloadNoticeTemplates, NOTICE_TEMPLATE_KEYS } from '../../services/notice'
 import { requireLogin } from '../../utils/guard'
+import { roleLabel } from '../../utils/role'
 import { themed } from '../../utils/theme'
 
 interface TaskItem {
@@ -111,6 +118,13 @@ interface CollaborationDetail extends CollaborationItem {
   history?: CollaborationHistory[]
 }
 
+/** 入项审批卡片：后端返回英文状态，前端补中文展示 */
+interface DisplayJoinRequest extends JoinRequestItem {
+  status_label?: string
+  created_at_text?: string
+  role_label?: string
+}
+
 function displayTime(value?: string): string {
   const text = (value || '').trim()
   return text ? text.replace('T', ' ').slice(0, 16) : ''
@@ -136,6 +150,11 @@ Page(themed({
   data: {
     tasks: [] as TaskItem[],
     items: [] as CollaborationItem[],
+    // 入项审批（仅持 user_approve 的账号可见入口）
+    canReviewJoins: false,
+    joinRequests: [] as DisplayJoinRequest[],
+    joinLoading: false,
+    joinActionId: 0,
     view: 'action',
     views: [
       { key: 'action', label: '待我处理', count: 0 },
@@ -177,9 +196,21 @@ Page(themed({
     // 预加载订阅消息模板：用户可能直接进待办页（通知跳转），此时首页的预加载不会执行
     void preloadNoticeTemplates()
     const focusItemId = Number(options.item_id || 0)
+    const user = session.getUser()
+    const canReviewJoins = Boolean(
+      (user?.permissions || []).includes('user_approve')
+      || ['super_admin', 'admin'].includes(user?.org_role || ''),
+    )
+    const views = [...this.data.views]
+    if (canReviewJoins && !views.some((tab) => tab.key === 'join-review')) {
+      // 插在「派单任务」之前：审批比派单更接近待办语义
+      views.splice(4, 0, { key: 'join-review', label: '入项审批', count: 0 })
+    }
     this.setData({
       focusId: Number(options.id || wx.getStorageSync('gdjl_focus_task') || 0),
       focusItemId,
+      canReviewJoins,
+      views,
     })
     wx.removeStorageSync('gdjl_focus_task')
     if (focusItemId) void this.openDetailById(focusItemId)
@@ -202,6 +233,11 @@ Page(themed({
     this.load().finally(() => wx.stopPullDownRefresh())
   },
   async load(reset = true) {
+    // 入项审批来自 /auth/join-requests，不在协作收件箱里，单独走一条加载分支
+    if (this.data.view === 'join-review') {
+      await this.loadJoinRequests()
+      return
+    }
     if (!reset) {
       if (this.data.loadingMore || !this.data.hasMore) return
       this.setData({ loadingMore: true })
@@ -257,6 +293,26 @@ Page(themed({
     } catch (error) {
       this.setData({ loading: false, loadingMore: false })
       wx.showToast({ title: (error as Error).message || '待办加载失败', icon: 'none' })
+    }
+  },
+  async loadJoinRequests() {
+    if (!this.data.canReviewJoins) return
+    this.setData({ joinLoading: true })
+    try {
+      const result = await listPendingJoinRequests()
+      const items: DisplayJoinRequest[] = (result.items || []).map((item) => ({
+        ...item,
+        role_label: item.role_label || roleLabel(item.role),
+        status_label: item.status === 'pending' ? '待审批' : item.status,
+        created_at_text: displayTime(item.created_at),
+      }))
+      const views = this.data.views.map((tab) =>
+        tab.key === 'join-review' ? { ...tab, count: result.total ?? items.length } : tab,
+      )
+      this.setData({ joinRequests: items, views, joinLoading: false })
+    } catch (error) {
+      this.setData({ joinLoading: false })
+      wx.showToast({ title: (error as Error).message || '入项申请加载失败', icon: 'none' })
     }
   },
   loadMore() {
@@ -503,6 +559,57 @@ Page(themed({
         } catch (error) {
           this.setData({ collabActionId: 0 })
           wx.showModal({ title: '驳回失败', content: (error as Error).message, showCancel: false })
+        }
+      },
+    })
+  },
+  async approveJoin(event: WechatMiniprogram.TouchEvent) {
+    const id = Number(event.currentTarget.dataset.id || 0)
+    if (!id || this.data.joinActionId) return
+    const confirm = await wx.showModal({
+      title: '批准入项申请',
+      content: '通过后该用户将按申请岗位成为项目成员。',
+      confirmText: '通过',
+      confirmColor: '#176b62',
+    })
+    if (!confirm.confirm) return
+    this.setData({ joinActionId: id })
+    try {
+      const result = await approveJoinRequest(id)
+      wx.showToast({ title: result.detail || '已批准', icon: 'success' })
+      await this.loadJoinRequests()
+    } catch (error) {
+      wx.showModal({ title: '批准失败', content: (error as Error).message, showCancel: false })
+    } finally {
+      this.setData({ joinActionId: 0 })
+    }
+  },
+  rejectJoin(event: WechatMiniprogram.TouchEvent) {
+    const id = Number(event.currentTarget.dataset.id || 0)
+    if (!id || this.data.joinActionId) return
+    wx.showModal({
+      title: '驳回入项申请',
+      content: '请填写驳回原因，申请人会看到。',
+      editable: true,
+      placeholderText: '驳回原因（必填）',
+      confirmText: '驳回',
+      confirmColor: '#b73832',
+      success: async (result) => {
+        if (!result.confirm) return
+        const reason = (result.content || '').trim()
+        if (!reason) {
+          wx.showToast({ title: '请填写驳回原因', icon: 'none' })
+          return
+        }
+        this.setData({ joinActionId: id })
+        try {
+          const res = await rejectJoinRequest(id, reason)
+          wx.showToast({ title: res.detail || '已驳回', icon: 'success' })
+          await this.loadJoinRequests()
+        } catch (error) {
+          wx.showModal({ title: '驳回失败', content: (error as Error).message, showCancel: false })
+        } finally {
+          this.setData({ joinActionId: 0 })
         }
       },
     })

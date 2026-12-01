@@ -3,7 +3,7 @@
     <div class="page-header">
       <div>
         <h2>用户管理</h2>
-        <p>创建广东建设智慧监理账号、分配角色与项目，并查看微信绑定状态。</p>
+        <p>创建公司成员账号；岗位与项目归属不强制在建号时决定，可在「项目成员管理」中指派。</p>
       </div>
       <div class="header-actions">
         <!-- 次要操作收进下拉，避免一排六个按钮抢视线；「新增用户」是主操作，单独留在外面。
@@ -73,8 +73,15 @@
             <span v-if="scopeHint" class="muted scope-hint">{{ scopeHint }}</span>
           </div>
           <el-table :data="filteredUsers" v-loading="loading" stripe>
-            <el-table-column prop="username" label="用户名" min-width="120" />
-            <el-table-column prop="real_name" label="姓名" min-width="100" />
+            <!-- 用户名与姓名合二为一：新账号两者相同；历史账号仍把旧用户名作为副标题保留 -->
+            <el-table-column label="姓名 / 登录账号" min-width="150">
+              <template #default="{ row }">
+                <span class="name-primary">{{ row.real_name || row.username }}</span>
+                <span v-if="row.username && row.username !== row.real_name" class="name-sub">
+                  {{ row.username }}
+                </span>
+              </template>
+            </el-table-column>
             <el-table-column label="主岗" min-width="140">
               <template #default="{ row }">{{ roleLabel(row.role) }}</template>
             </el-table-column>
@@ -193,8 +200,8 @@
         </template>
         <el-card shadow="never">
           <div class="pending-hint">
-            新注册人员在此审核。批准时须<b>选择项目并指定岗位</b> —— 项目归属由审批决定
-            （邀请码只决定申请意向，不代表最终岗位）。
+            新注册人员在此审核。批准时<b>项目和岗位均可留空</b> —— 留空即仅激活账号，
+            项目归属与岗位后续在「项目成员管理」中指派（邀请码只代表申请意向）。
           </div>
           <el-table :data="pendingList" v-loading="pendingLoading" stripe>
             <el-table-column prop="username" label="用户名" min-width="110" />
@@ -217,24 +224,69 @@
           <el-empty v-if="!pendingLoading && !pendingList.length" description="暂无待审批申请" />
         </el-card>
       </el-tab-pane>
+
+      <el-tab-pane v-if="canApprove" name="join">
+        <template #label>
+          <el-badge :value="joinRequests.length" :hidden="!joinRequests.length" type="danger">
+            <span>入项申请</span>
+          </el-badge>
+        </template>
+        <el-card shadow="never">
+          <div class="pending-hint">
+            用户自助选择的项目与期望岗位在此审核。<b>申请人自选岗位，管理员只批准或驳回</b>；
+            通过后按该岗位写入项目成员，驳回理由会回显给申请人。
+          </div>
+          <el-table :data="joinRequests" v-loading="joinLoading" stripe>
+            <el-table-column label="申请人" min-width="130">
+              <template #default="{ row }">
+                <span class="name-primary">{{ row.real_name || row.username }}</span>
+                <span v-if="row.username && row.username !== row.real_name" class="name-sub">{{ row.username }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="申请项目" min-width="140">
+              <template #default="{ row }">{{ row.project_name || `项目 #${row.project_id}` }}</template>
+            </el-table-column>
+            <el-table-column label="期望岗位" min-width="140">
+              <template #default="{ row }">
+                <el-tag type="primary" size="small">{{ row.role_label || roleLabel(row.role) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="申请说明" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.message || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="提交时间" min-width="150">
+              <template #default="{ row }">{{ displayTime(row.created_at) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" :loading="joinActionId === row.id" @click="approveJoin(row)">批准</el-button>
+                <el-button link type="danger" @click="openJoinReject(row)">驳回</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-if="!joinLoading && !joinRequests.length" description="暂无入项申请" />
+        </el-card>
+      </el-tab-pane>
     </el-tabs>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑用户' : '新增用户'" width="520px">
       <el-form :model="form" label-width="90px">
-        <el-form-item label="用户名" required>
+        <!-- 用户名与真实姓名合二为一：填一次，建号时同时写入 username / real_name。
+             编辑时只改显示姓名，登录账号（form.username）保持不变。 -->
+        <el-form-item label="姓名 / 账号" required>
           <el-input
-            v-model="form.username"
-            :disabled="Boolean(editingId)"
-            placeholder="用于登录，至少 3 个字符（建议字母开头）"
+            v-model="form.real_name"
+            placeholder="例如：张三；同时作为登录账号与显示姓名"
             maxlength="64"
           />
+          <span v-if="editingId" class="form-hint">
+            登录账号：{{ form.username }}（不可修改）
+          </span>
         </el-form-item>
-        <el-form-item label="真实姓名" required>
-          <el-input v-model="form.real_name" />
-        </el-form-item>
-        <el-form-item label="主岗" required>
+        <!-- 新增用户不出现岗位字段：公司成员先入册，岗位由「项目成员管理」指派 -->
+        <el-form-item v-if="editingId" label="主岗">
           <!-- S2：提交英文 key，展示中文 label（仅项目级岗位） -->
-          <el-select v-model="form.role" style="width:100%">
+          <el-select v-model="form.role" clearable placeholder="暂不指定（可在项目成员管理中指派）" style="width:100%">
             <el-option v-for="opt in roleOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
@@ -257,11 +309,18 @@
           </el-select>
           <span v-if="!canGrantOrgRole" class="form-hint">仅超级管理员可授予公司级角色</span>
         </el-form-item>
-        <el-form-item label="所属项目" required>
-          <el-select v-model="form.project_id" style="width:100%">
+        <!-- 新增用户不出现所属项目字段；编辑时可调整（项目归属真源仍是 project_members） -->
+        <el-form-item v-if="editingId" label="所属项目">
+          <el-select v-model="form.project_id" clearable placeholder="暂不分配项目" style="width:100%">
             <el-option v-for="project in projects" :key="project.id" :label="project.name" :value="project.id" />
           </el-select>
         </el-form-item>
+        <div v-if="editingId" class="form-hint form-hint-block">
+          主岗与所属项目均可清空；留空表示该账号暂不设岗、暂不归属项目。
+        </div>
+        <div v-else class="form-hint form-hint-block">
+          这里只创建公司成员账号；项目与岗位请到「项目成员管理」中指派。
+        </div>
         <el-form-item label="手机号">
           <el-input v-model="form.phone" />
         </el-form-item>
@@ -288,7 +347,7 @@
       @changed="onMembersChanged"
     />
 
-    <!-- Step 4：批准注册（选项目 + 定岗，一次落定开户与归属） -->
+    <!-- Step 4：批准注册（项目 / 岗位可选；留空则只激活账号） -->
     <el-dialog v-model="approveVisible" title="批准入册" width="560px">
       <div class="approve-target">
         申请账号：<b>{{ approveTarget?.real_name }}</b>（{{ approveTarget?.username }}）
@@ -302,8 +361,8 @@
           </el-select>
           <span class="form-hint">归属由审批决定：选定项目后该账号即成为该项目成员</span>
         </el-form-item>
-        <el-form-item label="主岗" required>
-          <el-select v-model="approveForm.role" style="width:100%">
+        <el-form-item label="主岗">
+          <el-select v-model="approveForm.role" clearable placeholder="暂不指定（后续在成员管理中指派）" style="width:100%">
             <el-option v-for="opt in assignableRoleOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
@@ -340,6 +399,26 @@
       <template #footer>
         <el-button @click="rejectVisible = false">取消</el-button>
         <el-button type="danger" :loading="rejecting" @click="submitReject">确认拒绝</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 驳回「自助加入项目」申请：理由回显给申请人 -->
+    <el-dialog v-model="joinRejectVisible" title="驳回入项申请" width="480px">
+      <div class="approve-target">
+        申请人：<b>{{ joinRejectTarget?.real_name || joinRejectTarget?.username }}</b>
+        <span class="muted"> · {{ joinRejectTarget?.project_name }}</span>
+        <span class="muted"> · {{ joinRejectTarget?.role_label }}</span>
+      </div>
+      <el-input
+        v-model="joinRejectReason"
+        type="textarea"
+        :rows="3"
+        style="margin-top: 12px"
+        placeholder="请填写驳回理由（会展示给申请人）"
+      />
+      <template #footer>
+        <el-button @click="joinRejectVisible = false">取消</el-button>
+        <el-button type="danger" :loading="joinRejecting" @click="submitJoinReject">确认驳回</el-button>
       </template>
     </el-dialog>
 
@@ -458,7 +537,8 @@
           <div class="step-title">下载模板，按列填写</div>
           <div class="step-desc">
             列序：用户名、姓名、主岗、公司级角色、所属项目、手机号、密码。
-            必填「姓名」「主岗」；用户名留空会优先用手机号、否则自动生成；密码留空统一用下方默认值。
+            必填「姓名」；主岗与所属项目可留空（先建账号、暂不设岗/暂不归属项目，之后在「项目成员管理」指派）；
+            用户名留空会优先用手机号、否则自动生成；密码留空统一用下方默认值。
           </div>
           <el-button link type="primary" @click="downloadTemplate">下载导入模板（xlsx）</el-button>
         </div>
@@ -537,7 +617,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { authApi, projectApi } from '@/api'
-import { PROJECT_ROLE_OPTIONS, ORG_ROLE_OPTIONS, CHIEF_ROLE_KEYS, DEFAULT_ROLE, roleLabel } from '@/constants/role'
+import { PROJECT_ROLE_OPTIONS, ORG_ROLE_OPTIONS, CHIEF_ROLE_KEYS, roleLabel } from '@/constants/role'
 import { useAuthStore } from '@/stores/auth'
 import MemberManageDialog from '@/components/MemberManageDialog.vue'
 
@@ -579,7 +659,7 @@ const approving = ref(false)
 const approveTarget = ref<any>(null)
 const approveForm = reactive({
   project_id: undefined as number | undefined,
-  role: DEFAULT_ROLE,
+  role: '',
   extra_roles: [] as string[],
   org_role: '' as string,
   remark: '',
@@ -588,6 +668,20 @@ const rejectVisible = ref(false)
 const rejecting = ref(false)
 const rejectTarget = ref<any>(null)
 const rejectReason = ref('')
+
+// ---- 自助申请加入项目：管理员待办（2026-11-30）----
+// 申请人自选岗位，这里只批准 / 驳回，不改岗位。
+const joinRequests = ref<any[]>([])
+const joinLoading = ref(false)
+const joinActionId = ref(0)
+const joinRejectVisible = ref(false)
+const joinRejecting = ref(false)
+const joinRejectTarget = ref<any>(null)
+const joinRejectReason = ref('')
+
+function displayTime(value?: string) {
+  return (value || '').replace('T', ' ').slice(0, 16) || '—'
+}
 
 // ---- Step 4：账号列表的审批状态展示 ----
 // 与后端同口径：audit_status 管「能否登录」，is_active 管「是否停用」。
@@ -623,7 +717,9 @@ function isApproved(row: any) {
  * 「全部项目」视角下 auth.currentProjectId 仍有值（视角只改读取范围，不动
  * users.project_id），所以照用；真取不到时回落，避免下拉空白无法提交。
  *
- * 现调用方：审批 openApprove / 建号 resetForm / 成员弹窗（经 prop 传入，2026-10-23）。
+ * 现调用方：审批 openApprove / 成员弹窗（经 prop 传入，2026-10-23）。
+ * 建号 resetForm 自 2026-11-30 起**不再**预置项目 —— 公司成员可无项目、无主岗，
+ * 岗位归属留给「项目成员管理」决定。
  */
 function defaultProjectId(): number | undefined {
   if (projectFilter.value > 0) return projectFilter.value
@@ -698,7 +794,7 @@ const memberDialogVisible = ref(false)
 const form = reactive({
   username: '',
   real_name: '',
-  role: DEFAULT_ROLE,
+  role: '',
   org_role: '' as string,
   project_id: undefined as number | undefined,
   phone: '',
@@ -724,15 +820,19 @@ async function loadData() {
   } finally {
     loading.value = false
   }
-  if (canApprove.value) await loadPending()
+  if (canApprove.value) {
+    await Promise.all([loadPending(), loadJoinRequests()])
+  }
 }
 
 // 选中具体项目 → 预取该项目成员集合（供 filteredUsers 同步过滤）
 watch(projectFilter, (pid) => { if (pid > 0) ensureMemberScope(pid) }, { immediate: true })
-// 顶栏切换项目后，本页的筛选默认跟随当前项目（切回「全部项目」视角则不锁）
+// 顶栏切换项目后，普通账号的本页筛选默认跟随当前项目。
+// 公司级账号（超管 / 管理员）要求「看到所有人员信息，不隔离」——即使处于
+// 具体项目上下文，也保持「全部项目」筛选，不因切换顶栏而把名录缩回去。
 watch(
   () => auth.currentProjectId,
-  (pid) => { if (!auth.allProjects && pid) projectFilter.value = pid },
+  (pid) => { if (!auth.allProjects && pid && !auth.isCompanyLevel) projectFilter.value = pid },
 )
 
 // ---- Step 4：待审批 ----
@@ -754,8 +854,8 @@ function openApprove(row: any) {
   // 🔴 写入型默认值：原先 projects[0] = 最新建的项目，会把审批通过的人
   // 静默落进不相干的项目（2026-10-21 修，与 openMembers 同一口径）。
   approveForm.project_id = defaultProjectId()
-  // 码上的岗位 = 申请意向 → 预填（审批人可改，改后以审批为准）
-  approveForm.role = row.apply_role || DEFAULT_ROLE
+  // 码上的岗位 = 申请意向 → 预填（审批人可改/可清空；留空 = 只激活账号）
+  approveForm.role = row.apply_role || ''
   approveForm.extra_roles = []
   approveForm.org_role = ''
   approveForm.remark = ''
@@ -764,10 +864,12 @@ function openApprove(row: any) {
 
 async function submitApprove() {
   if (!approveTarget.value) return
-  if (!approveForm.role) return ElMessage.warning('请选择主岗')
   approving.value = true
   try {
-    const roles = [approveForm.role, ...approveForm.extra_roles.filter((r) => r !== approveForm.role)]
+    // 主岗留空 = 仅激活账号；此时附加岗也一并不提交（附加岗必须依附主岗）
+    const roles = approveForm.role
+      ? [approveForm.role, ...approveForm.extra_roles.filter((r) => r !== approveForm.role)]
+      : []
     const result: any = await authApi.approveRegistration(approveTarget.value.user_id, {
       project_id: approveForm.project_id || null,
       roles,
@@ -804,6 +906,59 @@ async function submitReject() {
     ElMessage.error(error.response?.data?.detail || '拒绝失败')
   } finally {
     rejecting.value = false
+  }
+}
+
+// ---- 自助申请加入项目：待办审批 ----
+async function loadJoinRequests() {
+  if (!canApprove.value) return
+  joinLoading.value = true
+  try {
+    const result: any = await authApi.joinRequests('pending')
+    joinRequests.value = result.items || []
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.detail || '入项申请加载失败')
+  } finally {
+    joinLoading.value = false
+  }
+}
+
+async function approveJoin(row: any) {
+  if (!row?.id || joinActionId.value) return
+  joinActionId.value = row.id
+  try {
+    const result: any = await authApi.approveJoinRequest(row.id)
+    ElMessage.success(result?.detail || '已批准，申请人已成为项目成员')
+    await loadData()
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.detail || '批准失败')
+  } finally {
+    joinActionId.value = 0
+  }
+}
+
+function openJoinReject(row: any) {
+  joinRejectTarget.value = row
+  joinRejectReason.value = ''
+  joinRejectVisible.value = true
+}
+
+async function submitJoinReject() {
+  if (!joinRejectTarget.value) return
+  if (!joinRejectReason.value.trim()) return ElMessage.warning('请填写驳回理由')
+  joinRejecting.value = true
+  try {
+    const result: any = await authApi.rejectJoinRequest(
+      joinRejectTarget.value.id,
+      joinRejectReason.value.trim(),
+    )
+    ElMessage.success(result?.detail || '已驳回')
+    joinRejectVisible.value = false
+    await loadData()
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.detail || '驳回失败')
+  } finally {
+    joinRejecting.value = false
   }
 }
 
@@ -909,9 +1064,12 @@ async function confirmDelete() {
   if (!deleteTargetId.value) return ElMessage.warning('请选择要删除的账号')
   const target = users.value.find((item) => item.id === deleteTargetId.value)
   if (!target) return
+  // 姓名即账号：相同则只显示一次；历史账号仍有不同用户名时补在括号里
+  const label = target.real_name || target.username
+  const accountHint = target.username && target.username !== target.real_name ? `（${target.username}）` : ''
   try {
     await ElMessageBox.confirm(
-      `确认删除账号「${target.real_name}（${target.username}）」？\n`
+      `确认删除账号「${label}${accountHint}」？\n`
         + '此操作不可恢复，其微信绑定、项目成员等关联数据将一并清除。',
       '删除账号',
       { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
@@ -947,12 +1105,13 @@ async function confirmDelete() {
 }
 
 function resetForm() {
+  // 姓名即登录账号：新增时只填 real_name，保存时同步写入 username
   form.username = ''
   form.real_name = ''
-  form.role = DEFAULT_ROLE
+  // 建号不预设岗位 / 项目：并非每位公司成员都有主岗、所属项目
+  form.role = ''
   form.org_role = ''
-  // 🔴 写入型默认值：原先 projects[0] = 最新建的项目（2026-10-21 修）
-  form.project_id = defaultProjectId()
+  form.project_id = undefined
   form.phone = ''
   form.password = ''
   form.is_active = true
@@ -975,10 +1134,11 @@ function openEdit(row: any) {
   }
   editingId.value = row.id
   form.username = row.username
-  form.real_name = row.real_name
-  form.role = row.role
+  // 合字段后编辑框显示姓名；历史账号若姓名为空则回退显示用户名
+  form.real_name = row.real_name || row.username || ''
+  form.role = row.role || ''
   form.org_role = row.org_role || ''
-  form.project_id = row.project_id
+  form.project_id = row.project_id ?? undefined
   form.phone = row.phone || ''
   form.password = ''
   form.is_active = row.is_active
@@ -986,13 +1146,12 @@ function openEdit(row: any) {
 }
 
 async function save() {
-  if (!form.username.trim() || !form.real_name.trim() || !form.role || !form.project_id) {
-    return ElMessage.warning('请填写用户名、姓名、角色和项目')
+  // 姓名即登录账号：一个字段同时作为 username / real_name
+  const displayName = form.real_name.trim()
+  if (!displayName) {
+    return ElMessage.warning('请填写姓名（同时作为登录账号）')
   }
-  // 后端 CreateUserRequest 要求 username ≥ 3 字符；前端先拦，报错才可读
-  if (!editingId.value && form.username.trim().length < 3) {
-    return ElMessage.warning('用户名至少 3 个字符')
-  }
+  // 主岗 / 所属项目可空：公司成员先入册，岗位与项目归属后续在成员管理中指派
   if (!editingId.value && form.password.length < 8) {
     return ElMessage.warning('初始密码至少 8 位')
   }
@@ -1000,27 +1159,33 @@ async function save() {
     return ElMessage.warning('重置密码至少 8 位')
   }
   saving.value = true
+  // 空串 = 暂无主岗；null = 暂无所属项目（后端据此跳过项目成员行写入）
+  const role = form.role || ''
+  // el-select 清空时可能回 undefined 或空串，统一成 null（后端 int 字段不收 ""）
+  const projectId = form.project_id || null
   try {
     if (editingId.value) {
       await authApi.updateUser(editingId.value, {
-        real_name: form.real_name.trim(),
-        role: form.role,
+        // 编辑只改显示姓名；登录账号 form.username 不可修改
+        real_name: displayName,
+        role, // 空串 = 清除主岗（后端 UpdateUserRequest 显式区分"未传"与"清空"）
         // 传空串 = 清除公司级角色；前端 el-select clearable 清空后为 ''
         org_role: form.org_role ?? '',
-        project_id: form.project_id,
+        project_id: projectId,
         phone: form.phone || null,
         is_active: form.is_active,
         new_password: form.password || null,
       })
     } else {
       await authApi.createUser({
-        username: form.username.trim(),
+        // 合二为一：同一个值既是登录账号，也是列表/微信侧显示的真实姓名
+        username: displayName,
         password: form.password,
-        real_name: form.real_name.trim(),
-        role: form.role,
+        real_name: displayName,
+        role,
         // 建号时可一并授予公司级；空串表示不授予
         org_role: form.org_role || null,
-        project_id: form.project_id,
+        project_id: projectId,
         phone: form.phone || null,
       })
     }
@@ -1037,7 +1202,7 @@ async function save() {
 async function unbindWechat(row: any) {
   try {
     await ElMessageBox.confirm(
-      `确认解除「${row.username}（${row.real_name || '-'}）」的微信绑定？解绑后该账号需在小程序重新绑定微信才能登录。`,
+      `确认解除「${row.real_name || row.username}」的微信绑定？解绑后该账号需在小程序重新绑定微信才能登录。`,
       '解绑微信',
       { type: 'warning', confirmButtonText: '确认解绑', cancelButtonText: '取消' },
     )
@@ -1247,6 +1412,8 @@ onMounted(async () => {
 .header-actions { display: flex; gap: 8px; align-items: center; }
 .header-actions .caret { margin-left: 4px; font-size: 12px; opacity: 0.65; }
 .muted { color: #9aa4a0; }
+.name-primary { display: block; line-height: 1.4; }
+.name-sub { display: block; color: #9aa4a0; font-size: 12px; line-height: 1.3; }
 .list-toolbar {
   display: flex;
   align-items: center;
@@ -1255,6 +1422,7 @@ onMounted(async () => {
 }
 .scope-hint { font-size: 12px; }
 .form-hint { margin-left: 8px; color: #9aa4a0; font-size: 12px; }
+.form-hint-block { display: block; margin: -2px 0 12px 90px; line-height: 1.6; }
 .pending-hint {
   margin-bottom: 12px;
   padding: 8px 12px;

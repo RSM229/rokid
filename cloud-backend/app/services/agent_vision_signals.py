@@ -271,6 +271,41 @@ def parse_material_signals(material: str, n_images: int) -> list[dict]:
     return out
 
 
+def extract_watermark_texts(material: str, n_images: int) -> list[dict]:
+    """抽出逐图「水印 / 识别原文 / 画面观察」文字，供水印内容判型消费。
+
+    与 ``parse_material_signals`` 共用同一套逐图块切分，但不做行为判据抽取；
+    返回 ``[{"index": 1, "text": "水印：…；画面：…"}, …]``，空块跳过。
+    """
+    if not material or n_images <= 0:
+        return []
+    parts = _IMG_HEADER.split(material)
+    blocks: dict[int, str] = {}
+    i = 1
+    while i < len(parts) - 1:
+        try:
+            num = int(parts[i])
+        except (TypeError, ValueError):
+            i += 2
+            continue
+        blocks.setdefault(num, parts[i + 1] if i + 1 < len(parts) else "")
+        i += 2
+    out: list[dict] = []
+    for idx in range(1, n_images + 1):
+        wm, raw, obs = _block_parts(blocks.get(idx, ""))
+        segments = []
+        if wm.strip():
+            segments.append("水印：" + wm.strip())
+        if raw.strip():
+            segments.append("水印识别原文：" + raw.strip())
+        if obs.strip():
+            segments.append("画面观察：" + obs.strip())
+        text = "；".join(segments)[:800]
+        if text:
+            out.append({"index": idx, "text": text})
+    return out
+
+
 # ---------------------------------------------------------------- 逐图水印复述
 # 与模型版「图片N：时间，地点，部位，内容，天气。」保持同一格式，但由后端从
 # material 确定性生成：分组确认分支会用工具回执覆盖模型 answer，模型写的复述

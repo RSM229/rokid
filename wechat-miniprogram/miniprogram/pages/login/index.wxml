@@ -18,13 +18,27 @@
   <!-- 操作区 -->
   <view class="act">
     <!-- 态一：微信身份登录 -->
-    <block wx:if="{{!needBind}}">
+    <block wx:if="{{!needBind && !needSzjt}}">
       <button class="btn-flat" loading="{{loading}}" bindtap="login" aria-label="微信登录">微信登录</button>
       <view class="hint-flat">首次使用需要绑定已有广东建设智慧监理账号</view>
+      <view class="szjt-entry" bindtap="showSzjtLogin" aria-label="穗建通手机号登录">
+        <text class="szjt-entry-text">使用穗建通手机号登录</text>
+      </view>
+    </block>
+
+    <!-- 态一b：穗建通手机号登录（双登录第二入口） -->
+    <block wx:if="{{needSzjt}}">
+      <view class="bind-title">穗建通手机号登录</view>
+      <input class="field-flat bind-field" type="number" maxlength="11" placeholder="穗建通注册手机号" value="{{szjtPhone}}" data-field="szjtPhone" bindinput="onInput" />
+      <view class="hint-flat">手机号须已在穗建通平台注册；首次登录将自动创建监理通账号</view>
+      <button class="btn-flat" loading="{{loading}}" bindtap="szjtLogin" aria-label="穗建通登录">登录</button>
+      <view class="szjt-entry" bindtap="hideSzjtLogin" aria-label="返回微信登录">
+        <text class="szjt-entry-text">返回微信登录</text>
+      </view>
     </block>
 
     <!-- 态二：绑定已有账号 -->
-    <block wx:else>
+    <block wx:if="{{needBind}}">
       <view class="bind-title">绑定广东建设智慧监理账号</view>
       <input class="field-flat bind-field" placeholder="用户名" value="{{username}}" data-field="username" bindinput="onInput" />
       <input class="field-flat bind-field" password placeholder="密码" value="{{password}}" data-field="password" bindinput="onInput" />
