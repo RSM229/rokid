@@ -107,6 +107,56 @@ def _event_datetime(value: Any, event_date: str) -> datetime | None:
     return parse_local_datetime(value, event_date)
 
 
+def _create_imported_record(
+    db: AsyncSession, event: dict[str, Any], *, record_type: str,
+    project_id: int, creator_id: int, media_ids: list[int], project_name: str = "",
+) -> dict[str, Any]:
+    """导入候选 → 草稿工作记录（只落基础字段 + 来源，不校验省统表必填栏）。"""
+    raw_date = event.get("date") or ""
+    record_date = parse_local_date(raw_date) if raw_date else None
+    if record_date is None:
+        raise HTTPException(
+            422, f"事项“{event.get('title') or event['id']}”缺少可识别的日期，请补充后再生成",
+        )
+    date_text = record_date.isoformat()
+    start = parse_local_datetime(event.get("start_time"), date_text) if event.get("start_time") else None
+    end = parse_local_datetime(event.get("end_time"), date_text) if event.get("end_time") else None
+    section = str(event.get("section") or event.get("location") or "").strip() or None
+    content = str(event.get("content") or "").strip()
+    problems = str(event.get("problems") or "").strip()
+    treatment = str(event.get("treatment") or "").strip()
+    source = event.get("source") if isinstance(event.get("source"), dict) else {}
+    content_json = {
+        "import": {
+            **source,
+            "confidence": event.get("import_confidence"),
+            "missing_fields": event.get("missing_fields") or [],
+            "personnel": event.get("personnel") or "",
+        },
+    }
+    record = WorkRecord(
+        record_type=record_type, status=WorkRecordStatus.DRAFT.value,
+        creator_id=creator_id, project_id=project_id,
+        section=section, location=str(event.get("location") or "").strip() or None,
+        work_content=content or None,
+        problems=problems, treatment=treatment,
+        record_date=record_date,
+        inspection_start_time=start, inspection_end_time=end,
+        content_json=content_json,
+    )
+    if record_type == "旁站":
+        record.station_project_name = project_name or None
+        record.station_location = section
+        record.station_start_time = start
+        record.station_end_time = end
+        record.station_content = content or None
+        record.station_conclusion = treatment or None
+    elif record_type == "验收":
+        record.acceptance_result = treatment or None
+    db.add(record)
+    return record
+
+
 async def execute_confirmed_plan(
     db: AsyncSession,
     row: AgentReviewPlan,
@@ -167,6 +217,26 @@ async def execute_confirmed_plan(
         record_type = event.get("record_type") or "待定"
         event_media_ids = [media_by_evidence[item] for item in event["evidence_ids"] if item in media_by_evidence]
         urls = [media_by_id[mid].processed_path or media_by_id[mid].original_path for mid in event_media_ids]
+        if event.get("import_simple"):
+            # 文档导入的历史记录：先按草稿归档基础字段，不强制补齐省统表必填栏；
+            # 用户之后可在工作记录里补全并生成正式表单。
+            imported = _create_imported_record(
+                db, event, record_type=record_type, project_id=project_id,
+                creator_id=user.id, media_ids=event_media_ids,
+            )
+            await db.flush()
+            for media_id in event_media_ids:
+                media = media_by_id[media_id]
+                media.business_type = "work_record"
+                media.business_id = imported.id
+            results.append({
+                "event_id": event["id"], "record_id": imported.id,
+                "record_type": record_type,
+                "record_date": imported.record_date.isoformat() if imported.record_date else None,
+                "media_ids": event_media_ids, "business_type": "work_record",
+                "import_simple": True,
+            })
+            continue
         form_requirements = agent_form_requirements.resolve_event_form(plan, event)
         raw_record_date = (
             form_requirements.get("values", {}).get("date")

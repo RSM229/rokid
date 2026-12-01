@@ -112,6 +112,12 @@ def review_issues(plan: dict[str, Any]) -> list[str]:
             issues.append(f"事项 {i} 缺少工作描述或资料")
         if str(event.get("record_type") or "待定") == "待定":
             issues.append(f"事项 {i} 请选择工作记录类型")
+        if event.get("import_simple"):
+            # 文档导入的历史记录先按草稿归档基础字段，不强制省统表必填栏；
+            # 生成正式表单时再按表式补齐，避免一次导入被几十个栏位卡死。
+            if not str(event.get("date") or "").strip():
+                issues.append(f"事项 {i} 缺少日期，请补充后再生成")
+            continue
         resolved = agent_form_requirements.resolve_event_form(plan, event)
         selected_forms = [str(item) for item in (event.get("forms") or []) if str(item)]
         if len(selected_forms) > 1:

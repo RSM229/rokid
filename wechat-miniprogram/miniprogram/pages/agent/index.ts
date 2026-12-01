@@ -10,7 +10,7 @@ import { themed } from '../../utils/theme'
 import { cleanMarkdown } from '../../utils/markdown'
 import { normalizeDateTimeInput, resolveDateTimeRange } from '../../utils/date-time-picker'
 import { MODEL_CATALOG_UNIQUE } from '../../services/modelCatalog'
-import { FORM_CODE_BY_LABEL, createReviewPlan, saveReviewPlan, listReviewPlans, confirmReviewPlan, executeReviewPlan, editEvent, editFormField, editEvidenceWatermark, addEvidenceWatermark, confirmPlan, reviewIssues, evidenceTargetConflicts, reviewPlanFromItemPlan, mergeEvents, splitEvidence, releaseEvidence, assignEvidence, addEvent, removeEvent, type ReviewPlan, type RequestPlanItemPlan } from '../../services/work-review'
+import { FORM_CODE_BY_LABEL, createReviewPlan, saveReviewPlan, listReviewPlans, confirmReviewPlan, executeReviewPlan, editEvent, editFormField, editEvidenceWatermark, addEvidenceWatermark, confirmPlan, reviewIssues, evidenceTargetConflicts, reviewPlanFromItemPlan, reviewPlanFromServer, mergeEvents, splitEvidence, releaseEvidence, assignEvidence, addEvent, removeEvent, type ReviewPlan, type RequestPlanItemPlan } from '../../services/work-review'
 
 const INLINE_RECORD_TYPES = ['巡视', '验收', '见证', '旁站', '平行检验', '起重机械安拆检查', '待定']
 
@@ -1729,6 +1729,14 @@ Page(themed({
     // 有附件 → 多图/多文件 + 补充文字，一次性识别
     if (attachments.length) {
       await this.sendAttachments(attachments, text)
+      return
+    }
+
+    // 长文本里出现多个日期/类型：按「多条工作记录整理」处理，先出审核卡
+    if (this.data.projectCreated && this.looksLikeMultiRecordText(text)) {
+      this.setData({ input: '', canSend: false })
+      this.clearEditor()
+      await this.importTextAsRecords(text)
       return
     }
 
@@ -4507,7 +4515,7 @@ Page(themed({
     }
   },
 
-  /** 导入微信聊天/本地文档（pdf/docx/txt），提取内容后由 AI 生成对应工作记录 */
+  /** 导入文档（pdf/docx/xlsx/txt）→ 解析 → 多类型多条候选 → 审核卡 */
   importFile() {
     if (!this.data.projectCreated) {
       this.guideJoinProject('导入文档会生成工作记录')
@@ -4515,28 +4523,104 @@ Page(themed({
     }
     this.setData({ showPlusPanel: false })
     wx.chooseMessageFile({
-      count: 1,
+      count: 3,
       type: 'file',
-      extension: ['pdf', 'docx', 'doc', 'txt', 'md'],
+      extension: ['pdf', 'docx', 'doc', 'xlsx', 'csv', 'txt', 'md'],
       success: async (res) => {
-        const file = res.tempFiles && res.tempFiles[0]
-        if (!file) return
-        wx.showLoading({ title: '解析文件中...', mask: true })
+        const files = res.tempFiles || []
+        if (!files.length) return
+        wx.showLoading({ title: files.length > 1 ? '解析文件中...' : '解析文件中...', mask: true })
         try {
-          const parsed = await uploadDocument<{ filename?: string; text?: string }>(file.path)
+          const merged: { text: string[]; blocks: any[]; tables: any[]; names: string[] } = {
+            text: [], blocks: [], tables: [], names: [],
+          }
+          for (const file of files) {
+            const parsed = await uploadDocument<{ filename?: string; text?: string; blocks?: any[]; tables?: any[]; file_hash?: string }>(file.path)
+            const name = parsed.filename || file.name || '导入文件'
+            merged.names.push(name)
+            if (parsed.text) merged.text.push(parsed.text)
+            if (parsed.blocks?.length) merged.blocks.push(...parsed.blocks.map(block => ({ ...block, file: name })))
+            if (parsed.tables?.length) merged.tables.push(...parsed.tables)
+          }
           wx.hideLoading()
-          const text = (parsed.text || '').trim()
-          if (!text) {
+          if (!merged.text.join('').trim() && !merged.blocks.length) {
             wx.showToast({ title: '未能从文件提取到文本', icon: 'none' })
             return
           }
-          this.generateRecordFromFile(parsed.filename || file.name || '导入文件', text)
+          await this.startImportPlan(merged.names.join('、'), merged.text.join('\n\n'), merged.blocks, merged.tables)
         } catch (error) {
           wx.hideLoading()
           wx.showToast({ title: `解析失败：${(error as Error).message}`, icon: 'none' })
         }
       },
     })
+  },
+
+  /** 文件/文本统一入口：生成待确认整理计划，复用现有审核卡 */
+  async startImportPlan(filename: string, text: string, blocks: any[], tables: any[]) {
+    const existing = [...this.data.messages].reverse().find(m => m.role === 'assistant' && m.reviewPlan && m.reviewPlan.status !== 'executed')
+    if (existing) {
+      wx.showToast({ title: '先处理当前待确认草稿', icon: 'none' })
+      return
+    }
+    const userMsg: Message = {
+      role: 'user',
+      text: `导入《${filename}》，整理成工作记录`,
+      timeText: formatMessageTime(),
+    }
+    this.addMessage(userMsg)
+    this.setData({ loading: true })
+    try {
+      const result = await request<any>('/agent/import-plan', {
+        method: 'POST',
+        data: {
+          conversation_id: conversationIdFor(this.currentSessionId),
+          filename,
+          text,
+          blocks,
+          tables,
+          request_id: newOperationId('agent-import'),
+        },
+        timeout: 180000,
+      })
+      const plan = reviewPlanFromServer(result)
+      const issues = reviewIssues(plan)
+      this.addMessage({
+        role: 'assistant',
+        text: `从《${filename}》识别到 ${plan.events.length} 条工作记录，请核对类型、日期和部位后再生成。`,
+        reviewPlan: plan,
+        reviewEvents: this.inlineReviewEvents(plan),
+        reviewUnassignedEvidence: this.inlineReviewUnassignedEvidence(plan),
+        reviewMergeSelection: [],
+        reviewEventOptions: this.inlineReviewEventOptions(plan),
+        reviewIssues: issues,
+        reviewCanConfirm: issues.length === 0,
+        reviewResult: '',
+        reviewProgress: this.reviewProgress(plan),
+      })
+    } catch (error) {
+      const message = (error as Error).message || '导入失败'
+      this.addMessage({
+        role: 'assistant',
+        text: message.includes('重复')
+          ? message
+          : `这份材料还没整理成工作记录：${message}。你可以补充日期/部位后再试，或直接语音描述。`,
+      })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+
+  /** 长文本里出现多个日期或多个类型 → 按「多条记录整理」处理，而不是单条建单 */
+  looksLikeMultiRecordText(text: string): boolean {
+    if (text.length < 100 || /[?？]$/.test(text)) return false
+    const dates = text.match(/20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}|\d{1,2}月\d{1,2}日/g) || []
+    const types = ['巡视', '巡检', '旁站', '验收', '见证', '取样', '平行检验'].filter(k => text.includes(k))
+    return dates.length >= 2 || types.length >= 2
+  },
+
+  async importTextAsRecords(text: string) {
+    await this.startImportPlan('粘贴文本', text, [], [])
   },
 
   async generateRecordFromFile(filename: string, content: string) {

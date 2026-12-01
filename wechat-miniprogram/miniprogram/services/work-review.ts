@@ -235,6 +235,10 @@ export interface ReviewPlanResponse {
   issues: string[]
 }
 
+export function reviewPlanFromServer(result: ReviewPlanResponse): ReviewPlan {
+  return fromServerPlan(result)
+}
+
 function fromServerPlan(result: ReviewPlanResponse): ReviewPlan {
   const raw = result.plan as Record<string, unknown>
   const evidence = (raw.evidence || []) as Array<Record<string, unknown>>

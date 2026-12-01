@@ -21,7 +21,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
@@ -49,6 +49,7 @@ from app.services import (
     agent_tools,
     model_gateway,
     multi_image_split,
+    record_import_service,
     split_record_confirm,
     work_record_field_view,
 )
@@ -599,6 +600,16 @@ class ReviewPlanCreate(BaseModel):
     request_id: Optional[str] = None
     # 随请求上传图片的服务端媒体地址；用于把用户这轮发言（含图）落进展示历史
     images: list[str] = Field(default_factory=list)
+
+
+class ImportPlanRequest(BaseModel):
+    conversation_id: str
+    filename: str = ""
+    text: str = ""
+    blocks: list[dict] = Field(default_factory=list)
+    tables: list[dict] = Field(default_factory=list)
+    file_hash: str = ""
+    request_id: Optional[str] = None
 
 
 class ReviewPlanUpdate(BaseModel):
@@ -4103,6 +4114,133 @@ async def create_review_plan(
         if isinstance(exc, ValueError):
             raise HTTPException(422, str(exc)) from exc
         raise
+
+
+@router.post("/import-plan")
+async def create_import_plan(
+    req: ImportPlanRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """文档/文本 → 多类型多条候选 → 生成待确认整理计划（不直接建档）。"""
+    conversation_id = (req.conversation_id or "").strip()[:64]
+    if not conversation_id:
+        raise HTTPException(400, "conversation_id 不能为空")
+    if not (req.text or "").strip() and not req.blocks:
+        raise HTTPException(422, "没有可整理的文字内容")
+    try:
+        scope = await agent_scope.resolve_agent_scope(db, user, conversation_id)
+    except agent_scope.ConversationProjectMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    project_id = scope.project_id
+    project = await db.get(Project, project_id) if project_id else None
+    if project is None:
+        raise HTTPException(422, "导入工作记录前请先加入项目")
+
+    candidates = await record_import_service.extract_candidates(
+        filename=req.filename, text=req.text,
+        blocks=req.blocks, tables=req.tables, file_hash=req.file_hash,
+    )
+    if not candidates:
+        raise HTTPException(
+            422,
+            "已读取文件，但没有识别到可建档的工作事项；请检查内容是否包含日期、部位、工作内容，或改为手动创建。",
+        )
+
+    # 与已有工作记录精确去重：同类型+日期+部位+内容前 60 字
+    dates = {
+        datetime.strptime(item["date"], "%Y-%m-%d").date()
+        for item in candidates if item.get("date")
+    }
+    existing_keys: set[tuple] = set()
+    if dates:
+        rows = (await db.execute(select(
+            WorkRecord.record_type, WorkRecord.record_date,
+            WorkRecord.section, WorkRecord.work_content,
+        ).where(and_(
+            WorkRecord.project_id == project_id,
+            WorkRecord.record_date.in_(dates),
+        )))).all()
+        existing_keys = {
+            (str(record_type or ""), record_date.isoformat() if record_date else "",
+             str(section or ""), record_import_service._sha(
+                 record_import_service._clean(content or "")[:60]))
+            for record_type, record_date, section, content in rows
+        }
+    kept, duplicates = [], []
+    for item in candidates:
+        key = (
+            item.get("record_type") or "",
+            item.get("date") or "",
+            item.get("section") or item.get("location") or "",
+            record_import_service._sha(
+                record_import_service._clean(item.get("content"))[:60]),
+        )
+        (duplicates if key in existing_keys else kept).append(item)
+    if not kept:
+        raise HTTPException(422, "这批内容与已有工作记录重复，没有新建档。")
+
+    request_id = agent_runtime.normalize_request_id(req.request_id)
+    plan = record_import_service.build_plan(
+        kept, req.filename,
+        request_text=f"从《{req.filename or '导入材料'}》整理 {len(kept)} 条工作记录",
+    )
+    if project is not None:
+        plan["system_project"] = project_context(project)
+    plan["notices"] = (
+        [f"已跳过 {len(duplicates)} 条与现有工作记录重复的候选"] if duplicates else []
+    )
+    stored_plan = agent_review_plan.pin_form_contracts({**plan, "request_id": request_id})
+    try:
+        agent_review_plan.validate_plan(stored_plan)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    if (req.text or "").strip():
+        try:
+            await agent_tools.record_conversation_message(
+                db, int(user.id), conversation_id,
+                f"导入《{req.filename or '文本材料'}》并整理工作记录",
+                project_id=project_id,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("persist import-plan user turn failed", exc_info=True)
+
+    existing = (await db.execute(select(AgentReviewPlan).where(
+        AgentReviewPlan.user_id == int(user.id),
+        AgentReviewPlan.project_id == project_id,
+        AgentReviewPlan.conversation_id == conversation_id,
+    ).with_for_update())).scalars().first()
+    if existing and existing.status != "executed":
+        raise HTTPException(409, detail={
+            "code": "ACTIVE_PLAN_EXISTS",
+            "message": "该会话已有整理计划，请先确认或放弃后再导入",
+            "plan_id": existing.id,
+            "revision": existing.revision,
+        })
+    if existing:
+        existing.revision += 1
+        existing.status = "draft"
+        existing.plan_json = json.dumps(stored_plan, ensure_ascii=False)
+        existing.confirmed_revision = None
+        existing.executed_revision = None
+        existing.execution_result_json = None
+        existing.updated_at = datetime.now()
+        row = existing
+    else:
+        row = AgentReviewPlan(
+            user_id=int(user.id), conversation_id=conversation_id,
+            project_id=project_id, revision=1, status="draft",
+            plan_json=json.dumps(stored_plan, ensure_ascii=False),
+        )
+        db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    payload = _review_plan_payload(row, user)
+    payload["imported_from"] = req.filename
+    payload["candidate_count"] = len(kept)
+    payload["duplicate_count"] = len(duplicates)
+    return payload
 
 
 @router.get("/review-plans")

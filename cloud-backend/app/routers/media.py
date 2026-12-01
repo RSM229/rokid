@@ -47,8 +47,10 @@ router = APIRouter()
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov", ".webm"}
 AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".wav", ".webm"}
-DOCUMENT_EXTS = {".pdf", ".docx", ".txt", ".md"}
+DOCUMENT_EXTS = {".pdf", ".docx", ".txt", ".md", ".xlsx", ".csv"}
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024  # 文档解析大小限制：10MB
+MAX_XLSX_ROWS = 5000
+MAX_PDF_PAGES = 50
 
 
 class MediaResponse(BaseModel):
@@ -683,11 +685,140 @@ def _extract_docx_text(data: bytes) -> str:
 
 
 def _extract_plain_text(data: bytes) -> str:
-    """解码 txt/md 文本，utf-8 失败则回退 gbk。"""
+    """解码 txt/md/csv 文本，utf-8 失败则回退 gbk。"""
     try:
-        return data.decode("utf-8")
+        return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return data.decode("gbk", errors="replace")
+
+
+def _cell_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M" if value.hour or value.minute else "%Y-%m-%d")
+    return str(value).strip()
+
+
+def _detect_header_row(rows: list[list[str]]) -> int:
+    """在前 10 行里找最像表头的一行：命中关键词最多且非空列 ≥2。"""
+    keys = ("日期", "时间", "部位", "位置", "区域", "类型", "内容", "事项", "问题",
+            "处理", "人员", "记录", "工程", "施工", "巡视", "旁站", "验收", "见证")
+    best, best_score = -1, 0
+    for idx, row in enumerate(rows[:10]):
+        cells = [cell for cell in row if cell]
+        if len(cells) < 2:
+            continue
+        score = sum(1 for cell in cells if any(key in cell for key in keys))
+        if score > best_score:
+            best, best_score = idx, score
+    return best
+
+
+def _extract_xlsx_blocks(data: bytes) -> dict:
+    """xlsx → 结构化行块；合并单元格回填，保留 sheet/行号。"""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(data), data_only=True)
+    blocks: list[dict] = []
+    tables: list[dict] = []
+    text_lines: list[str] = []
+    truncated = False
+    for ws in wb.worksheets:
+        rows: list[list[str]] = []
+        for row in ws.iter_rows(values_only=True):
+            rows.append([_cell_text(cell) for cell in row])
+            if len(rows) > MAX_XLSX_ROWS:
+                truncated = True
+                break
+        if not any(any(cell for cell in row) for row in rows):
+            continue
+        # 合并单元格：把左上角的值回填到整个区域，避免“日期只写第一行”丢归属
+        for merged in ws.merged_cells.ranges:
+            top = _cell_text(ws.cell(merged.min_row, merged.min_col).value)
+            if not top:
+                continue
+            for r in range(merged.min_row, min(merged.max_row, len(rows)) + 1):
+                for c in range(merged.min_col, merged.max_col + 1):
+                    if r - 1 < len(rows) and c - 1 < len(rows[r - 1]) and not rows[r - 1][c - 1]:
+                        rows[r - 1][c - 1] = top
+        header_row = _detect_header_row(rows)
+        if header_row >= 0:
+            headers = [cell or f"列{i + 1}" for i, cell in enumerate(rows[header_row])]
+        else:
+            width0 = max((len(row) for row in rows[:10]), default=0)
+            headers = [f"列{i + 1}" for i in range(width0)]
+        width = len(headers)
+        tables.append({
+            "sheet": ws.title, "header_row": (header_row + 1) if header_row >= 0 else 0,
+            "headers": headers[:width],
+            "row_count": max(0, len(rows) - (header_row + 1)),
+        })
+        text_lines.append(f"【工作表：{ws.title}】")
+        for idx in range(max(header_row, 0), len(rows)):
+            cells = rows[idx]
+            if not any(cells):
+                continue
+            mapped = {
+                headers[i]: cells[i]
+                for i in range(min(width, len(cells)))
+                if i < width and cells[i]
+            }
+            line = " | ".join(f"{key}：{value}" for key, value in mapped.items())
+            if not line:
+                continue
+            text_lines.append(line)
+            # 表头行本身不作为记录块
+            if idx == header_row:
+                continue
+            blocks.append({
+                "id": f"xlsx:{ws.title}:{idx + 1}",
+                "kind": "row", "sheet": ws.title, "row": idx + 1,
+                "cells": mapped, "text": line,
+            })
+    return {
+        "blocks": blocks, "tables": tables,
+        "text": "\n".join(text_lines),
+        "meta": {
+            "sheets": len(wb.worksheets), "block_count": len(blocks),
+            "truncated": truncated,
+        },
+    }
+
+
+def _extract_pdf_blocks(data: bytes) -> dict:
+    """PDF → 逐页文本块；优先 pypdf，提取过少时回退 PyMuPDF。"""
+    pages: list[str] = []
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(data))
+        pages = [(page.extract_text() or "") for page in reader.pages[:MAX_PDF_PAGES]]
+    except Exception:
+        pages = []
+    if sum(len(text.strip()) for text in pages) < 20:
+        try:
+            import fitz  # PyMuPDF
+
+            with fitz.open(stream=data, filetype="pdf") as doc:
+                pages = [page.get_text() for page in doc][:MAX_PDF_PAGES]
+        except ImportError:
+            pass
+        except Exception:
+            pass
+    blocks = [
+        {"id": f"pdf:{idx + 1}", "kind": "page", "page": idx + 1, "text": text.strip()}
+        for idx, text in enumerate(pages) if text.strip()
+    ]
+    return {
+        "blocks": blocks, "tables": [],
+        "text": "\n\n".join(block["text"] for block in blocks),
+        "meta": {
+            "pages": len(pages), "block_count": len(blocks),
+            "truncated": len(pages) >= MAX_PDF_PAGES,
+            "scanned": not blocks,
+        },
+    }
 
 
 @router.post("/document/parse")
@@ -702,13 +833,29 @@ async def parse_document(
         raise HTTPException(status_code=400, detail="文档文件为空")
     if len(data) > MAX_DOCUMENT_BYTES:
         raise HTTPException(status_code=400, detail="文档超过 10MB 大小限制")
+    blocks: list[dict] = []
+    tables: list[dict] = []
+    meta: dict = {}
     try:
         if ext == ".pdf":
-            text = _extract_pdf_text(data)
+            parsed = _extract_pdf_blocks(data)
+            text, blocks, tables, meta = (
+                parsed["text"], parsed["blocks"], parsed["tables"], parsed["meta"],
+            )
+        elif ext == ".xlsx":
+            parsed = _extract_xlsx_blocks(data)
+            text, blocks, tables, meta = (
+                parsed["text"], parsed["blocks"], parsed["tables"], parsed["meta"],
+            )
         elif ext == ".docx":
             text = _extract_docx_text(data)
+            blocks = [{"id": "docx:1", "kind": "text", "text": text}]
+        elif ext == ".csv":
+            text = _extract_plain_text(data)
+            blocks = [{"id": "csv:1", "kind": "text", "text": text}]
         else:
             text = _extract_plain_text(data)
+            blocks = [{"id": "text:1", "kind": "text", "text": text}]
     except Exception as exc:
         import logging as _logging
         _logging.getLogger(__name__).warning(f"文档解析失败：{file.filename}：{exc}")
@@ -727,7 +874,14 @@ async def parse_document(
     _logging.getLogger(__name__).info(
         "文档解析成功：%s（%d 字符）", file.filename, len(text.strip())
     )
-    return {"filename": file.filename, "text": text}
+    return {
+        "filename": file.filename,
+        "file_hash": hashlib.sha256(data).hexdigest(),
+        "text": text,
+        "blocks": blocks,
+        "tables": tables,
+        "meta": {"ext": ext, "characters": len(text.strip()), **meta},
+    }
 
 
 @router.post("/watermark/recognize")
