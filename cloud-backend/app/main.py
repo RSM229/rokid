@@ -35,6 +35,7 @@ from app.routers import agent
 from app.routers import agent_tasks
 from app.routers import image_archive
 from app.services.period_report_service import daily_report_worker
+from app.services.daily_diary_service import diary_report_worker
 from app.services.quality_guard import quality_guard_worker
 from app.db import close_db, ensure_agent_history_schema, init_db
 
@@ -125,6 +126,13 @@ async def lifespan(app: FastAPI):
         if settings.daily_doc_auto
         else None
     )
+    # 个人监理日记守护：夜间 0 点左右生成刚结束自然日的日记。
+    # 与项目级日志守护分离；生成端用台账唯一键幂等，重复触发不产生第二份。
+    diary_docs = (
+        asyncio.create_task(diary_report_worker())
+        if settings.diary_doc_auto
+        else None
+    )
     # 质量守护（2026-11-13）：60s 清扫超时后台任务 + 每日待补汇总 + 每周冒烟。
     # 与周期文书守护同批启动/收尾，不引入额外调度框架。
     guard = asyncio.create_task(quality_guard_worker())
@@ -139,6 +147,10 @@ async def lifespan(app: FastAPI):
             daily_docs.cancel()
             with suppress(asyncio.CancelledError):
                 await daily_docs
+        if diary_docs is not None:
+            diary_docs.cancel()
+            with suppress(asyncio.CancelledError):
+                await diary_docs
         guard.cancel()
         with suppress(asyncio.CancelledError):
             await guard

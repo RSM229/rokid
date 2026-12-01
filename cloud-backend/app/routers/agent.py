@@ -3867,7 +3867,29 @@ async def agent_clear_drafts(
     return {"ok": True}
 
 
-def _review_plan_payload(row: AgentReviewPlan) -> dict[str, Any]:
+def _permission_issues(plan: dict, user: User | None) -> list[str]:
+    """把「点了按钮才 403」的记录类型提前变成卡片上的待确认说明。
+
+    工作台的「生成工作记录」按钮只看 issues 是否为空；权限不足必须作为
+    serverIssues 回给客户端，按钮就不会出现，用户看到的是可理解的说明。
+    """
+    if user is None:
+        return []
+    from app.services.agent_review_execute import RECORD_PERMISSIONS
+
+    issues: list[str] = []
+    for index, event in enumerate(plan.get("events") or [], 1):
+        record_type = str((event or {}).get("record_type") or "").strip()
+        permission = RECORD_PERMISSIONS.get(record_type)
+        if permission and not user.has_permission(permission):
+            issues.append(
+                f"事项 {index} 的“{record_type}”需要 {permission} 权限，当前角色没有该权限；"
+                "可改为巡视等有权限的类型，或联系管理员开通"
+            )
+    return issues
+
+
+def _review_plan_payload(row: AgentReviewPlan, user: User | None = None) -> dict[str, Any]:
     try:
         plan = json.loads(row.plan_json or "{}")
     except (TypeError, ValueError):
@@ -3894,7 +3916,8 @@ def _review_plan_payload(row: AgentReviewPlan) -> dict[str, Any]:
         "confirmed_revision": row.confirmed_revision,
         "executed_revision": row.executed_revision,
         "execution_result": execution_result,
-        "plan": view_plan, "issues": agent_review_plan.review_issues(plan),
+        "plan": view_plan,
+        "issues": agent_review_plan.review_issues(plan) + _permission_issues(plan, user),
         "updated_at": row.updated_at.isoformat(),
     }
 
@@ -3980,7 +4003,7 @@ async def create_review_plan(
             db.add(row)
         await db.commit()
         await db.refresh(row)
-        payload = _review_plan_payload(row)
+        payload = _review_plan_payload(row, user)
         await agent_runtime.finish_request(
             request_id=request_id,
             user_id=user_id,
@@ -4050,7 +4073,7 @@ async def list_review_plans(
     if conversation_id and conversation_id.strip():
         stmt = stmt.where(AgentReviewPlan.conversation_id == conversation_id.strip()[:64])
     rows = (await db.execute(stmt.order_by(AgentReviewPlan.updated_at.desc()))).scalars().all()
-    return {"plans": [_review_plan_payload(row) for row in rows]}
+    return {"plans": [_review_plan_payload(row, user) for row in rows]}
 
 
 @router.get("/review-plans/{plan_id}")
@@ -4066,7 +4089,7 @@ async def get_review_plan(
         raise HTTPException(404, "整理计划不存在")
     if row.project_id != getattr(user, "project_id", None):
         raise HTTPException(403, "整理计划不属于当前项目")
-    return _review_plan_payload(row)
+    return _review_plan_payload(row, user)
 
 
 @router.put("/review-plans/{plan_id}")
@@ -4120,7 +4143,7 @@ async def update_review_plan(
         row.updated_at = datetime.now()
         await db.commit()
         await db.refresh(row)
-        payload = _review_plan_payload(row)
+        payload = _review_plan_payload(row, user)
         stored_request_plan = (
             stored_plan.get("request_plan")
             if isinstance(stored_plan.get("request_plan"), dict) else {}
@@ -4172,7 +4195,7 @@ async def confirm_review_plan(
     if row.project_id != project_id:
         raise HTTPException(403, "整理计划不属于当前项目")
     if row.status == "confirmed" and row.confirmed_revision == req.revision:
-        return _review_plan_payload(row)
+        return _review_plan_payload(row, user)
     if row.status != "draft" or row.revision != req.revision:
         raise HTTPException(409, "整理计划版本已变化，请重新核对")
     plan = json.loads(row.plan_json or "{}")
@@ -4239,7 +4262,7 @@ async def confirm_review_plan(
             review_plan_id=plan_id,
         )
         raise
-    return _review_plan_payload(row)
+    return _review_plan_payload(row, user)
 
 
 @router.post("/review-plans/{plan_id}/execute")
@@ -4308,7 +4331,7 @@ async def execute_review_plan(
                 review_plan_id=plan_id,
                 created_record_refs=result.get("records") or [],
             )
-            return _review_plan_payload(preview)
+            return _review_plan_payload(preview, user)
 
         agent_runtime.mark_execution_running(locked_flow)
         row = (await db.execute(select(AgentReviewPlan).where(
@@ -4335,7 +4358,7 @@ async def execute_review_plan(
             review_plan_id=plan_id,
             created_record_refs=result.get("records") or [],
         )
-        return _review_plan_payload(row)
+        return _review_plan_payload(row, user)
     except Exception as exc:
         await db.rollback()
         if execution_prepared:

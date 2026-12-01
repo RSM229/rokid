@@ -63,6 +63,23 @@ class Settings(BaseSettings):
     )
     # 周报/月报是否走 LLM 润色（失败自动降级为规则汇总）
     daily_doc_use_llm: bool = os.getenv("DAILY_DOC_USE_LLM", "true").lower() == "true"
+
+    # 个人监理日记自动生成（与项目级日志分开的守护）
+    # 夜间 0 点左右生成「刚结束的自然日」日记；默认 00:10，避开 00:00 整点竞态。
+    diary_doc_auto: bool = os.getenv("DIARY_DOC_AUTO", "true").lower() == "true"
+    diary_doc_hour: int = int(os.getenv("DIARY_DOC_HOUR", "0"))
+    diary_doc_minute: int = int(os.getenv("DIARY_DOC_MINUTE", "10"))
+    diary_doc_offset_days: int = int(os.getenv("DIARY_DOC_OFFSET_DAYS", "1"))
+    diary_doc_initial_delay: float = float(
+        os.getenv("DIARY_DOC_INITIAL_DELAY", "60")
+    )
+    # 日记总结分析是否调用 AI（失败自动降级为规则汇总）
+    diary_doc_use_llm: bool = os.getenv("DIARY_DOC_USE_LLM", "true").lower() == "true"
+    # 停机/漏跑补偿：到点入队时一并补最近 N 个自然日（含目标日）。
+    # 无记录的日期不会入队，已有成功日记的日期会被跳过，因此可安全重复执行。
+    diary_doc_catch_up_days: int = int(os.getenv("DIARY_DOC_CATCH_UP_DAYS", "2"))
+    # 单队列两次消费之间的间隔（秒），控制逐个生成的节奏。
+    diary_doc_consume_delay: float = float(os.getenv("DIARY_DOC_CONSUME_DELAY", "1"))
     secret_key: str = os.getenv("SECRET_KEY", STOCK_SECRET_KEY)
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 1440

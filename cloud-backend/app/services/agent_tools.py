@@ -3316,10 +3316,9 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
     if form_code:
         form_code = resolve_provform_form_code(form_code) or form_code
     if period in period_map or form_code == "jianli_riji":
-        from app.services.period_report_service import generate_aggregate_doc, generate_supervision_log, now_cn
+        from app.services.period_report_service import generate_aggregate_doc, now_cn
         # 🔴 个人监理日记：用户说「生成我的监理日记 / 今天的监理日记」时，
-        # form_code 已归一为 jianli_riji。日记=个人维度，必须走 generate_supervision_log
-        # 并限定 author_id=ctx.user.id（只聚合本人当日记录，落款本人），
+        # form_code 已归一为 jianli_riji。日记=个人维度，必须限定 author_id=ctx.user.id，
         # 不能走 generate_aggregate_doc 的项目级聚合（会把全项目记录混进来）。
         if form_code == "jianli_riji":
             diary_date = str(args.get("date") or "").strip()
@@ -3330,21 +3329,20 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
                 )
             except ValueError:
                 return _need_more(["date"], "日期格式不对，请给 YYYY-MM-DD 或直接说「生成我的监理日记」。")
-            raw_extra = args.get("extra_fields")
-            extra_fields = {}
-            if isinstance(raw_extra, dict):
-                extra_fields = (
-                    normalize_extra_fields({"extra_fields": raw_extra}, "jianli_riji").get("extra_fields") or {}
-                )
-            narrative = ctx.message if len(ctx.message or "") > 40 else None
+            # 2026-12-01：日记统一由 daily_diary_service 生成（流水 + 总结分析），
+            # 与夜间定时任务共用台账幂等；对话入口不再另起 force=True 链路造第二份日记。
+            from app.services.daily_diary_service import generate_auto_diary
             try:
-                result = await generate_supervision_log(
-                    ctx.db, ctx.project_id, target,
-                    supervisor=ctx.user, force=True,
-                    extra_fields=extra_fields or None,
-                    narrative=narrative,
-                    author_id=ctx.user.id,
+                result = await generate_auto_diary(
+                    ctx.db, ctx.project_id, ctx.user.id, target,
+                    force=False, trigger="agent",
                 )
+                if result.get("skipped"):
+                    return _ok(
+                        f"已生成你的监理日记（{target.isoformat()}）："
+                        f"#{result.get('doc_id') or '见文书列表'}，此前已有同日成品，未重复建件。"
+                        "夜间定时任务会自动生成刚结束自然日的日记。"
+                    )
             except (ValueError, RuntimeError, OSError) as exc:
                 return _ok(f"监理日记生成失败：{exc}。可到「省统表录入」核对记录后重试。")
             doc_id = result.get("doc_id")
@@ -3362,6 +3360,17 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
                 actions=[{"type": "navigate", "label": "查看文书", "url": "/pages/documents/index"}],
                 undo={"tool": "generate_document", "entity": "document", "id": doc_id},
                 data=result,
+            )
+        # 监理日志（项目级，period=day）只能由系统夜间自动生成：
+        # 先为每位有工作的成员生成个人日记，再汇集日记成一份项目日志。
+        # 对话/手动一律不触发，避免绕过「单队列 + 先日记后日志」的口径。
+        if period == "day" and (
+            not form_code or form_code in ("gd_b_220_rizhi", "监理日志")
+        ):
+            return _ok(
+                "监理日志由系统每天凌晨自动生成：先给每位有工作记录的成员生成个人日记，"
+                "再汇总成全项目一份日志，不需要手动生成。"
+                "你现在可以查看「文书」里的历史日志；当天记录请继续在「工作记录」维护。"
             )
         # extra_fields（天气/上级检查/其他事项等）透传到聚合文书，先归一到 canonical 键
         raw_extra = args.get("extra_fields")

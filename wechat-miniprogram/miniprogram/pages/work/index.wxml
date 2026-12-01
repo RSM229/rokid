@@ -24,34 +24,21 @@
     </view>
   </view>
 
-  <!-- 个人工作记录（监理日记）置顶卡：原型要求手动生成 / 24 点兜底、生成后置顶可增改 -->
-  <view wx:if="{{!loading || records.length || hazards.length || diaryDocs.length}}" class="diary-card {{diaryDocs.length ? 'pinned' : 'pending'}}">
+  <!-- 监理日记：已移出手动生成，仅保留昨日自动成品的只读入口 -->
+  <view wx:if="{{diaryDocs.length}}" class="diary-card pinned">
     <view class="diary-card-head">
-      <view class="diary-card-title">个人工作记录 · {{timeRangeLabel === '今天' ? '今日' : '汇总'}}</view>
+      <view class="diary-card-title">昨日监理日记 · 自动生成</view>
       <view class="diary-card-actions">
-        <text wx:if="{{diaryDocs.length}}" class="diary-badge">已置顶</text>
+        <text class="diary-badge">仅个人可见</text>
         <text class="diary-fold" bindtap="toggleDiaryCard">{{diaryCardVisible ? '收起' : '展开'}}</text>
       </view>
     </view>
     <block wx:if="{{diaryCardVisible}}">
-      <view wx:if="{{diaryLoading}}" class="diary-meta">正在加载…</view>
-      <block wx:elif="{{diaryDocs.length}}">
-        <view class="diary-meta">已生成 {{diaryDocs.length}} 份（当日个人汇总，仅个人可见）</view>
-        <view class="diary-doc-row" wx:for="{{diaryDocs}}" wx:key="id" bindtap="openDiaryDoc" data-id="{{item.id}}">
-          <text class="diary-doc-title">{{item.title}}</text>
-          <text class="diary-doc-open">查看 ›</text>
-        </view>
-        <view class="diary-card-btns">
-          <button size="mini" class="primary" bindtap="openDiarySheet">增加内容 / 修改</button>
-        </view>
-      </block>
-      <block wx:else>
-        <view class="diary-meta">尚未生成。勾选当日部分或全部记录后生成；24:00 前未手动生成将由系统自动汇总当时全部记录。</view>
-        <view class="diary-card-btns">
-          <button size="mini" class="primary" bindtap="openDiarySheet">选择记录生成</button>
-          <button size="mini" bindtap="confirmDiary" data-auto="1">按当前全部记录生成</button>
-        </view>
-      </block>
+      <view class="diary-meta">系统于 0 点后自动生成上一自然日的日记，无需手动生成。</view>
+      <view class="diary-doc-row" wx:for="{{diaryDocs}}" wx:key="id" bindtap="openDiaryDoc" data-id="{{item.id}}">
+        <text class="diary-doc-title">{{item.title}}</text>
+        <text class="diary-doc-open">查看 ›</text>
+      </view>
     </block>
   </view>
 
@@ -170,18 +157,17 @@
     </view>
   </block>
 
-  <!-- 批量操作栏（原型：生成个人工作记录 / 生成文书；监理日志为项目级自动任务不在此处） -->
-  <view wx:if="{{selectMode && selectedCount > 0 && !showTimeSheet && !showRecordMenu && !showDetail && !showReportModal && !showEditModal && !showDiarySheet && !showDocSheet}}" class="batch-bar">
+  <!-- 批量操作栏：个人监理日记已改为夜间自动生成，此处只保留文书/删除 -->
+  <view wx:if="{{selectMode && selectedCount > 0 && !showTimeSheet && !showRecordMenu && !showDetail && !showReportModal && !showEditModal && !showDocSheet}}" class="batch-bar">
     <view class="batch-top">
       <view class="batch-info">已选 {{selectedCount}} 条</view>
       <view class="batch-select-all" bindtap="toggleSelectAll">{{allSelected ? '取消全选' : '全选'}}</view>
     </view>
     <view class="batch-actions">
-      <button size="mini" class="primary" bindtap="openDiarySheet">生成个人工作记录</button>
       <button size="mini" class="primary" bindtap="openDocSheet">生成文书</button>
       <button size="mini" class="danger" bindtap="batchDelete" loading="{{deletingBatch}}">删除</button>
     </view>
-    <view class="batch-hint">监理日志由项目级自动任务按设定时间点生成，不在此处操作。</view>
+    <view class="batch-hint">监理日志与监理日记均为自动任务生成，不在此处操作。</view>
   </view>
 
   <!-- 时间筛选弹窗 -->
@@ -488,30 +474,6 @@
       <button class="type-modal-cancel" bindtap="closeTypeModal">取消</button>
       <button class="type-modal-confirm" bindtap="confirmRecordType"
               loading="{{savingType}}" disabled="{{!selectedTypeValue || savingType}}">确定</button>
-    </view>
-  </view>
-
-  <!-- 个人工作记录（监理日记）生成/修改弹层 -->
-  <view wx:if="{{showDiarySheet}}" class="mask" bindtap="closeDiarySheet"></view>
-  <view wx:if="{{showDiarySheet}}" class="sheet diary-sheet">
-    <view class="sheet-head">
-      <view class="title">{{diaryIsEdit ? '修改个人工作记录' : '生成个人工作记录'}} · {{timeRangeLabel}}</view>
-      <text class="close" bindtap="closeDiarySheet">×</text>
-    </view>
-    <scroll-view scroll-y class="diary-sheet-scroll">
-      <view class="diary-sheet-hint">勾选当日部分或全部工作记录，生成个人当日汇总并置顶（仅个人可见）。</view>
-      <view wx:if="{{!records.length}}" class="empty">当前列表暂无工作记录</view>
-      <view wx:for="{{records}}" wx:key="id" class="diary-pick-row" bindtap="toggleDiaryPick" data-id="{{item.id}}">
-        <checkbox checked="{{diaryPickMap[item.id]}}" />
-        <view class="diary-pick-main">
-          <view class="diary-pick-title">{{item.titleText || item.record_type}}</view>
-          <view class="diary-pick-meta">{{item.displayTime}} {{item.metaText}}</view>
-        </view>
-      </view>
-    </scroll-view>
-    <view class="sheet-actions">
-      <button class="primary" bindtap="confirmDiary" loading="{{diarySaving}}">{{diaryIsEdit ? '保存修改' : '生成并置顶'}}</button>
-      <button bindtap="closeDiarySheet">取消</button>
     </view>
   </view>
 

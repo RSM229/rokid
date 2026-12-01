@@ -1,4 +1,6 @@
 import asyncio
+import json
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -162,3 +164,38 @@ def test_request_planner_degradation_preserves_time_facts_from_user_text(monkeyp
     assert values["end_time"] == "12:00"
     assert values["record_date"]
     assert plan["write_allowed"] is False
+
+
+def test_permission_issue_blocks_generate_button_for_unauthorized_type():
+    """验收计划对只有巡视权限的用户应带 serverIssues，前端不再显示生成按钮。"""
+    class _User:
+        def has_permission(self, permission):
+            return permission == "inspection"
+
+    row = SimpleNamespace(
+        id=91, conversation_id="c91", plan_json=json.dumps(_plan(), ensure_ascii=False),
+        status="draft", revision=1, confirmed_revision=None, executed_revision=None,
+        execution_result_json=None, updated_at=datetime.now(),
+    )
+    payload = agent._review_plan_payload(row, _User())
+    issues = payload["issues"]
+    assert any("acceptance" in issue and "验收" in issue for issue in issues)
+    assert any("当前角色没有该权限" in issue for issue in issues)
+
+
+def test_permission_issue_absent_for_authorized_type():
+    """有权限的类型不额外产生阻断项，按钮仍可正常出现。"""
+    class _User:
+        def has_permission(self, permission):
+            return True
+
+    plan = _plan()
+    plan["events"][0]["record_type"] = "巡视"
+    plan["events"][0]["forms"] = ["inspection_record"]
+    row = SimpleNamespace(
+        id=92, conversation_id="c92", plan_json=json.dumps(plan, ensure_ascii=False),
+        status="draft", revision=1, confirmed_revision=None, executed_revision=None,
+        execution_result_json=None, updated_at=datetime.now(),
+    )
+    payload = agent._review_plan_payload(row, _User())
+    assert not any("权限" in issue for issue in payload["issues"])

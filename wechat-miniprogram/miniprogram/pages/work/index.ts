@@ -120,11 +120,6 @@ interface DiaryDocItem {
   created_at?: string
 }
 
-function humanDiaryTime(createdAt?: string): string {
-  if (!createdAt) return ''
-  return createdAt.slice(0, 16).replace('T', ' ')
-}
-
 interface HazardItem {
   id: number
   status: string
@@ -347,15 +342,10 @@ Page(themed({
     deletingBatch: false,
     submittingBatch: false,
 
-    // 个人工作记录（监理日记）置顶卡（原型 N1-N4）
+    // 昨日监理日记只读入口（自动生成，工作记录页不再提供手动生成）
     diaryCardVisible: true,
     diaryLoading: false,
-    diarySaving: false,
     diaryDocs: [] as DiaryDocItem[],
-    showDiarySheet: false,
-    diaryIsEdit: false,
-    diarySelectedIds: [] as number[],
-    diaryPickMap: {} as Record<string, boolean>,
 
     // 详情弹窗
     showDetail: false,
@@ -761,11 +751,10 @@ Page(themed({
           timeout: 180000,
         })
       } else {
-        // 兼容分支：历史数据里 reportType 仍可能是 day（监理日志属项目级自动任务，正常不会走到）
-        result = await request<{ doc_id?: number }>(
-          `/document/generate-daily-log?date=${this.data.reportDate}`,
-          { method: 'POST', data: {}, timeout: 180000 },
-        )
+        // 监理日志只能由系统夜间自动汇总个人日记生成，页面不提供手动入口。
+        wx.hideLoading()
+        wx.showToast({ title: '监理日志由系统每天自动生成', icon: 'none' })
+        return
       }
       wx.hideLoading()
       wx.showToast({ title: '报告生成成功', icon: 'success' })
@@ -782,12 +771,14 @@ Page(themed({
     }
   },
 
-  // ========== 个人工作记录（监理日记）：手动生成 + 24 点兜底 ==========
+  // ========== 昨日监理日记（只读，自动生成） ==========
 
-  todayStr(): string {
-    const today = beijingNow()
+  /** 刚结束的自然日（东八区），用于定位后端 0 点自动生成的日记。 */
+  yesterdayStr(): string {
+    const now = beijingNow()
+    const past = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
     const pad = (n: number) => String(n).padStart(2, '0')
-    return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+    return `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}`
   },
 
   async loadDiary() {
@@ -798,81 +789,16 @@ Page(themed({
         data: { doc_type: '监理日记', all_projects: false },
       })
       const list: DiaryDocItem[] = Array.isArray(result) ? result : (result?.documents || [])
-      const today = this.todayStr()
-      // 日记「仅个人可见」：后端已强制过滤，这里再按 creator_id 兜一道，
-      // 防旧版后端/接口异常时他人日记串进置顶卡（2026-11-18）。
+      const yesterday = this.yesterdayStr()
+      // 日记「仅个人可见」：后端已强制过滤，这里再按 creator_id 兜一道
       const me = session.getUser()
-      const docs = list.filter((d) => d.title === `监理日记_${today}` && (!me || !d.creator_id || d.creator_id === me.user_id))
+      const docs = list.filter((d) => d.title === `监理日记_${yesterday}` && (!me || !d.creator_id || d.creator_id === me.user_id))
       this.setData({ diaryDocs: docs })
     } catch (error) {
-      console.warn('加载个人工作记录失败', error)
+      console.warn('加载昨日监理日记失败', error)
       this.setData({ diaryDocs: [] })
     } finally {
       this.setData({ diaryLoading: false })
-    }
-  },
-
-  openDiarySheet(event?: any) {
-    const fromIds = Array.isArray(event) ? event as number[] : null
-    const ids = fromIds && fromIds.length
-      ? fromIds
-      : this.getSelectedItems().filter((item) => item.type === 'record').map((item) => item.id)
-    const diaryPickMap: Record<string, boolean> = {}
-    ids.forEach((id) => { diaryPickMap[String(id)] = true })
-    this.setData({
-      showDiarySheet: true,
-      diaryIsEdit: this.data.diaryDocs.length > 0,
-      diarySelectedIds: ids,
-      diaryPickMap,
-    })
-  },
-
-  closeDiarySheet() {
-    this.setData({ showDiarySheet: false })
-  },
-
-  toggleDiaryPick(event: WechatMiniprogram.TouchEvent) {
-    const id = Number(event.currentTarget.dataset.id)
-    if (!id) return
-    const picked = new Set(this.data.diarySelectedIds)
-    const diaryPickMap: Record<string, boolean> = { ...this.data.diaryPickMap }
-    if (picked.has(id)) { picked.delete(id); delete diaryPickMap[String(id)] }
-    else { picked.add(id); diaryPickMap[String(id)] = true }
-    this.setData({ diarySelectedIds: [...picked], diaryPickMap })
-  },
-
-  async confirmDiary(event?: WechatMiniprogram.TouchEvent) {
-    // “按当前全部记录生成”（24 点兜底语义的手动触发）：不传 record_ids，后端汇总本人当日全部记录
-    const autoAll = !!(event && event.currentTarget && event.currentTarget.dataset && event.currentTarget.dataset.auto)
-    const ids = autoAll ? [] : this.data.diarySelectedIds
-    if (!autoAll && !ids.length) {
-      wx.showToast({ title: '请至少选择一条记录', icon: 'none' })
-      return
-    }
-    this.setData({ diarySaving: true })
-    wx.showLoading({ title: '生成中...', mask: true })
-    try {
-      const today = this.todayStr()
-      const oldDocs = [...this.data.diaryDocs]
-      const res = await request<{ doc_id?: number }>(`/document/generate-daily-diary?date=${today}`, {
-        method: 'POST',
-        data: autoAll ? {} : { record_ids: ids },
-        timeout: 180000,
-      })
-      // 生成成功后再清理旧汇总：失败时不会先丢掉已生成的日记
-      for (const doc of oldDocs) {
-        if (res?.doc_id && doc.id === res.doc_id) continue
-        try { await request(`/document/${doc.id}`, { method: 'DELETE' }) } catch (_) { /* ignore */ }
-      }
-      wx.hideLoading()
-      wx.showToast({ title: (autoAll || !this.data.diaryIsEdit) ? '已生成并置顶' : '已更新', icon: 'success' })
-      this.setData({ showDiarySheet: false, diarySelectedIds: [] })
-      await this.loadDiary()
-    } catch (error) {
-      wx.hideLoading()
-      wx.showToast({ title: (error as Error).message, icon: 'none' })
-    } finally {
-      this.setData({ diarySaving: false })
     }
   },
 

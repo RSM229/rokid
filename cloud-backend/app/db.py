@@ -152,6 +152,7 @@ async def init_db():
     from app.models import security_question  # noqa: F401  # 密保问题（忘记密码自助重置）
     from app.models import agent_draft  # noqa: F401  # 聊天追问草稿（多轮补字段持久状态）
     from app.models import collaboration, project_archive  # noqa: F401
+    from app.models import diary_generation  # noqa: F401  # 监理日记自动生成台账
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_reconcile_missing_columns)

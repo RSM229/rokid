@@ -488,6 +488,7 @@ async def generate_supervision_log(
     narrative: str | None = None,
     author_id: Optional[int] = None,
     record_ids: Optional[list[int]] = None,
+    allow_project_log: bool = True,
 ) -> dict:
     """生成指定项目、指定日期的监理日志（PDF，GD-B-220 版式）或监理日记。
 
@@ -503,6 +504,43 @@ async def generate_supervision_log(
     is_diary = author_id is not None
     kind_label = "监理日记" if is_diary else "监理日志"
     title = f"{kind_label}_{target_date.isoformat()}"
+    if not is_diary and not allow_project_log:
+        # 生产批处理路径：项目日志只由夜间队列「先日记、后汇总」生成，此处不产出旧版。
+        return {
+            "doc_id": None, "doc_number": "", "status": "skipped",
+            "pdf_url": None, "docx_url": None, "markdown_url": None,
+            "skipped": True,
+            "summary": {"reason": "项目日志由夜间队列汇总个人日记生成"},
+        }
+    if not is_diary:
+        # 新版项目日志（全员流水 + AI 总结分析）由夜间单队列生成，落在本函数的
+        # 旧版聚合路径若发现新版台账已有成功件则直接跳过，避免同日两份监理日志。
+        try:
+            from app.models.diary_generation import DiaryGenerationRun
+            from app.services.daily_diary_service import SCOPE_LOG
+
+            newer = (await db.execute(
+                select(DiaryGenerationRun).where(and_(
+                    DiaryGenerationRun.project_id == project_id,
+                    DiaryGenerationRun.target_date == target_date,
+                    DiaryGenerationRun.scope == SCOPE_LOG,
+                    DiaryGenerationRun.status == "success",
+                )).limit(1)
+            )).scalar_one_or_none()
+            if newer is not None:
+                newer_doc = await db.get(Document, newer.doc_id) if newer.doc_id else None
+                return {
+                    "doc_id": newer.doc_id,
+                    "doc_number": (newer_doc.content or {}).get("doc_number", "") if newer_doc else "",
+                    "status": "skipped",
+                    "pdf_url": newer_doc.pdf_path if newer_doc else None,
+                    "docx_url": newer_doc.docx_path if newer_doc else None,
+                    "markdown_url": newer_doc.markdown_path if newer_doc else None,
+                    "skipped": True,
+                    "summary": {"reason": "当日项目日志已由夜间队列生成"},
+                }
+        except Exception:  # noqa: BLE001 - 台账不可用时退回旧逻辑
+            pass
     if not force:
         existing = await _find_existing(
             db, project_id, title=title,
@@ -1626,25 +1664,13 @@ async def generate_daily_batch(
                 report["no_member"].append(f"{pid}:{pname}")
                 continue
 
-            # N3/N4（个人日记 24 点兜底）：为当日有记录的每个成员生成个人日记。
-            # 与项目级日志并行：日志面向归档台账，日记面向个人工作汇总。
-            # force=False 幂等 + _find_existing 跳过已有 → N4 语义天然成立：
-            # 用户手动生成过的日记不会被兜底覆盖。
-            try:
-                diary_report = await generate_personal_diaries(
-                    db, pid, day
-                )
-                report.setdefault("diaries", []).extend(diary_report.get("created", []))
-                for err in diary_report.get("errors", []):
-                    report["errors"].append(f"日记[{pid}] {str(err)[:200]}")
-            except Exception as exc:  # noqa: BLE001
-                await db.rollback()
-                logger.exception("项目 %s 个人日记兜底失败", pid)
-                report["errors"].append(f"日记[{pid}] {str(exc)[:200]}")
-
+            # 项目级监理日志已由夜间单队列生成（新版流水+总结分析）。此处保留
+            # 旧版调用仅为兼容补跑/回归测试；generate_supervision_log 内部会检查
+            # 新版台账，已有成品时直接跳过，不会重复建件。
             try:
                 res = await generate_supervision_log(
-                    db, pid, day, supervisor=creator, force=force
+                    db, pid, day, supervisor=creator, force=force,
+                    allow_project_log=False,
                 )
                 key = f"{pid}:{pname}"
                 if res.get("skipped"):

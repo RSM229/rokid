@@ -3084,6 +3084,21 @@ Page(themed({
       const key = String(plan.serverId || '')
       await this.inlinePlanSaveQueues[key]
       plan = this.data.messages[index]?.reviewPlan || plan
+      // 服务端保存后可能追加 serverIssues（如当前角色无权创建某类记录）。
+      // 这里必须再判一次，否则按钮会在保存前显示、保存后才 403（2026-12-01 现场反馈）。
+      const postSaveIssues = reviewIssues(plan)
+      if (postSaveIssues.length) {
+        const blockedMessages = [...this.data.messages]
+        blockedMessages[index] = {
+          ...blockedMessages[index],
+          reviewIssues: postSaveIssues,
+          reviewCanConfirm: false,
+          reviewResult: `尚未生成正式工作记录：${postSaveIssues[0]}`,
+        }
+        this.setData({ messages: blockedMessages })
+        wx.showToast({ title: postSaveIssues[0], icon: 'none' })
+        return false
+      }
       plan = confirmPlan(plan)
       const confirmed = await confirmReviewPlan(plan, plan.serverRevision || plan.revision)
       const savedMessages = [...this.data.messages]
@@ -4818,33 +4833,12 @@ Page(themed({
     })
   },
 
-  /** 空状态④ 生成今日监理日志：结果直接回到聊天框 */
-  async generateTodayLogInChat() {
-    if (!this.data.projectCreated) {
-      this.guideJoinProject('生成监理日志要写入所属项目')
-      return
-    }
-    const now = new Date()
-    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    this.addMessage({ role: 'assistant', text: `正在生成 ${date} 的监理日志…` })
-    this.setData({ loading: true, logDate: date })
-    try {
-      const result = await request<{ doc_id: number; work_count: number; hazard_count: number; summary?: { work_records?: number; hazards?: number } }>(
-        `/document/generate-daily-log?date=${date}`,
-        { method: 'POST', data: { weather: this.data.logWeather || '', temp_low: '', temp_high: '' }, timeout: 60000 },
-      )
-      // 后端计数在 summary 里（work_records/hazards），work_count/hazard_count 为顶层别名兜底
-      const workCount = result.summary?.work_records ?? result.work_count ?? 0
-      const hazardCount = result.summary?.hazards ?? result.hazard_count ?? 0
-      this.addMessage({
-        role: 'assistant',
-        text: `监理日志已生成（文书ID: ${result.doc_id}），包含 ${workCount} 条工作记录、${hazardCount} 条隐患记录。可在「工作记录 → 材料台账」查看与导出。`,
-      })
-    } catch (error) {
-      this.addMessage({ role: 'assistant', text: `生成失败：${(error as Error).message}` })
-    } finally {
-      this.setData({ loading: false })
-    }
+  /** 监理日志只能自动生成：对话入口只解释链路，不再调手动接口 */
+  generateTodayLogInChat() {
+    this.addMessage({
+      role: 'assistant',
+      text: '监理日志由系统每天凌晨自动生成：先给每位有工作记录的成员生成个人日记，再汇总成全项目一份日志。不需要手动生成；你只要把当天工作记录记好就行。',
+    })
   },
 
   // 「+」功能面板
@@ -5547,34 +5541,16 @@ Page(themed({
     }
   },
 
-  async submitDailyLog() {
-    // 🔴 防重入：日志生成 30~60s，连点会生成两份当日监理日志
-    if (this.data.logGenerating) return
-    this.setData({ logGenerating: true })
-    try {
-      const result = await request<{ doc_id: number; work_count: number; hazard_count: number; summary?: { work_records?: number; hazards?: number } }>(
-        `/document/generate-daily-log?date=${this.data.logDate}`, {
-          method: 'POST',
-          data: { weather: this.data.logWeather, temp_low: this.data.logTempLow, temp_high: this.data.logTempHigh },
-          timeout: 60000,
-        },
-      )
-      // 后端计数在 summary 里（work_records/hazards），work_count/hazard_count 为顶层别名兜底
-      const workCount = result.summary?.work_records ?? result.work_count ?? 0
-      const hazardCount = result.summary?.hazards ?? result.hazard_count ?? 0
-      this.setData({
-        showLogDialog: false,
-        messages: [...this.data.messages, {
-          role: 'assistant',
-          text: `监理日志已生成（文书ID: ${result.doc_id}），包含 ${workCount} 条工作记录、${hazardCount} 条隐患记录。`,
-          timeText: formatMessageTime(),
-        }],
-      })
-    } catch (error) {
-      wx.showToast({ title: (error as Error).message, icon: 'none' })
-    } finally {
-      this.setData({ logGenerating: false })
-    }
+  submitDailyLog() {
+    // 监理日志只能由系统夜间自动生成，弹层不再触发手动接口。
+    this.setData({
+      showLogDialog: false,
+      messages: [...this.data.messages, {
+        role: 'assistant',
+        text: '监理日志由系统每天凌晨自动汇总个人日记生成，不需要手动生成。你把当天工作记录记好即可。',
+        timeText: formatMessageTime(),
+      }],
+    })
   },
 
   async openTaskForm() {

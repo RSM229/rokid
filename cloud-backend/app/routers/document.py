@@ -25,7 +25,8 @@ from app.routers.auth import (
     can_read_project,
 )
 from app.services.doc_generator import generate_pdf, generate_daily_log_pdf
-from app.services.period_report_service import generate_supervision_log, doc_type_for
+from app.services.period_report_service import doc_type_for
+from app.services.daily_diary_service import generate_auto_diary
 from app.services import provform_schema
 from app.services.record_fields import invalidate_document
 from app.services.ai_client import ai_client
@@ -1145,30 +1146,13 @@ async def generate_daily_log(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """根据指定日期自动生成监理日志报告（手动触发，每次新建一份）。
-
-    聚合当日工作记录、安全隐患、整改记录，按 GD-B-220 版式生成并出 PDF。
-    实现位于 period_report_service —— 与「每日 08:00 自动生成」共用同一套
-    聚合口径，这里只是把落款人固定为当前登录用户、且允许重复生成。
-    """
-    try:
-        target_date = datetime.strptime(date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="日期格式错误，需 YYYY-MM-DD")
-
-    project_id = require_project_id(user)
-    ex = extras or DailyLogExtras()
-    return await generate_supervision_log(
-        db,
-        project_id,
-        target_date,
-        supervisor=user,
-        extras={
-            "weather": ex.weather,
-            "temp_low": ex.temp_low,
-            "temp_high": ex.temp_high,
-        },
-        force=True,
+    """监理日志只能由系统夜间自动生成，不接受手动触发。"""
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "监理日志由系统每天自动汇总全项目成员的个人监理日记生成，"
+            "不支持手动生成；如需补跑请联系管理员。"
+        ),
     )
 
 
@@ -1176,16 +1160,17 @@ async def generate_daily_log(
 async def generate_daily_diary(
     date: str = Query(..., description="日期，格式 YYYY-MM-DD"),
     author_id: Optional[int] = Query(None, description="日记归属人 ID，缺省为当前登录用户"),
+    force: bool = Query(False, description="服务端补跑：复用同一份日记更新，不新建第二份"),
     payload: Optional[dict] = Body(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """生成指定作者、指定日期的监理日记（个人维度，PDF，GD-B-220 版式）。
+    """生成指定作者、指定日期的监理日记（个人维度，Markdown 正式产物）。
 
-    只聚合该作者当日的工作记录 / 隐患 / 平行检查 / 会议 / 发文，落款为作者本人，
-    自动归档到资料库「工作记录与表单/监理日记」。
-    ``author_id`` 缺省为当前登录用户；传入他人 ID 时需是该项目的在读成员
-    （跨项目读取受权限网关约束），落款仍用作者本人。
+    该接口保留给资料库/对话等既有入口及服务端补跑；工作记录页的手动生成入口已移除。
+    生成逻辑与夜间定时任务共用 daily_diary_service，产物含「流水 + 总结分析」两段。
+    默认幂等：当天已有日记时只返回已有文档，不再删除重建成第二份。
+    ``force=true`` 仅用于补录后的服务端重跑，复用同一 Document。
     """
     try:
         target_date = datetime.strptime(date, "%Y-%m-%d").date()
@@ -1194,39 +1179,18 @@ async def generate_daily_diary(
 
     project_id = require_project_id(user)
     # 2026-11-18 收紧：日记是「个人工作记录」，只能给本人生成。
-    # 原先允许给同项目他人代生成——A 可用 B 的名义造日记（creator/落款都是 B）且 B 不知情。
-    # 总监确需查看他人日记走 list（有 document_approve 权限可见）。
     if author_id is not None and author_id != user.id:
         raise HTTPException(status_code=404, detail="日记只能为本人生成")
     target_author = author_id if author_id is not None else user.id
-    record_ids = None
-    ex = DailyLogExtras()
-    if payload and isinstance(payload, dict):
-        if isinstance(payload.get("record_ids"), list):
-            try:
-                record_ids = [int(x) for x in payload["record_ids"] if x is not None]
-            except (TypeError, ValueError):
-                record_ids = None
-        # 兼容旧 body 形态：extras 字段可能直接在顶层
-        try:
-            ex = DailyLogExtras(
-                weather=payload.get("weather") or "",
-                temp_low=payload.get("temp_low") or "",
-                temp_high=payload.get("temp_high") or "",
-            )
-        except Exception:
-            ex = DailyLogExtras()
-    return await generate_supervision_log(
-        db,
-        project_id,
-        target_date,
-        supervisor=user,
-        extras={
-            "weather": ex.weather,
-            "temp_low": ex.temp_low,
-            "temp_high": ex.temp_high,
-        },
-        force=True,
-        author_id=target_author,
-        record_ids=record_ids or None,
+
+    result = await generate_auto_diary(
+        db, project_id, target_author, target_date,
+        force=force, trigger="api",
     )
+    if result.get("skipped"):
+        return {
+            "skipped": True,
+            "reason": result.get("reason"),
+            "doc_id": result.get("doc_id"),
+        }
+    return result

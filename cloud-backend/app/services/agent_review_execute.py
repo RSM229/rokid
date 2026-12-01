@@ -136,7 +136,11 @@ async def execute_confirmed_plan(
         if not permission:
             raise HTTPException(422, f"工作记录类型“{record_type}”尚未确认，不能正式建档")
         if not user.has_permission(permission):
-            raise HTTPException(403, f"当前角色无权创建{permission}类记录")
+            raise HTTPException(
+                403,
+                f"当前角色无权创建“{record_type}”类记录（需要 {permission} 权限）；"
+                "请把该事项改为有权限的类型，或联系管理员开通后再生成",
+            )
 
     media_by_evidence = _media_ids_by_evidence(plan)
     media_ids = list(dict.fromkeys(media_by_evidence.values()))
