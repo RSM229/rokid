@@ -115,3 +115,42 @@ def test_explicit_relative_dates_and_labelled_single_times_are_preserved():
     assert values["record_date"]
     assert values["start_time"] == "09:00"
     assert values["location"] == "西楼A区"
+
+
+def test_record_type_inference_prefers_current_message_then_draft_then_history():
+    # 本轮原话最高优先级：能盖掉草稿里的旧类型
+    assert agent_context.infer_record_type_from_context(
+        "改记一条旁站", [], {"record_type": "巡视"}
+    ) == ("旁站", "message")
+
+    # 本轮无类型但草稿已有 → 用草稿，不再追问
+    assert agent_context.infer_record_type_from_context(
+        "九点到十一点", [], {"record_type": "巡视"}
+    ) == ("巡视", "draft")
+
+
+def test_record_type_inference_uses_history_only_with_explicit_continuation():
+    history = [
+        {"role": "user", "text": "记一条巡视：3号楼二层临边防护"},
+        {"role": "assistant", "text": "这次要整理成哪一类工作记录？"},
+    ]
+    # 有续办词 → 从历史原话取类型
+    assert agent_context.infer_record_type_from_context(
+        "还是巡视", history, {}
+    ) == ("巡视", "message")
+    assert agent_context.infer_record_type_from_context(
+        "照旧", history, {}
+    ) == ("巡视", "history")
+
+    # 无续办词 → 绝不拿历史类型套当前请求（防「查规范」被误建成记录）
+    assert agent_context.infer_record_type_from_context(
+        "模板支撑验收规范怎么要求", history, {}
+    ) == ("", "")
+
+
+def test_record_type_inference_ignores_assistant_turns_and_navigation():
+    history = [
+        {"role": "assistant", "text": "刚才那条是巡视记录"},
+        {"role": "user", "text": "打开旁站记录页面"},
+    ]
+    assert agent_context.infer_record_type_from_context("继续刚才那条", history, {}) == ("", "")

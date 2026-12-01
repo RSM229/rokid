@@ -13,8 +13,8 @@
 本测试直接调 _create_work_record（执行层），不连库不调模型。
 
 跑法：
-  cd D:\rokid\rokid\cloud-backend
-  .venv\Scripts\python.exe -m unittest tests.test_agent_tbd_draft -v
+  cd D:/rokid/rokid/cloud-backend
+  .venv/Scripts/python.exe -m unittest tests.test_agent_tbd_draft -v
 """
 from __future__ import annotations
 
@@ -136,11 +136,22 @@ class AgentTbdDraftTests(unittest.TestCase):
             f"追问应提及内容/位置/区域，实际回复={reply}",
         )
 
-    def test_explicit_tbd_keyword_ok_even_without_entity(self):
-        """⑤ 无实体，但用户明确说「待定/不确定」→ 落待定（历史行为保留）。"""
-        r, _ = run({"record_type": "待定"}, "先记成待定吧")
-        self.assertEqual(r.get("need_more"), [], f"明确待定不应追问，实际={r.get('need_more')}")
-        self.assertTrue(r.get("ok") is True, f"明确待定应创建，ok={r.get('ok')}")
+    def test_explicit_tbd_keyword_still_needs_entity(self):
+        """⑤ 2026-12-01「必填就是必填」：明确说待定也不能跳过内容/区域必填。
+
+        历史行为是「无实体 + 明确待定 → 静默落库」，与必填合同冲突；现在必须先
+        给出内容或区域才落待定，给了就照常落（待定仍是合法类型，不额外问类型）。
+        """
+        r, fdb = run({"record_type": "待定"}, "先记成待定吧")
+        self.assertIn("记录内容或施工区域",
+                      [str(x) for x in (r.get("need_more") or [])],
+                      f"无实体即便明确待定也应追问，实际={r.get('need_more')}")
+        self.assertFalse(r.get("ok"), "无实体不应落库")
+        self.assertFalse(fdb.added, "无实体不应有记录落库")
+
+        r2, fdb2 = run({"record_type": "待定", "section": "3号楼二层"}, "先记成待定吧")
+        self.assertTrue(r2.get("ok") is True, f"有实体后应落待定，ok={r2.get('ok')}")
+        self.assertEqual(fdb2.added[0].record_type, "待定")
 
 
 class AgentTbdMultiImageShortCircuitTests(unittest.TestCase):

@@ -418,7 +418,9 @@ def _parse_time_range(raw: Any, base: date | None = None) -> tuple[datetime | No
 
 
 # 用户表示「不再补充」的词：命中则跳过可选字段追问，直接落库
-_SKIP_HINTS = ("跳过", "不用补", "不必", "不用了", "略过", "直接创建", "先这样", "算了",
+# 2026-12-01 用户决定「必填就是必填」：把「直接创建 / 先这样」这类会顺手放行
+# 必填缺项的收口词移出，只保留真正表示「不再补充」的说法。
+_SKIP_HINTS = ("不用补", "不必", "不用了", "略过", "算了",
                "不补充", "都填了", "不缺", "没有补充", "无照片", "不拍照")
 
 
@@ -482,11 +484,13 @@ def _wants_skip(message: str) -> bool:
 # 草稿仍有必填缺项时 awaiting=False，白名单根本不生效；必填字段合同不接受
 # 「留空」。这里把「明确要求写入 + 允许留空」提升为一次性授权，与
 # _wants_skip（只能跳过可选栏）严格区分：write_through 允许跳过必填栏。
+# 2026-12-01 用户决定「必填就是必填」：会顺手把必填栏留空放行的说法
+# （其余栏位先留空 / 不做臆测填写 / 就按现在提交 / 按当前内容提交）移出白名单，
+# 改成「写明要写入」的明确指令才放行，且仍要求必填栏齐全。
 _WRITE_THROUGH_HINTS = (
     "写入正式记录", "写入验收记录", "写入工作记录", "请写入", "直接写入",
-    "写入记录", "写进记录", "正式写入", "按现在已确认", "按已确认内容",
-    "其余栏位先留空", "其他栏位留空", "剩下的留空", "不做臆测填写",
-    "直接建档", "直接保存记录", "就按现在提交", "按当前内容提交",
+    "写入记录", "写进记录", "正式写入",
+    "直接建档", "直接保存记录",
     # 「把验收要点补充到我前面创建的验收记录里」也是一条明确写入指令
     "补充到", "写进", "加进", "填进", "补进",
     # 2026-11-27 用户实测：说「整理到工作记录」仍被追问 6 项必填字段不放行。
@@ -2343,7 +2347,9 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         # 只要询问态仍在，就以本轮 ctx.message 为「整体回复」归集并覆盖该栏。
         if ask_state and isinstance(ask_state, dict):
             reply_text = (ctx.message or "").strip()
-            if _wants_skip(reply_text) or any(h in reply_text for h in ("？", "?")):
+            # 2026-12-01 「必填就是必填」：不能再靠「跳过」把验收询问块消费掉，
+            # 只放过真正的提问（用户岔开问规范）；「跳过」收口词继续走逐栏追问。
+            if any(h in reply_text for h in ("？", "?")):
                 # 用户明确「跳过，直接创建」或仍在提问 → 消费询问态，
                 # 不把这句当整体回复去归集，也不再重复呈现询问块打扰用户。
                 orig_args.pop("_acceptance_ask_state", None)
@@ -2470,7 +2476,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     # 字段表驱动的追问：表上「由系统生成=否」且用户还没说的字段，只用纯文字
     # **一次问当前最该补的一栏**（2026-11-06 用户「我不要这些选择，我要完全交互」：
     # 不再下发任何候选 chips / 可点选项 /「还有几项」字段清单，全部自然语言一问一答）。
-    # “跳过”只允许跳过非必填栏；合同声明的必填字段、冲突和格式错误不能被跳过。
+    # 2026-12-01 「必填就是必填」：即使只说「跳过」，必填缺项也不能被放行——
+    # 必须先补完 required_missing 再去问可选栏。
     assist = assist_fields(record_type, is_weida)
     missing = [
         f for f in assist
@@ -2480,7 +2487,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     ]
     required_missing = [f for f in missing if bool(f.get("required"))]
     # 显式写入授权：必填缺项也放行（留空、不臆测填写），不再反复追问。
-    if missing and not write_through and (required_missing or not _wants_skip(ctx.message)):
+    if missing and (required_missing or not _wants_skip(ctx.message)):
         labels = [str(f.get("label") or f.get("canonical") or "") for f in missing]
         current = labels[0] if labels else "信息"
         # 2026-11-24「工作台交互太僵硬」：逐栏追问句变体轮换。轮次种子取草稿
@@ -2492,7 +2499,9 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             # 由 strong_match/_acceptance_query 在下一轮触发「一起询问」。
             reply = agent_reply_variants.acceptance_procedure_ask(_ask_turn)
         else:
-            reply = agent_reply_variants.missing_field_ask(current, _ask_turn)
+            # 2026-12-01 必填就是必填：必填栏的追问不带「跳过」措辞。
+            reply = agent_reply_variants.missing_field_ask(
+                current, _ask_turn, required=bool(missing[0].get("required")))
         result = _need_more(labels, reply)
         if matched_entry:
             # 「一起询问」：把该工序全部要点一次性带出（纯文字、无复选框），

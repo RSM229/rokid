@@ -78,14 +78,25 @@ def _draft(**overrides) -> dict:
 
 class WriteThroughPhraseTest(unittest.TestCase):
     def test_video_phrases_are_write_through(self):
+        # 2026-12-01 用户决定「必填就是必填」：带「留空」的措辞不再算写入授权。
         for phrase in (
             "把验收要点补充到我前面创建的验收记录里",
             "写入正式记录",
             "请写入验收记录",
-            "其余栏位先留空，不做臆测填写",
             "直接写入",
         ):
             self.assertTrue(agent_tools.wants_write_through(phrase), phrase)
+
+    def test_blank_authorization_phrases_no_longer_bypass(self):
+        for phrase in (
+            "其余栏位先留空，不做臆测填写",
+            "就按现在提交",
+            "按当前内容提交",
+            "直接创建",
+            "跳过",
+        ):
+            self.assertFalse(agent_tools.wants_write_through(phrase), phrase)
+            self.assertFalse(agent_tools._wants_skip(phrase), phrase)
 
     def test_questions_and_field_values_are_not_write_through(self):
         for phrase in (
@@ -147,14 +158,14 @@ class WriteThroughRoutingTest(unittest.TestCase):
 
 
 class WriteThroughExecutionTest(unittest.TestCase):
-    def test_write_through_creates_record_even_with_missing_required_fields(self):
-        """核心回归：缺必填栏但用户已授权留空 → 必须落库，不能停在 need_more。"""
+    def test_write_through_does_not_bypass_missing_required_fields(self):
+        """2026-12-01「必填就是必填」：即使有写入授权，必填缺项也必须继续追问。"""
         ctx = _context("写入正式记录")
         args = _draft(extra_fields={}, _write_through=True)
         result = asyncio.run(agent_tools._create_work_record(ctx, args))
-        self.assertTrue(result.get("ok"), result)
-        self.assertFalse(result.get("need_more"))
-        self.assertTrue(any(isinstance(r, WorkRecord) for r in ctx.db.rows))
+        self.assertFalse(result.get("ok"), result)
+        self.assertTrue(result.get("need_more"), result)
+        self.assertFalse(any(isinstance(r, WorkRecord) for r in ctx.db.rows))
 
     def test_without_authorization_missing_fields_still_block(self):
         """不能破坏原流程：没有写入授权时必填缺项照旧追问。"""

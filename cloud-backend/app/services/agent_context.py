@@ -163,6 +163,60 @@ def infer_record_type_from_text(text: str) -> str:
     return matched
 
 
+# 2026-12-01「类型推断别再问一遍」：只有明确的续办说法才允许借历史原话判类型。
+# 泛化地拿任意历史类型来套当前请求会把「查旁站规范」误建成旁站记录。
+_TYPE_CONTINUATION_RE = re.compile(
+    r"(还是|同上|照旧|继续|接着|和上次一样|跟上次一样|按原来的|按刚才|按上次|"
+    r"刚才那条|这条|那条)"
+)
+# 纯查询句不得供类型推断：「模板支撑验收规范怎么要求」里的「验收」是条款名，
+# 不是要建一条验收记录。带建记录动词时豁免（「记一条验收：符合要求」）。
+_QUERY_ONLY_RE = re.compile(
+    r"(怎么|如何|是什么|在哪|规范|条文|依据|有没有|查一下|找一下|打开|进入|页面|按钮)[？?]?"
+)
+_RECORD_VERB_RE = re.compile(r"(记一|记录|登记|留痕|整理|生成|写入|补一条|再记)")
+
+
+def infer_record_type_from_context(
+    message: str,
+    history: list[dict[str, Any]] | None,
+    draft_args: dict[str, Any] | None,
+) -> tuple[str, str]:
+    """按本轮原话 → 持久草稿 → 明确续办的历史原话推断记录类型。
+
+    返回 ``(类型, 来源)``，推断不出返回 ``("", "")``。只用于**服务端已经判定
+    要建记录但类型未定**的场景；不在这里判断意图，避免把普通问答建成记录。
+
+    优先级刻意让本轮原话最高：用户本轮说「改记旁站」时必须盖掉草稿里的旧类型。
+    历史那一路要求出现续办词（还是/继续/按刚才…），否则「上次记了巡视，今天
+    查旁站规范」会被误判成巡视。
+    """
+    from app.services.agent_request_plan import canonical_record_type
+
+    current = _text(message)
+    if _QUERY_ONLY_RE.search(current) and not _RECORD_VERB_RE.search(current):
+        return "", ""
+
+    inferred = infer_record_type_from_text(current)
+    if inferred:
+        return inferred, "message"
+
+    draft_type = canonical_record_type((draft_args or {}).get("record_type"))
+    if draft_type:
+        return draft_type, "draft"
+
+    if _TYPE_CONTINUATION_RE.search(_text(message)):
+        for item in reversed(list(history or [])[-6:]):
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("role") or "user").strip() != "user":
+                continue
+            inferred = infer_record_type_from_text(str(item.get("text") or ""))
+            if inferred:
+                return inferred, "history"
+    return "", ""
+
+
 def merge_user_facts(existing: list[dict[str, Any]] | None,
                      incoming: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """Merge facts by field while preserving the previous value as history.

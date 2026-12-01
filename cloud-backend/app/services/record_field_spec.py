@@ -417,7 +417,12 @@ def question_for(field: dict) -> str:
     canon = field.get("canonical") or ""
     if canon in QUESTION_OVERRIDES:
         return QUESTION_OVERRIDES[canon]
-    return "还差一项：" + str(field.get("label") or canon) + "（可直接填写，也可说「跳过」）。"
+    label = str(field.get("label") or canon)
+    # 2026-12-01 用户决定「必填就是必填」：必填栏不再提示「可跳过」，
+    # 否则用户以为跳过就能建档，最后被生成文书时的表式校验拦住。
+    if field.get("required"):
+        return f"还差一项：{label}（这一栏是必填的，直接告诉我内容即可）。"
+    return f"还差一项：{label}（可直接填写，也可以先跳过）。"
 
 
 def options_for(field: dict) -> list[str]:

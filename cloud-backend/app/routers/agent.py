@@ -31,6 +31,7 @@ from app.models.user import Project, User
 from app.models.work_record import WorkRecord, WorkRecordType, WorkRecordStatus
 from app.models.agent_draft import AgentConversationMessage, AgentFlowInstance, AgentReviewPlan
 from app.models.document import Document
+from app.models.hazard import Hazard
 from app.models.miniprogram import MediaRecord, MediaType
 from app.routers.auth import get_current_user
 from app.routers.local_ai import _PLAINTEXT_SUFFIX
@@ -56,6 +57,7 @@ from app.services import (
 from app.services.record_fields import project_context
 from app.services.agent_context import (
     extract_explicit_message_facts,
+    infer_record_type_from_context,
     infer_record_type_from_text,
     render_context_summary,
     render_conversation_history,
@@ -155,6 +157,28 @@ def _streaming_enabled() -> bool:
 def _sse_pack(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False, default=str)}\n\n"
 router = APIRouter()
+
+
+# 2026-12-01 用户决定：必填就是必填，不允许「先留空 / 跳过」这类入口。
+# 只拦截宿主回复里捏造的表式业务结论（与具体工序、项目无关，通用成立）；
+# 真实数值（人员数量、材料规格、天气等）不在此列，由用户如实提供。
+_FABRICATED_CONCLUSION_MARKERS = (
+    "同意验收", "符合验收条件", "验收合格，同意", "经检查合格",
+)
+
+
+def _sounds_like_fabricated_conclusion(text: str) -> bool:
+    t = str(text or "").strip()
+    return any(m in t for m in _FABRICATED_CONCLUSION_MARKERS)
+
+
+# 2026-12-01 「必填就是必填」：宿主模型也不许借「跳过」把必填栏收口。
+_BYPASS_HINTS = ("跳过", "先留空", "留空处理", "直接创建", "先这样", "不做臆测填写")
+
+
+def _wants_required_bypass(text: str) -> bool:
+    t = str(text or "").strip()
+    return any(h in t for h in _BYPASS_HINTS)
 
 
 def _is_mechanical_reply(text: str) -> bool:
@@ -1048,8 +1072,9 @@ def _plain_messages(message: str, history: list[dict], mode: str | None,
         )
     if require_context_hint:
         persona += (
-            "\n\n用户这句话用了指代（这个/这份/这条/它/刚才/上面），但系统没有可对应的上一轮结果卡。"
-            "如果对话历史里也找不到明确对象：只请用户指明他指的是什么，不要猜测、不要展开其他话题、"
+            "\n\n用户这句话用了指代（这个/这份/这条/它/刚才/上面），但系统既没有可对应的结果卡，"
+            "项目近期事项里也没有能明确对上的候选。"
+            "如果对话历史里同样找不到明确对象：只请用户指明他指的是什么，不要猜测、不要展开其他话题、"
             "不要引用任何材料。"
         )
     if cite_block:
@@ -1248,6 +1273,75 @@ async def _last_result_context(db: AsyncSession, user_id: Any, conversation_id: 
     if doc_excerpts:
         hint += "\n文书内容摘要：" + " | ".join(doc_excerpts[:2])
     return hint[:1200], " ".join(titles[:3])
+
+
+async def _reference_anchor_context(
+    db: AsyncSession, user_id: Any, project_id: int | None,
+    project_memories: list[Any], message: str,
+) -> tuple[str, str]:
+    """无上一轮结果卡时，给跨会话指代备一组「项目里最近发生的事」锚点。
+
+    2026-12-01 用户「跨会话指代接上项目记忆」：原来只在同会话最后一条 assistant
+    结果卡里找「那个问题」，隔天/换会话就只剩一句「系统没有可对应的上一轮结果卡」
+    并盲目追问。这里从项目规约 + 近期隐患/记录/文书取**结构化元数据**做候选，
+    让模型能点明用户指的是哪一条，再决定回答还是确认。
+
+    🔴 只取 id / 类型 / 状态 / 部位 / 日期 / 规约原文，刻意不取 top1_risk、
+    work_content、matched_regulations 等识别正文——那类值按铁律只能内部判断，
+    不得出现在用户可见文本（模型可能把 context_hint 复述出来）。
+    """
+    if not project_id or not _FOLLOWUP_REFERENCE_RE.search(message or ""):
+        return "", ""
+    lines: list[str] = []
+    titles: list[str] = []
+    # 项目规约由总监维护，本身就是给人看的条文，可原文注入（截短防上下文膨胀）
+    for row in list(project_memories or [])[:3]:
+        text = str(getattr(row, "content", "") or "").strip()
+        if text:
+            lines.append(f"- 项目规约：{text[:80]}")
+    hazards = (await db.execute(
+        select(Hazard)
+        .where(Hazard.project_id == int(project_id))
+        .order_by(Hazard.created_at.desc())
+        .limit(3)
+    )).scalars().all()
+    for item in hazards:
+        day = item.created_at.strftime("%m-%d") if item.created_at else ""
+        where = " ".join(x for x in (getattr(item, "section", ""), getattr(item, "location", "")) if x)
+        label = f"隐患 #{item.id}（{item.status}，{day}）" + (f" {where[:30]}" if where else "")
+        lines.append("- " + label.strip())
+        titles.append(label.strip())
+    records = (await db.execute(
+        select(WorkRecord)
+        .where(WorkRecord.project_id == int(project_id), WorkRecord.creator_id == int(user_id))
+        .order_by(WorkRecord.created_at.desc())
+        .limit(3)
+    )).scalars().all()
+    for item in records:
+        day = item.created_at.strftime("%m-%d") if item.created_at else ""
+        where = " ".join(x for x in (item.section, item.location) if x)
+        label = f"工作记录 #{item.id}（{item.record_type}，{day}）" + (f" {where[:30]}" if where else "")
+        lines.append("- " + label.strip())
+        titles.append(label.strip())
+    documents = (await db.execute(
+        select(Document)
+        .where(Document.project_id == int(project_id))
+        .order_by(Document.created_at.desc())
+        .limit(2)
+    )).scalars().all()
+    for item in documents:
+        day = item.created_at.strftime("%m-%d") if item.created_at else ""
+        label = f"文书 #{item.id}《{str(item.title or '')[:40]}》（{day}）"
+        lines.append("- " + label)
+        titles.append(label)
+    if not lines:
+        return "", ""
+    hint = (
+        "【本项目近期事项 · 供指代消解】用户说「那个 / 这个问题 / 刚才那条」而本会话没有结果卡时，"
+        "先从下面候选里判断最贴近的一条，先点明指的是哪条再回答；仍不确定就问一句，不要凭空编造状态：\n"
+        + "\n".join(lines[:8])
+    )
+    return hint[:1200], " ".join(titles[:4])
 
 
 async def _plain_answer_cited(message: str, history: list[dict], provider: str | None,
@@ -3001,6 +3095,19 @@ async def _agent_chat_impl(
             str((draft.get("args") or {}).get("record_type") or args.get("record_type") or "")
         )
     )
+    # 2026-12-01「类型推断别再问一遍」：服务端已判定要建记录、但类型未定时，
+    # 按本轮原话 → 持久草稿 → 明确续办的历史原话补一次确定性推断。
+    # 只在 needs_record_type 已成立时介入，不改变意图判定；无「先留空」授权。
+    _ctx_type, _ctx_source = "", ""
+    if needs_record_type and not _rt_known:
+        _ctx_type, _ctx_source = infer_record_type_from_context(
+            message, earlier_messages, dict(draft.get("args") or {}),
+        )
+        if _ctx_type:
+            args["record_type"] = _ctx_type
+            _rt_known = True
+            needs_record_type = False
+            logger.info("上下文推断记录类型命中: %s (来源=%s)", _ctx_type, _ctx_source)
     # 口述建记录兜底（2026-11-25）：判定不依赖路由模型是否抽出 work_content。
     # 生产实测 qwen3.7-plus 路由 facts 恒空（qwen3.8-flash 会抽）——若靠
     # work_content 判「有内容」，模型一换口述场景就退回问类型。用户口述
@@ -3181,7 +3288,13 @@ async def _agent_chat_impl(
                 # 🔴 2026-11-16 真机录屏：用户连说「写入正式记录 / 请写入验收记录」
                 # 不在白名单；且草稿仍有必填缺项时 awaiting=False，白名单根本不生效
                 # → 无限追问。显式写入授权必须独立于 awaiting 生效。
-                write_through = agent_tools.wants_write_through(message)
+                # 2026-12-01「必填就是必填」：宿主侧再兜一道闸——即便白名单
+                # 将来被放宽，「跳过 / 先留空 / 直接创建」这类说法也不得当成
+                # 写入授权去放行必填缺项（与 agent_tools 收紧同口径）。
+                write_through = (
+                    agent_tools.wants_write_through(message)
+                    and not _wants_required_bypass(message)
+                )
                 _confirm_tokens = (
                     "确认生成", "确认保存", "保存并生成", "确认建档",
                     "按当前草稿生成", "按草稿生成", "直接生成", "生成吧",
@@ -3264,7 +3377,11 @@ async def _agent_chat_impl(
                 # 「一起询问」与「多图分组建档」回执必须完整呈现：逐类待确认内容
                 # 是确定性生成的，不能被模型自然接话盖掉（2026-11-16 真机需求）。
                 result["reply"] = _tool_reply
-            elif _model_answer and not _sounds_like_success(_model_answer):
+            # 2026-12-01：need_more 时模型不许替用户下「同意验收 / 经检查合格」
+            # 这类表式业务结论——真实数值（人数、规格、天气）不在拦截范围，
+            # 由用户如实提供。命中则退回工具话术，展示真实缺项。
+            elif (_model_answer and not _sounds_like_success(_model_answer)
+                  and not _sounds_like_fabricated_conclusion(_model_answer)):
                 # 🔴 2026-11-24「整体像机器人」：模型自然接话为主、模板只兜底。
                 # 原 _is_mechanical_reply 把「还差一项」开头但整体自然的短句也判
                 # 机械，模板盖过 LLM 接话 → 高频复读。现只拦两种情况：
@@ -3422,11 +3539,24 @@ async def _agent_chat_impl(
     context_hint, query_extra = await _last_result_context(
         db, user.id, conversation_id, project_id,
     )
+    # 2026-12-01 第三档：同会话无结果卡时，接上项目规约与近期事项做跨会话指代消解。
+    # 锚点只有元数据，识别正文仍按铁律不外泄；有锚点就不再强制「只追问」。
+    # 🔴 has_reference 必须在 materials_block 拼接之前定：材料块几乎每轮都有内容，
+    # 掺进来会让「有指代但无锚点 → 只追问」这道闸永远失效。
+    has_reference = bool(context_hint)
+    if not has_reference:
+        anchor_hint, anchor_query = await _reference_anchor_context(
+            db, user.id, project_id, project_memories, message,
+        )
+        if anchor_hint:
+            context_hint = anchor_hint
+            query_extra = " ".join(x for x in (query_extra, anchor_query) if x).strip()
+            has_reference = True
     # 2026-11-27：把本轮收集到的材料接到问答上下文最前面（项目记忆/资料库/待办/
     # 近期记录都在里面），否则「先收集再回答」只停留在进度条上、答案用不到。
     if materials_block:
         context_hint = (materials_block + "\n\n" + context_hint).strip()
-    require_context = bool(_FOLLOWUP_REFERENCE_RE.search(message)) and not context_hint
+    require_context = bool(_FOLLOWUP_REFERENCE_RE.search(message)) and not has_reference
     if not answer or _streaming_enabled():
         try:
             answer, citations = await _plain_answer_cited(

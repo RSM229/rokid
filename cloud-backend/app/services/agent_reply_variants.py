@@ -59,6 +59,15 @@ MISSING_FIELD_ASKS: tuple[str, ...] = (
     "「{label}」这项还空着，你想现在补就说一声；不方便先跳过也行。",
 )
 
+# 2026-12-01 「必填就是必填」：必填栏的追问不再出现「跳过」，避免用户以为
+# 跳过也能建档（生成文书时会被表式校验拦住）。
+REQUIRED_FIELD_ASKS: tuple[str, ...] = (
+    "还差「{label}」，这一栏是必填的，直接告诉我内容就行。",
+    "「{label}」还没填，这一栏必须填，说说实际情况就行。",
+    "还差一栏必填信息：「{label}」，直接说一句就行。",
+    "「{label}」这一栏空着，必须补上，说一下实际情况即可。",
+)
+
 # 验收工序未知时的第一问（原来是固定一句）
 # 每个变体都保留「哪个工序」+「直接说」两个语义锚（既有回归断言口径）。
 ACCEPTANCE_PROCEDURE_ASKS: tuple[str, ...] = (
@@ -147,8 +156,9 @@ TBD_TAILS: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 # 便捷函数：各调用点的统一入口（均幂等、同栏同轮稳定）
 # ---------------------------------------------------------------------------
-def missing_field_ask(label: str, turn: int = 0) -> str:
-    return _pick(label, MISSING_FIELD_ASKS, turn).format(label=label)
+def missing_field_ask(label: str, turn: int = 0, required: bool = False) -> str:
+    variants = REQUIRED_FIELD_ASKS if required else MISSING_FIELD_ASKS
+    return _pick(label, variants, turn).format(label=label)
 
 
 def acceptance_procedure_ask(turn: int = 0) -> str:

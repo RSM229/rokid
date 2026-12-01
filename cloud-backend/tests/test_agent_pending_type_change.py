@@ -133,7 +133,9 @@ class ApplyTests(unittest.TestCase):
 
 class ReceiptTests(unittest.TestCase):
     def test_tbd_receipt_points_to_chat_shortcut(self):
-        r, _ = run({"record_type": "待定"}, "先记成待定吧")
+        # 2026-12-01「必填就是必填」：待定也必须先有内容/区域才落库，
+        # 回执里的改类型快捷指令只在真正落库后才会下发。
+        r, _ = run({"record_type": "待定", "section": "3号楼二层"}, "先记成待定吧")
         self.assertTrue(r.get("ok") is True)
         reply = str(r.get("reply") or "")
         self.assertIn("改成巡视", reply)
