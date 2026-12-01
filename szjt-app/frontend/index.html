@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>穗建通服务窗</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <!-- SDK 由 runtime 动态注入（见 src/szjt/sdk.ts），此处不放静态 script 标签，
+         原因：1) 本地开发/浏览器直开时无 SDK 环境，需容错；2) 保持入口零外部依赖 -->
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
