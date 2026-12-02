@@ -134,6 +134,80 @@ def _candidate(
     return item
 
 
+_SECTION_RE = re.compile(r"^[一二三四五六七八九十]+、?$")
+_PLAN_SECTION_RE = re.compile(r"明天计划|次日计划|明日计划|明日施工计划")
+_SHEET_DATE_RE = re.compile(r"(?:(20\d{2})[-/年])?\s*(\d{1,2})\s*[.\-月]\s*(\d{1,2})\s*日?")
+
+
+def _report_date(value: str, default_year: int) -> str:
+    match = _SHEET_DATE_RE.search(str(value or ""))
+    if not match:
+        return ""
+    year = int(match.group(1) or default_year)
+    try:
+        return date(year, int(match.group(2)), int(match.group(3))).isoformat()
+    except ValueError:
+        return ""
+
+
+def extract_from_daily_report(
+    blocks: list[dict], filename: str, file_hash: str, default_year: int,
+) -> list[dict]:
+    """施工日报（分部分项 + 序号行）→ 一条序号一行候选；「明天计划」不入库。"""
+    if not blocks:
+        return []
+    header_keys = set()
+    for block in blocks[:3]:
+        header_keys.update(str(key) for key in (block.get("cells") or {}).keys())
+    if not any("施工部位" in key for key in header_keys):
+        return []
+    if not any("序号" in key for key in header_keys):
+        return []
+
+    items: list[dict] = []
+    current_section = ""
+    active = True
+    seen_plan = False
+    for block in blocks:
+        cells = block.get("cells") or {}
+        no = _cell_by_alias(cells, ("序号",))
+        part = _cell_by_alias(cells, ("施工部位", "部位"))
+        if not no and not part:
+            continue
+        if _SECTION_RE.match(no) and part:
+            if _PLAN_SECTION_RE.search(part):
+                seen_plan = True  # 「明天计划」之后即使再出现一、二、也不再是当日记录
+            current_section = part
+            active = not seen_plan
+            continue
+        if not active or not no.isdigit() or not part:
+            continue
+        machinery = _cell_by_alias(cells, ("机械", "机械设备"))
+        personnel = _cell_by_alias(cells, ("人员", "作业人员"))
+        content = part
+        if machinery:
+            content = f"{content}；机械：{machinery}"
+        record_type, type_confidence = normalize_record_type("", part)
+        date_value = _report_date(block.get("sheet") or "", default_year) or _report_date(
+            filename, default_year,
+        )
+        items.append(_candidate(
+            record_type=record_type,
+            record_type_confidence=type_confidence,
+            date_value=date_value,
+            section=current_section,
+            content=content,
+            personnel=personnel,
+            source={
+                "file": block.get("file") or filename, "file_hash": file_hash,
+                "sheet": block.get("sheet"), "row": block.get("row"),
+                "page": None, "excerpt": _clean(block.get("text") or content, 400),
+            },
+            confidence=0.7 if record_type != "待定" else 0.55,
+        ))
+    return items
+
+
 def extract_from_tables(
     blocks: list[dict], filename: str, file_hash: str, default_year: int,
 ) -> list[dict]:
@@ -330,7 +404,11 @@ async def extract_candidates(
     normalized_blocks = blocks or []
     if not normalized_blocks and text.strip():
         normalized_blocks = [{"id": "text:1", "kind": "text", "text": text}]
-    rules = extract_from_tables(normalized_blocks, filename, file_hash, default_year)
+    # 施工日报是「分部分项 + 序号行」的版式，不是一行一条监理记录；
+    # 命中日报表头时按日报解析，否则退回通用表头映射。
+    rules = extract_from_daily_report(normalized_blocks, filename, file_hash, default_year)
+    if not rules:
+        rules = extract_from_tables(normalized_blocks, filename, file_hash, default_year)
     text_rules = extract_from_text_blocks(
         normalized_blocks, filename, file_hash, default_year,
     )

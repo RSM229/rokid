@@ -709,6 +709,12 @@ def _detect_header_row(rows: list[list[str]]) -> int:
         cells = [cell for cell in row if cell]
         if len(cells) < 2:
             continue
+        # 合并单元格的大标题（A1:G1 = 项目名）不能当表头：整行值相同且无字段名。
+        if len(set(cells)) < 2:
+            continue
+        # 表头应是若干短标签；长标题行（如“沙盛四路等4条道路工程”）一律跳过。
+        if max(len(cell) for cell in cells) > 24:
+            continue
         score = sum(1 for cell in cells if any(key in cell for key in keys))
         if score > best_score:
             best, best_score = idx, score
