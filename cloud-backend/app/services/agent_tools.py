@@ -139,6 +139,8 @@ class ToolContext:
     image_signals: list[dict] = field(default_factory=list)
     # 当前会话 ID：会话事件回读必须严格限定在 (user, project, conversation) 内。
     conversation_id: str | None = None
+    # 本轮随消息附带的会话附件 ID（只存句柄，内容由工具按需读取）。
+    attachment_ids: list[int] = field(default_factory=list)
 
 
 Handler = Callable[[ToolContext, dict], Awaitable[dict]]
@@ -4572,6 +4574,82 @@ async def list_pending(db: AsyncSession, user_id: Any,
 # 注册表
 # ---------------------------------------------------------------------------
 
+async def _attachment_row(ctx: ToolContext, args: dict):
+    from app.services import agent_attachment_service as attachments
+
+    try:
+        attachment_id = int(args.get("id"))
+    except (TypeError, ValueError):
+        return None, _ok("请给出附件编号（id）。")
+    row = await attachments.get_attachment(
+        ctx.db, attachment_id, user_id=int(ctx.user.id),
+        project_id=ctx.project_id, conversation_id=ctx.conversation_id or "",
+    )
+    if row is None:
+        return None, _ok("这个附件不在当前会话里，我不会去别的会话读取。")
+    return row, None
+
+
+async def _attachment_describe(ctx: ToolContext, args: dict) -> dict:
+    row, error = await _attachment_row(ctx, args)
+    if error:
+        return error
+    from app.services import agent_attachment_service as attachments
+
+    return _ok(attachments.handle_text(row), data={"id": row.id, "meta": row.meta_json})
+
+
+async def _attachment_read_text(ctx: ToolContext, args: dict) -> dict:
+    row, error = await _attachment_row(ctx, args)
+    if error:
+        return error
+    from app.services import agent_attachment_service as attachments
+
+    result = await attachments.read_text(
+        row, offset=int(args.get("offset") or 0), limit=min(int(args.get("limit") or 4000), 12000),
+    )
+    return _ok(
+        f"【{row.filename}｜字符 {result['offset']}-{result['offset'] + len(result['text'])}/"
+        f"{result['total_chars']}】\n{result['text']}" + ("\n（后面还有内容）" if result["truncated"] else ""),
+        data=result,
+    )
+
+
+async def _attachment_read_table(ctx: ToolContext, args: dict) -> dict:
+    row, error = await _attachment_row(ctx, args)
+    if error:
+        return error
+    from app.services import agent_attachment_service as attachments
+
+    try:
+        result = await attachments.read_table(
+            row, sheet=str(args.get("sheet") or ""),
+            start_row=int(args.get("start_row") or 1),
+            end_row=int(args.get("end_row") or 40),
+        )
+    except ValueError as exc:
+        return _ok(str(exc))
+    return _ok(
+        f"【{row.filename}｜工作表 {result['sheet']}｜第 {result['start_row']}-{result['end_row']} 行】\n"
+        + json.dumps(result, ensure_ascii=False, default=str),
+        data=result,
+    )
+
+
+async def _attachment_search(ctx: ToolContext, args: dict) -> dict:
+    row, error = await _attachment_row(ctx, args)
+    if error:
+        return error
+    from app.services import agent_attachment_service as attachments
+
+    result = await attachments.search(row, str(args.get("query") or ""), limit=8)
+    return _ok(
+        f"【{row.filename}｜检索“{result['query']}”】\n"
+        + ("\n---\n".join(result["hits"]) if result["hits"] else "没有命中"),
+        data=result,
+    )
+
+
 async def _session_search(ctx: ToolContext, args: dict) -> dict:
     """回读当前会话事件：只查本会话，不跨会话。"""
     from app.services import agent_session_events as _session_events
@@ -4616,6 +4694,34 @@ async def _session_get(ctx: ToolContext, args: dict) -> dict:
 
 
 TOOLS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        "attachment_describe",
+        "查看当前会话附件的基本信息（文件名、大小、摘要、sheet/页数等）。用户上传了文件或你不确定格式时先调它。",
+        {"*id": "附件编号（来自【附件句柄】）"},
+        None, "read", _attachment_describe,
+        ("看看这个附件",),
+    ),
+    ToolSpec(
+        "attachment_read_text",
+        "分段读取当前会话附件的文字（PDF/docx/xlsx/txt）。不要一次吞全篇，按 offset/limit 分段读。",
+        {"*id": "附件编号", "offset": "起始字符（默认 0）", "limit": "最多字符数（默认 4000）"},
+        None, "read", _attachment_read_text,
+        ("读一下这份 PDF 前 4000 字",),
+    ),
+    ToolSpec(
+        "attachment_read_table",
+        "按工作表读取 xlsx 的原始单元格和坐标/合并区。不要假设第一行是表头或一行一条记录；按实际内容判断。",
+        {"*id": "附件编号", "sheet": "工作表名（可选）", "start_row": "起始行（默认 1）", "end_row": "结束行（默认 40）"},
+        None, "read", _attachment_read_table,
+        ("看看这个表第 1 到 40 行",),
+    ),
+    ToolSpec(
+        "attachment_search",
+        "在当前会话附件里按关键词定位片段（带上下文），适合先找再细读。",
+        {"*id": "附件编号", "*query": "关键词"},
+        None, "read", _attachment_search,
+        ("找一下附件里的明天计划",),
+    ),
     ToolSpec(
         "session_search",
         "回读当前会话里说过的原话和上下文（只查本次会话，不跨会话）。用户说「刚才那条」「前面说的」「我上次填的」时用。",

@@ -7,10 +7,12 @@ const root = path.join(__dirname, '../miniprogram')
 const page = fs.readFileSync(path.join(root, 'pages/agent/index.ts'), 'utf8')
 const review = fs.readFileSync(path.join(root, 'services/work-review.ts'), 'utf8')
 
-test('导入文件支持 xlsx/csv 并走后端多记录抽取', () => {
+test('导入文件支持 xlsx/csv 并走附件句柄 + agent 按需读取', () => {
   assert.match(page, /extension: \['pdf', 'docx', 'doc', 'xlsx', 'csv', 'txt', 'md'\]/)
+  assert.match(page, /uploadAttachment/)
+  assert.match(page, /attachment_ids: attachmentIds/)
+  assert.match(page, /attachment_read_table/)
   assert.match(page, /\/agent\/import-plan/)
-  assert.match(page, /reviewPlanFromServer\(result\)/)
 })
 
 test('长文本出现多个日期/类型时自动进入多条整理', () => {

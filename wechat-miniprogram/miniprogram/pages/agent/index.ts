@@ -1,7 +1,7 @@
 import { request, abortableRequest } from '../../services/request'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
-import { uploadAudio, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
+import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
 import { persistTempFile, uploadQueue } from '../../services/uploadQueue'
 import { absoluteMediaUrl, config } from '../../config'
 import { getCached, invalidateCache, invalidateByPrefix, CACHE_KEYS } from '../../services/cache'
@@ -4534,31 +4534,85 @@ Page(themed({
       success: async (res) => {
         const files = res.tempFiles || []
         if (!files.length) return
-        wx.showLoading({ title: files.length > 1 ? '解析文件中...' : '解析文件中...', mask: true })
+        wx.showLoading({ title: '上传附件中...', mask: true })
         try {
-          const merged: { text: string[]; blocks: any[]; tables: any[]; names: string[] } = {
-            text: [], blocks: [], tables: [], names: [],
-          }
+          const conversationId = conversationIdFor(this.currentSessionId)
+          const ids: number[] = []
+          const names: string[] = []
           for (const file of files) {
-            const parsed = await uploadDocument<{ filename?: string; text?: string; blocks?: any[]; tables?: any[]; file_hash?: string }>(file.path)
-            const name = parsed.filename || file.name || '导入文件'
-            merged.names.push(name)
-            if (parsed.text) merged.text.push(parsed.text)
-            if (parsed.blocks?.length) merged.blocks.push(...parsed.blocks.map(block => ({ ...block, file: name })))
-            if (parsed.tables?.length) merged.tables.push(...parsed.tables)
+            const uploaded = await uploadAttachment<{ id: number; filename?: string }>(file.path, conversationId)
+            ids.push(uploaded.id)
+            names.push(uploaded.filename || file.name || '导入文件')
           }
           wx.hideLoading()
-          if (!merged.text.join('').trim() && !merged.blocks.length) {
-            wx.showToast({ title: '未能从文件提取到文本', icon: 'none' })
-            return
-          }
-          await this.startImportPlan(merged.names.join('、'), merged.text.join('\n\n'), merged.blocks, merged.tables)
+          await this.startAttachmentImport(names.join('、'), ids)
         } catch (error) {
           wx.hideLoading()
-          wx.showToast({ title: `解析失败：${(error as Error).message}`, icon: 'none' })
+          wx.showToast({ title: `上传失败：${(error as Error).message}`, icon: 'none' })
         }
       },
     })
+  },
+
+  /** 附件导入：只传句柄，内容由 agent 用 attachment_* 工具按需读取 */
+  async startAttachmentImport(filename: string, attachmentIds: number[]) {
+    const userMsg: Message = {
+      role: 'user',
+      text: `导入《${filename}》，请根据附件内容整理工作记录`,
+      timeText: formatMessageTime(),
+    }
+    const messages = [...this.data.messages, userMsg] as Message[]
+    this.setData({ messages, loading: true })
+    try {
+      const result = await request<AgentChatResponse>('/agent/chat', {
+        method: 'POST',
+        data: {
+          message: `用户上传了附件《${filename}》。请先用 attachment_describe / attachment_read_table / attachment_read_text 查看实际内容，不要假设版式；再判断要整理成几条工作记录、分别是什么类型。只提取附件里有的事实，来源要带工作表/行号或页码。`,
+          request_id: newOperationId('agent-attachment'),
+          conversation_id: conversationIdFor(this.currentSessionId),
+          attachment_ids: attachmentIds,
+          history: [],
+          mode: this.data.mode,
+        },
+        timeout: 180000,
+      })
+      const cards: AgentCard[] = result.cards && result.cards.length
+        ? result.cards
+        : (result.card ? [result.card] : [])
+      const actions: { label: string; command: string }[] = (result.actions || [])
+        .filter(a => a.url)
+        .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+      if (result.undo) {
+        actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
+      }
+      for (const cd of cards) {
+        if (cd.kind === 'work_record' && cd.id) {
+          actions.push({ label: '生成 PDF/Word', command: `gen-doc:${cd.id}` })
+        }
+      }
+      this.setData({
+        messages: [...messages, {
+          role: 'assistant',
+          text: result.reply || '未能从附件整理出工作记录',
+          cards,
+          actions,
+          hint: result.need_more && result.need_more.length && !(result.reply && result.reply.trim())
+            ? `还需要补充：${result.need_more.join('、')}`
+            : undefined,
+        }],
+      })
+    } catch (error) {
+      this.setData({
+        messages: [...messages, {
+          role: 'assistant',
+          text: `附件整理失败：${(error as Error).message}`,
+          timeText: formatMessageTime(),
+        }],
+      })
+    } finally {
+      this.setData({ loading: false })
+      void this.loadPendingDrafts()
+    }
   },
 
   /** 文件/文本统一入口：生成待确认整理计划，复用现有审核卡 */

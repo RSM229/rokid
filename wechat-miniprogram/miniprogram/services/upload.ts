@@ -149,6 +149,13 @@ export function uploadDocument<T>(filePath: string): Promise<T> {
   return upload<T>('/media/document/parse', filePath, 'file', {})
 }
 
+/** 上传会话附件：只存原始字节并返回句柄，内容交给 agent 用工具按需读取 */
+export function uploadAttachment<T>(filePath: string, conversationId: string): Promise<T> {
+  return upload<T>('/media/attachment/upload', filePath, 'file', {
+    conversation_id: conversationId,
+  })
+}
+
 export interface InspectionCaptureFields extends UploadFields {
   section?: string
   location?: string

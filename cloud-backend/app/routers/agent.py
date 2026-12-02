@@ -238,6 +238,8 @@ class AgentChatRequest(BaseModel):
     material: Optional[str] = None
     # 随消息上传图片的服务端媒体地址（仅用于展示历史回看；模型上下文不收）
     images: list[str] = Field(default_factory=list)
+    # 会话附件 ID：模型只拿句柄，内容用 attachment_* 工具按需读取。
+    attachment_ids: list[int] = Field(default_factory=list)
     # 逐图结构化视觉信号（与 images 等长）：是否举牌/封样/危大/施工中…等，
     # 字段同 image_classification.ImageSignal。由前端在「先把图交给视觉模型」后
     # 一并带出；旧前端不传则退化为单记录流程（不影响现有行为）。
@@ -2470,6 +2472,24 @@ async def _agent_chat_impl(
     except Exception:  # noqa: BLE001
         logger.warning("材料收集失败，本轮按现有上下文继续", exc_info=True)
 
+    # 会话附件只给句柄，不给预解析文本；模型按实际格式用 attachment_* 工具读。
+    if req.attachment_ids:
+        try:
+            from app.services import agent_attachment_service as attachments
+
+            handles = []
+            for attachment_id in req.attachment_ids[:9]:
+                row = await attachments.get_attachment(
+                    db, attachment_id, user_id=int(user.id),
+                    project_id=project_id, conversation_id=conversation_id or "",
+                )
+                if row is not None:
+                    handles.append(attachments.handle_text(row))
+            if handles:
+                materials_block = (materials_block + "\n\n" + "\n".join(handles)).strip()
+        except Exception:  # noqa: BLE001
+            logger.warning("附件句柄注入失败", exc_info=True)
+
     # 2026-11-27：材料够不够由 agent 自己判断。它可以主动调用 view_image /
     # search_kb / read_document，看完再把观察结果回灌到回答上下文（读循环）。
     research_block = ""
@@ -3314,7 +3334,7 @@ async def _agent_chat_impl(
                 args["_require_confirmation"] = not confirmed
                 if confirmed:
                     args["_execution_confirmed"] = True
-        ctx = agent_tools.ToolContext(db=db, user=user, project_id=project_id, project=project, message=message, material=material, images=req.images, image_signals=req.image_signals, conversation_id=conversation_id)
+        ctx = agent_tools.ToolContext(db=db, user=user, project_id=project_id, project=project, message=message, material=material, images=req.images, image_signals=req.image_signals, conversation_id=conversation_id, attachment_ids=req.attachment_ids)
         await report_progress(
             "tool_validation", "running", "确认要执行的动作，并核对字段是否齐全",
             {"tool": tool, "record_type": str(args.get("record_type") or ""), "form": _record_form_code(tool, args, message) or ""},

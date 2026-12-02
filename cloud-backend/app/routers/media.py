@@ -890,6 +890,42 @@ async def parse_document(
     }
 
 
+@router.post("/attachment/upload")
+async def upload_agent_attachment(
+    file: UploadFile = File(...),
+    conversation_id: str = Form(""),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """保存会话附件原始字节，返回句柄；内容由 agent 用工具按需读取。"""
+    from app.services import agent_attachment_service as attachments
+
+    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="附件为空")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=413, detail="附件超过 10MB")
+    try:
+        row = await attachments.store_attachment(
+            db,
+            user_id=int(user.id),
+            project_id=project_scope_id(user),
+            conversation_id=(conversation_id or "").strip()[:64],
+            filename=file.filename or "attachment",
+            data=data,
+        )
+        await db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "id": row.id,
+        "filename": row.filename,
+        "size": row.size,
+        "sha256": row.sha256,
+        "handle": attachments.handle_text(row),
+    }
+
+
 @router.post("/watermark/recognize")
 async def recognize_image_watermark(
     file: UploadFile = File(...),
