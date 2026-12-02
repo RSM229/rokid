@@ -148,22 +148,96 @@ def derive_draft(events: list[AgentSessionEvent]) -> dict[str, Any] | None:
     return draft
 
 
+def derive_injections(events: list[AgentSessionEvent], limit: int = 12) -> list[dict[str, Any]]:
+    """派生注入上下文：绝不冒充用户原话，每条带来源。"""
+    items: list[dict[str, Any]] = []
+    for event in events:
+        if event.type != "context/inject":
+            continue
+        data = event.data_json or {}
+        text = str(data.get("text") or "").strip()
+        if not text:
+            continue
+        items.append({
+            "seq": event.seq,
+            "source": str(data.get("source") or event.source_kind or "inject"),
+            "text": text[:600],
+        })
+    return items[-limit:]
+
+
 def render_context_block(
     events: list[AgentSessionEvent], *, limit: int = 12,
 ) -> str:
     """生成可注入的材料块：只来自当前会话，且每条带来源。"""
     surface = derive_surface(events, limit=limit)
+    injections = derive_injections(events, limit=limit)
     draft = derive_draft(events)
-    if not surface and not draft:
+    if not surface and not injections and not draft:
         return ""
     lines = ["【本会话上下文（仅当前会话，不跨会话读取；历史仅用于指代消解，不等于当前任务）】"]
     for item in surface:
         source = item["source"] or "user"
         label = "用户" if item["role"] == "user" else "助手"
         lines.append(f"- [{label}|来源={source}|seq={item['seq']}] {item['text']}")
+    for item in injections:
+        lines.append(f"- [注入|来源={item['source']}|seq={item['seq']}] {item['text']}")
     if draft:
         lines.append("- [当前草稿状态] " + json.dumps(draft, ensure_ascii=False)[:800])
     return "\n".join(lines)
+
+
+def search_events(
+    events: list[AgentSessionEvent], query: str, limit: int = 8,
+) -> list[dict[str, Any]]:
+    """会话内检索：只读当前会话事件，返回命中片段与来源。"""
+    needle = str(query or "").strip().lower()
+    if not needle:
+        return []
+    hits: list[dict[str, Any]] = []
+    for event in events:
+        raw = json.dumps(event.data_json or {}, ensure_ascii=False)
+        if needle not in raw.lower():
+            continue
+        text = str((event.data_json or {}).get("text") or raw).strip()
+        hits.append({
+            "seq": event.seq, "type": event.type, "turn": event.turn,
+            "source": event.source_kind, "text": text[:600],
+        })
+        if len(hits) >= limit:
+            break
+    return hits
+
+
+async def compact_session(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    project_id: int | None,
+    conversation_id: str,
+    summary: str,
+    shadow_from: int = 1,
+) -> int:
+    """写压缩事件：遮蔽旧 surface，保留原始日志。"""
+    events = await load_events(
+        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    )
+    shadowed = [
+        event.seq for event in events
+        if event.seq >= shadow_from
+        and (event.type in SURFACE_TYPES or event.type == "context/inject")
+    ]
+    if not shadowed:
+        return 0
+    await append_event(
+        db, user_id=user_id, project_id=project_id,
+        conversation_id=conversation_id, type_="session/compact",
+        data={"summary": str(summary or "")[:2000], "shadowed_seqs": shadowed},
+        source_kind="system",
+        source_event_seqs=shadowed,
+    )
+    await db.flush()
+    return len(shadowed)
 
 
 async def context_block(

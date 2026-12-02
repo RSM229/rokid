@@ -137,6 +137,8 @@ class ToolContext:
     # 逐图结构化视觉信号（与 images 等长）：是否举牌/封样/危大/施工中…等，字段同
     # image_classification.ImageSignal。多图按图自动分类分流时使用；旧入口不传则退化单记录。
     image_signals: list[dict] = field(default_factory=list)
+    # 当前会话 ID：会话事件回读必须严格限定在 (user, project, conversation) 内。
+    conversation_id: str | None = None
 
 
 Handler = Callable[[ToolContext, dict], Awaitable[dict]]
@@ -4570,7 +4572,64 @@ async def list_pending(db: AsyncSession, user_id: Any,
 # 注册表
 # ---------------------------------------------------------------------------
 
+async def _session_search(ctx: ToolContext, args: dict) -> dict:
+    """回读当前会话事件：只查本会话，不跨会话。"""
+    from app.services import agent_session_events as _session_events
+
+    conversation_id = (ctx.conversation_id or "").strip()
+    if not conversation_id:
+        return _ok("这次对话还没有可回读的会话记录。")
+    events = await _session_events.load_events(
+        ctx.db, user_id=int(ctx.user.id), project_id=ctx.project_id,
+        conversation_id=conversation_id,
+    )
+    hits = _session_events.search_events(events, str(args.get("query") or ""), limit=8)
+    if not hits:
+        return _ok("本次会话里没找到相关内容；我不会去别的会话里翻。")
+    lines = [f"seq {item['seq']}｜{item['type']}｜来源={item['source']}：{item['text']}"
+             for item in hits]
+    return _ok("本次会话里找到这些记录：\n" + "\n".join(lines), data={"hits": hits})
+
+
+async def _session_get(ctx: ToolContext, args: dict) -> dict:
+    """按 seq 精确回读一个事件，仍限定当前会话。"""
+    from app.services import agent_session_events as _session_events
+
+    conversation_id = (ctx.conversation_id or "").strip()
+    if not conversation_id:
+        return _ok("这次对话还没有可回读的会话记录。")
+    try:
+        seq = int(args.get("seq"))
+    except (TypeError, ValueError):
+        return _ok("请给出要查看的记录序号（seq）。")
+    events = await _session_events.load_events(
+        ctx.db, user_id=int(ctx.user.id), project_id=ctx.project_id,
+        conversation_id=conversation_id,
+    )
+    item = next((event for event in events if event.seq == seq), None)
+    if item is None:
+        return _ok("本次会话里没有这个序号的记录。")
+    return _ok(
+        f"seq {item.seq}｜{item.type}｜来源={item.source_kind}："
+        + json.dumps(item.data_json, ensure_ascii=False)[:1600],
+    )
+
+
 TOOLS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        "session_search",
+        "回读当前会话里说过的原话和上下文（只查本次会话，不跨会话）。用户说「刚才那条」「前面说的」「我上次填的」时用。",
+        {"*query": "要找的关键词", "limit": "最多返回条数（可选）"},
+        None, "read", _session_search,
+        ("刚才那条巡视的部位是什么",),
+    ),
+    ToolSpec(
+        "session_get",
+        "按序号精确回读当前会话的一条记录。只查本次会话。",
+        {"*seq": "会话事件序号（session_search 返回的 seq）"},
+        None, "read", _session_get,
+        ("查看会话里第 12 条记录",),
+    ),
     ToolSpec(
         "create_work_record",
         "新建工作记录或平行检验记录（巡视/旁站/验收/见证/平行检验/起重机械安拆检查/待定）。用户描述现场情况、要求「记录一下/记一条」时用。"

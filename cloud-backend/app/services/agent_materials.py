@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Sequence
@@ -359,6 +360,33 @@ async def collect(
             buckets.append(_collect_memories(project_memories, personal_memories))
         elif probe.key == "records":
             buckets.append(await _collect_records(db, user.id, project_id))
+    # P3：每条注入上下文单独记事件并标来源；不并入 user/message，防止“水印说什么=用户说什么”。
+    try:
+        from app.services import agent_session_events as _session_events
+
+        _source_by_key = {
+            "attachments": "attachment",
+            "kb": "kb",
+            "todos": "todo",
+            "memories": "memory",
+            "records": "recent_records",
+        }
+        for _bucket in buckets:
+            _key = str(_bucket.get("key") or "")
+            if _key not in _source_by_key:
+                continue
+            await _session_events.append_event(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id or "", type_="context/inject",
+                data={
+                    "source": _source_by_key[_key],
+                    "bucket": _key,
+                    "text": json.dumps(_bucket, ensure_ascii=False, default=str)[:2000],
+                },
+                source_kind=_source_by_key[_key],
+            )
+    except Exception:  # noqa: BLE001
+        pass
     materials.rounds = 1
     await _emit(
         report, "result", "1.1", "第一轮材料已分类",

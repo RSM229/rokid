@@ -91,6 +91,50 @@ class SessionEventTest(unittest.TestCase):
             self.assertIn("新诉求", texts)
         self._run(inner)
 
+    def test_search_and_compact_are_session_scoped(self):
+        async def inner(db):
+            for conv in ("S1", "S2"):
+                await se.append_event(
+                    db, user_id=5, project_id=16, conversation_id=conv,
+                    type_="user/message", data={"text": "火村社区马路三"},
+                    turn=1, source_kind="user", surface_op="append",
+                )
+            await db.flush()
+            events = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="S1",
+            )
+            self.assertEqual(len(se.search_events(events, "火村")), 1)
+            shadowed = await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="S1",
+                summary="已确认部位为火村社区马路三",
+            )
+            self.assertEqual(shadowed, 1)
+            await db.flush()
+            events2 = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="S1",
+            )
+            self.assertEqual(len(events2), 2)
+            self.assertEqual(events2[-1].type, "session/compact")
+            self.assertIn("火村社区马路三", se.render_context_block(events2))
+        self._run(inner)
+
+    def test_injection_source_is_never_rendered_as_user_statement(self):
+        async def inner(db):
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="I",
+                type_="context/inject",
+                data={"source": "watermark", "text": "水印：2026-12-02 火村社区"},
+                source_kind="watermark",
+            )
+            await db.flush()
+            events = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="I",
+            )
+            block = se.render_context_block(events)
+            self.assertIn("注入|来源=watermark", block)
+            self.assertNotIn("[用户|来源=user]", block)
+        self._run(inner)
+
     def test_draft_state_is_derived_not_guessed_from_history(self):
         async def inner(db):
             for type_, data in (
