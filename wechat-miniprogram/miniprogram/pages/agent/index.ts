@@ -1386,7 +1386,7 @@ Page(themed({
       // 「会思考」体验（2026-11-03）：处理过程中自动展开「思考过程」，让用户实时看到推理步骤在跑；
       // 终态事件到达后由 pollAgentProgress 自动收起为一行摘要（仍可点标题栏回看）。
       // 历史回读保持收起（见 applyConversationDetail），避免一次性展开一长串旧记录。
-      progressExpanded: true, progressStartedAt: Date.now(), progressElapsedSeconds: 0,
+      progressExpanded: false, progressStartedAt: Date.now(), progressElapsedSeconds: 0,
       progressTerminal: false, progressHeadline: title,
     }
     this.setData({ messages, activeProgressIndex: progressIndex, activeProgressRequestId: requestId })
