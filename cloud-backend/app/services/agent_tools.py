@@ -4030,6 +4030,27 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
         db.add(row)
     row.messages_json = json.dumps(history, ensure_ascii=False)
     row.updated_at = datetime.now()
+    # 会话事件日志：turn/start + user/message（append-only 真源）
+    try:
+        from app.services import agent_session_events as _session_events
+
+        _turn = await _session_events.current_turn(
+            db, user_id=int(user_id), project_id=project_id,
+            conversation_id=conversation_id,
+        )
+        await _session_events.append_event(
+            db, user_id=int(user_id), project_id=project_id,
+            conversation_id=conversation_id, type_="turn/start",
+            data={"turn": _turn}, turn=_turn, source_kind="system",
+        )
+        await _session_events.append_event(
+            db, user_id=int(user_id), project_id=project_id,
+            conversation_id=conversation_id, type_="user/message",
+            data={"text": str(message or "").strip(), "source": "user"},
+            turn=_turn, source_kind="user", surface_op="append",
+        )
+    except Exception:  # noqa: BLE001 —— 事件日志失败不影响主流程
+        logger.warning("append user session event failed", exc_info=True)
     db.add(AgentConversationMessage(
         user_id=int(user_id), conversation_id=conversation_id,
         project_id=int(project_id) if project_id is not None else None,
@@ -4092,6 +4113,35 @@ async def append_conversation_response(db: AsyncSession, user_id: Any,
         role="assistant", content_json=json.dumps(content, ensure_ascii=False),
         created_at=now,
     ))
+    try:
+        from app.services import agent_session_events as _session_events
+
+        _events = await _session_events.load_events(
+            db, user_id=int(user_id), project_id=project_id,
+            conversation_id=conversation_id,
+        )
+        _turn = next(
+            (event.turn for event in reversed(_events)
+             if event.type == "turn/start" and event.turn is not None),
+            None,
+        )
+        await _session_events.append_event(
+            db, user_id=int(user_id), project_id=project_id,
+            conversation_id=conversation_id, type_="assistant/message",
+            data={
+                "text": str(content.get("text") or ""),
+                "tool": str(response.get("tool") or ""),
+                "kind": str(response.get("kind") or ""),
+            },
+            turn=_turn, source_kind="agent", surface_op="append",
+        )
+        await _session_events.append_event(
+            db, user_id=int(user_id), project_id=project_id,
+            conversation_id=conversation_id, type_="turn/end",
+            data={"reason": "completed"}, turn=_turn, source_kind="system",
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("append assistant session event failed", exc_info=True)
     await db.commit()
 
 

@@ -1,0 +1,176 @@
+"""会话事件日志：写入、派生 surface / 草稿状态、隔离上下文块。
+
+设计参考：
+- Codex rollout：turn_context / response_item / event_msg 交错，模型窗口由单一历史向量投影。
+- DSH session：append-only SessionEvent[]，deriveMessages 从日志派生；surfaceOp.append/replace。
+
+本模块只做基础设施，不判断业务意图。所有读取强制带 (user_id, project_id, conversation_id)。
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.agent_session_event import AgentSessionEvent
+
+SURFACE_TYPES = {"user/message", "assistant/message", "tool/result"}
+
+
+def _scope(stmt, *, user_id: int, project_id: int | None, conversation_id: str):
+    stmt = stmt.where(
+        AgentSessionEvent.user_id == int(user_id),
+        AgentSessionEvent.conversation_id == conversation_id,
+    )
+    # project_id=None 的历史会话只允许同用户读取；一旦有项目归属必须精确匹配。
+    if project_id is not None:
+        stmt = stmt.where(AgentSessionEvent.project_id == int(project_id))
+    else:
+        stmt = stmt.where(AgentSessionEvent.project_id.is_(None))
+    return stmt
+
+
+async def next_seq(
+    db: AsyncSession, *, user_id: int, project_id: int | None, conversation_id: str,
+) -> int:
+    value = await db.scalar(_scope(
+        select(func.coalesce(func.max(AgentSessionEvent.seq), 0)),
+        user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    ))
+    return int(value or 0) + 1
+
+
+async def append_event(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    project_id: int | None,
+    conversation_id: str,
+    type_: str,
+    data: dict[str, Any],
+    turn: int | None = None,
+    step: int | None = None,
+    source_kind: str = "user",
+    surface_op: str | None = None,
+    source_event_seqs: list[int] | None = None,
+) -> AgentSessionEvent:
+    seq = await next_seq(
+        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    )
+    row = AgentSessionEvent(
+        user_id=int(user_id),
+        project_id=int(project_id) if project_id is not None else None,
+        conversation_id=conversation_id[:64],
+        seq=seq,
+        type=type_,
+        turn=turn,
+        step=step,
+        data_json=json.loads(json.dumps(data, ensure_ascii=False, default=str)),
+        surface_op=surface_op if type_ in SURFACE_TYPES else None,
+        source_event_seqs=source_event_seqs if type_ in SURFACE_TYPES else None,
+        source_kind=source_kind,
+        created_at=datetime.now(),
+    )
+    db.add(row)
+    return row
+
+
+async def current_turn(
+    db: AsyncSession, *, user_id: int, project_id: int | None, conversation_id: str,
+) -> int:
+    value = await db.scalar(_scope(
+        select(func.coalesce(func.max(AgentSessionEvent.turn), 0)),
+        user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    ))
+    return int(value or 0) + 1
+
+
+async def load_events(
+    db: AsyncSession, *, user_id: int, project_id: int | None, conversation_id: str,
+) -> list[AgentSessionEvent]:
+    rows = (await db.execute(_scope(
+        select(AgentSessionEvent).order_by(AgentSessionEvent.seq.asc()),
+        user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    ))).scalars().all()
+    return list(rows)
+
+
+def derive_surface(events: list[AgentSessionEvent], limit: int = 12) -> list[dict[str, Any]]:
+    """从事件日志派生当前模型可见序列；compact replace 遮蔽的旧节点不进窗口。"""
+    shadowed: set[int] = set()
+    by_seq: dict[int, AgentSessionEvent] = {}
+    for event in events:
+        by_seq[event.seq] = event
+        if event.type == "session/compact":
+            shadowed.update(int(item) for item in (event.data_json.get("shadowed_seqs") or []))
+    surface: list[dict[str, Any]] = []
+    for event in events:
+        if event.type == "session/compact":
+            summary = str((event.data_json or {}).get("summary") or "").strip()
+            if summary:
+                surface.append({
+                    "seq": event.seq, "turn": event.turn, "role": "assistant",
+                    "text": summary[:600], "source": "compact",
+                    "source_event_seqs": event.source_event_seqs or [],
+                })
+            continue
+        if event.type not in SURFACE_TYPES or event.seq in shadowed:
+            continue
+        data = event.data_json or {}
+        text = str(data.get("text") or data.get("summary") or "").strip()
+        if not text:
+            continue
+        surface.append({
+            "seq": event.seq,
+            "turn": event.turn,
+            "role": "user" if event.type == "user/message" else "assistant",
+            "text": text[:600],
+            "source": event.source_kind,
+            "source_event_seqs": event.source_event_seqs or [],
+        })
+    return surface[-limit:]
+
+
+def derive_draft(events: list[AgentSessionEvent]) -> dict[str, Any] | None:
+    """草稿状态由 draft/* 事件派生，不从普通历史猜。"""
+    draft: dict[str, Any] | None = None
+    for event in events:
+        if event.type == "draft/start":
+            draft = dict(event.data_json or {})
+            draft["status"] = "open"
+        elif event.type == "draft/update" and draft is not None:
+            draft.update(event.data_json or {})
+        elif event.type in ("draft/commit", "draft/discard"):
+            draft = None
+    return draft
+
+
+def render_context_block(
+    events: list[AgentSessionEvent], *, limit: int = 12,
+) -> str:
+    """生成可注入的材料块：只来自当前会话，且每条带来源。"""
+    surface = derive_surface(events, limit=limit)
+    draft = derive_draft(events)
+    if not surface and not draft:
+        return ""
+    lines = ["【本会话上下文（仅当前会话，不跨会话读取；历史仅用于指代消解，不等于当前任务）】"]
+    for item in surface:
+        source = item["source"] or "user"
+        label = "用户" if item["role"] == "user" else "助手"
+        lines.append(f"- [{label}|来源={source}|seq={item['seq']}] {item['text']}")
+    if draft:
+        lines.append("- [当前草稿状态] " + json.dumps(draft, ensure_ascii=False)[:800])
+    return "\n".join(lines)
+
+
+async def context_block(
+    db: AsyncSession, *, user_id: int, project_id: int | None,
+    conversation_id: str, limit: int = 12,
+) -> str:
+    events = await load_events(
+        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    )
+    return render_context_block(events, limit=limit)

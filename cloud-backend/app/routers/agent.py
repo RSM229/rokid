@@ -3099,7 +3099,10 @@ async def _agent_chat_impl(
     # 按本轮原话 → 持久草稿 → 明确续办的历史原话补一次确定性推断。
     # 只在 needs_record_type 已成立时介入，不改变意图判定；无「先留空」授权。
     _ctx_type, _ctx_source = "", ""
-    if needs_record_type and not _rt_known:
+    # 用户本轮已明确说出类型（如「记录巡视工作」）时，无论模型是否把 record_type
+    # 放进 clarifications，都必须先锁定类型，不能再问「记录什么工作」。
+    _type_already_spoken = agent_request_plan._record_intent_hinted(message)
+    if not _rt_known and (needs_record_type or _type_already_spoken):
         _ctx_type, _ctx_source = infer_record_type_from_context(
             message, earlier_messages, dict(draft.get("args") or {}),
         )

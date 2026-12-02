@@ -330,7 +330,25 @@ async def collect(
     buckets: list[dict[str, Any]] = []
     for probe in probes:
         if probe.key == "conversation":
-            buckets.append(await _collect_conversation(earlier_messages))
+            # P2：优先从当前会话事件日志派生上下文（带来源、只当前会话）；
+            # 事件表不可用时退回旧的展示历史，避免迁移期断链。
+            session_block = ""
+            try:
+                from app.services import agent_session_events
+
+                session_block = await agent_session_events.context_block(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id or "",
+                )
+            except Exception:  # noqa: BLE001
+                session_block = ""
+            if session_block:
+                buckets.append({
+                    "key": "conversation", "label": "最近对话（当前会话事件）",
+                    "count": 1, "items": [session_block],
+                })
+            else:
+                buckets.append(await _collect_conversation(earlier_messages))
         elif probe.key == "attachments":
             buckets.append(await _collect_attachments(images, material))
         elif probe.key == "kb":
