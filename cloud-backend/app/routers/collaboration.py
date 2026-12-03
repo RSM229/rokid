@@ -39,6 +39,14 @@ class ResolveRequest(BaseModel):
     detail: str = Field(default="", max_length=2000)
 
 
+class AcceptRequest(BaseModel):
+    detail: str = Field(default="", max_length=2000)
+
+
+class DeclineRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
 class TransferRequest(BaseModel):
     recipient_id: int
     cc_recipient_ids: list[int] = Field(default_factory=list, max_length=50)
@@ -60,6 +68,8 @@ ACTION_LABELS = {
     "transferred": "转派",
     "cc_added": "新增抄送",
     "reminded": "催办",
+    "accepted": "承接",
+    "declined": "拒绝",
 }
 
 STATUS_LABELS = {
@@ -334,6 +344,14 @@ async def _serialize(db: AsyncSession, item: CollaborationItem, viewer_id: int |
             and item.status == "pending"
         ),
         "can_remind": can_remind,
+        "can_accept": bool(
+            viewer_id == item.recipient_id and item.mode == "action"
+            and item.status == "pending"
+        ),
+        "can_decline": bool(
+            viewer_id == item.recipient_id and item.mode == "action"
+            and item.status == "pending"
+        ),
         "remind_available_at": remind_available_at,
         "created_at": item.created_at.isoformat() if item.created_at else None,
         "completed_at": item.completed_at.isoformat() if item.completed_at else None,
@@ -793,6 +811,90 @@ async def resolve(
     )
     await db.commit()
     return {"detail": "处理事项已完成", "status": item.status, "idempotent": False}
+
+
+@router.post("/{item_id}/accept")
+async def accept_item(
+    item_id: int,
+    req: AcceptRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """承接协作：明确表示接受，不改变业务状态；审批/签认仍走对应业务动作。"""
+    project_id = require_project_id(user)
+    await _require_project_member(db, user, project_id)
+    item = await _locked_item(db, item_id, project_id)
+    if not item or item.recipient_id != user.id:
+        raise HTTPException(404, "协作事项不存在或无权承接")
+    if item.mode != "action":
+        raise HTTPException(400, "抄送事项无需承接")
+    metadata = item.metadata_json or {}
+    if metadata.get("accepted_at"):
+        return {"detail": "事项已承接", "status": item.status, "idempotent": True}
+    if item.status != "pending":
+        raise HTTPException(409, "该事项已经处理，不能承接")
+    now = datetime.now()
+    note = req.detail.strip()
+    item.metadata_json = {
+        **metadata,
+        "accepted_at": now.isoformat(),
+        "accepted_by_id": user.id,
+        "accepted_by_name": user.real_name,
+        **({"accept_note": note} if note else {}),
+    }
+    db.add(CollaborationEvent(
+        item_id=item.id, actor_id=user.id, action="accepted",
+        detail=note or "已承接",
+    ))
+    await _notify(
+        db, [item.sender_id],
+        title="协作事项已承接",
+        body=f"{user.real_name} 已承接「{item.title}」",
+        event_type="collaboration_accepted", item=item, actor_id=user.id,
+    )
+    await db.commit()
+    return {"detail": "事项已承接", "status": item.status, "idempotent": False}
+
+
+@router.post("/{item_id}/decline")
+async def decline_item(
+    item_id: int,
+    req: DeclineRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """拒绝协作：取消本事项并通知发起人，由发起人改派给其他人。"""
+    project_id = require_project_id(user)
+    await _require_project_member(db, user, project_id)
+    item = await _locked_item(db, item_id, project_id)
+    if not item or item.recipient_id != user.id:
+        raise HTTPException(404, "协作事项不存在或无权拒绝")
+    if item.mode != "action":
+        raise HTTPException(400, "抄送事项无需拒绝")
+    if item.status != "pending":
+        raise HTTPException(409, "该事项已经处理，不能拒绝")
+    reason = req.reason.strip()
+    now = datetime.now()
+    item.status = "canceled"
+    item.completed_at = now
+    item.metadata_json = {
+        **(item.metadata_json or {}),
+        "decline_reason": reason,
+        "declined_by_id": user.id,
+        "declined_by_name": user.real_name,
+        "declined_at": now.isoformat(),
+    }
+    db.add(CollaborationEvent(
+        item_id=item.id, actor_id=user.id, action="declined", detail=reason,
+    ))
+    await _notify(
+        db, [item.sender_id],
+        title="协作事项被拒绝",
+        body=f"{user.real_name} 拒绝了「{item.title}」：{reason}",
+        event_type="collaboration_declined", item=item, actor_id=user.id,
+    )
+    await db.commit()
+    return {"detail": "事项已拒绝，已通知发起人", "status": item.status, "idempotent": False}
 
 
 @router.post("/{item_id}/cancel")
