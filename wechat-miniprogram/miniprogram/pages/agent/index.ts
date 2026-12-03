@@ -1,4 +1,5 @@
 import { request, abortableRequest } from '../../services/request'
+import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS } from '../../constants/agent'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
 import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
@@ -9,7 +10,7 @@ import { ensurePrivacy } from '../../utils/privacy'
 import { themed } from '../../utils/theme'
 import { cleanMarkdown } from '../../utils/markdown'
 import { normalizeDateTimeInput, resolveDateTimeRange } from '../../utils/date-time-picker'
-import { MODEL_CATALOG_UNIQUE } from '../../services/modelCatalog'
+import { DEFAULT_MODEL_ID, MODEL_CATALOG_UNIQUE } from '../../services/modelCatalog'
 import { FORM_CODE_BY_LABEL, createReviewPlan, saveReviewPlan, listReviewPlans, confirmReviewPlan, executeReviewPlan, editEvent, editFormField, editEvidenceWatermark, addEvidenceWatermark, confirmPlan, reviewIssues, evidenceTargetConflicts, reviewPlanFromItemPlan, reviewPlanFromServer, mergeEvents, splitEvidence, releaseEvidence, assignEvidence, addEvent, removeEvent, type ReviewPlan, type RequestPlanItemPlan } from '../../services/work-review'
 
 const INLINE_RECORD_TYPES = ['巡视', '验收', '见证', '旁站', '平行检验', '起重机械安拆检查', '待定']
@@ -1089,7 +1090,7 @@ Page(themed({
     wx.onKeyboardHeightChange(this.keyboardHandler)
 
     const user = session.getUser()
-    const savedModel = String(wx.getStorageSync(`gdjl_${config.storageScope}_agent_model`) || 'deepseek-v4.1-flash-1017')
+    const savedModel = String(wx.getStorageSync(`gdjl_${config.storageScope}_agent_model`) || DEFAULT_MODEL_ID)
     const saved = this.data.models.find(m => m.id === savedModel) || this.data.models[0]
     this.setData({
       currentModel: saved.id,
@@ -1873,7 +1874,7 @@ Page(themed({
         names.push(uploaded.filename || item.name || '附件')
       }
       this.setData({ loading: true })
-      const result = await request<AgentChatResponse>('/agent/runtime/chat', {
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: note || `请根据这些附件整理工作记录：${names.join('、')}`,
@@ -1882,7 +1883,7 @@ Page(themed({
           attachment_ids: ids,
           mode: this.data.mode,
         },
-        timeout: 300000,
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
       const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
@@ -2226,7 +2227,7 @@ Page(themed({
             model: selModel?.model || undefined,
             system_prompt: '你是广东建设智慧监理工程监理智能助手，请基于用户提供的图片识别结果与文件内容，给出准确、可执行、简洁的结论与建议。注意：你只负责识别与建议，记录的入库由系统完成，禁止声称「已生成记录」「已保存」「已录入」。',
           },
-          timeout: 120000,
+          timeout: AGENT_LONG_TIMEOUT_MS,
         })
         await this.appendHazardCandidateMessage(
           detections,
@@ -2516,7 +2517,7 @@ Page(themed({
           provider: selected?.provider,
           model: selected?.model,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       plan.request_id = plan.request_id || requestId
       return plan
@@ -3440,7 +3441,7 @@ Page(themed({
               }
             }),
           },
-          timeout: 120000,
+          timeout: AGENT_LONG_TIMEOUT_MS,
         })
         applyCommitted(response)
       } catch (error) {
@@ -3716,7 +3717,7 @@ Page(themed({
       .map(m => ({ role: m.role, text: m.text }))
 
     try {
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: text,
@@ -3732,7 +3733,7 @@ Page(themed({
           provider: selModel?.provider || undefined,
           model: selModel?.model || undefined,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       // 🔴 2026-11-16 用户口径「识别的内容只保留到思考里，不需要写出来」：
       // 不再把 formatWatermark(wmFields) 逐项拼进对话。水印值仍由 wmFields /
@@ -4160,7 +4161,7 @@ Page(themed({
         .filter(message => message.role === 'user' || message.role === 'assistant')
         .map(message => ({ role: message.role, text: message.text }))
       const selectedModel = this.data.models.find(model => model.id === this.data.currentModel)
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: summary || '按表单补充信息',
@@ -4173,7 +4174,7 @@ Page(themed({
           provider: selectedModel?.provider,
           model: selectedModel?.model,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       this.updateAgentForm(messageIndex, current => ({ ...current, busy: false }))
       this.applyAgentReply(result, this.data.messages)
@@ -4259,7 +4260,7 @@ Page(themed({
           use_llm: true,
           knowledge_scope: this.data.knowledgeScope,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       let answer = result.answer || ''
       if (!answer && result.context_results?.length) {
@@ -4304,7 +4305,7 @@ Page(themed({
       .map(m => ({ role: m.role, text: m.text }))
 
     // 2026-11-19「停止生成」：请求可中止，abort 后 catch 走「已停止」分支
-    const { promise, abort } = abortableRequest<AgentChatResponse>('/agent/chat', {
+    const { promise, abort } = abortableRequest<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
       method: 'POST',
       data: {
         // 发 token 文本（userMsg.text）而不是输入框里的「@名字」：
@@ -4320,7 +4321,7 @@ Page(themed({
         provider: selModel?.provider || undefined,
         model: selModel?.model || undefined,
       },
-      timeout: 180000,
+      timeout: AGENT_CHAT_TIMEOUT_MS,
     })
     this.activeChatAbort = abort
     try {
@@ -4596,7 +4597,7 @@ Page(themed({
       const res = await request<{ doc_id: number; title: string }>('/form-docs/generate', {
         method: 'POST',
         data: { record_id: recordId },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       let archiveKbId = 0
       try {
@@ -4664,7 +4665,7 @@ Page(themed({
     const messages = [...this.data.messages, userMsg] as Message[]
     this.setData({ messages, loading: true })
     try {
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: `用户上传了附件《${filename}》。请先用 attachment_describe / attachment_read_table / attachment_read_text 查看实际内容，不要假设版式；再判断要整理成几条工作记录、分别是什么类型。只提取附件里有的事实，来源要带工作表/行号或页码。`,
@@ -4674,7 +4675,7 @@ Page(themed({
           history: [],
           mode: this.data.mode,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       const cards: AgentCard[] = result.cards && result.cards.length
         ? result.cards
@@ -4740,7 +4741,7 @@ Page(themed({
           tables,
           request_id: newOperationId('agent-import'),
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       const plan = reviewPlanFromServer(result)
       const issues = reviewIssues(plan)
@@ -4789,7 +4790,7 @@ Page(themed({
     this.setData({ messages, loading: true })
     try {
       // 走智能体：让服务端真正落库一条工作记录（而不是只回一段文字）
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: `请根据下面这份导入文件的内容，创建一条规范的工作记录（自动判断巡视/旁站/验收/见证）并回执给我。\n\n文件《${filename}》内容：\n${brief}`,
@@ -4798,7 +4799,7 @@ Page(themed({
           history: [],
           mode: this.data.mode,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       const cards: AgentCard[] = result.cards && result.cards.length
         ? result.cards
@@ -4858,7 +4859,7 @@ Page(themed({
       const id = Number(command.split(':')[1] || 0)
       if (id) {
         wx.showLoading({ title: '确认中...', mask: true })
-        request<any>(`/agent/proposals/${id}/confirm`, { method: 'POST', data: {}, timeout: 120000 })
+        request<any>(`/agent/proposals/${id}/confirm`, { method: 'POST', data: {}, timeout: AGENT_LONG_TIMEOUT_MS })
           .then(() => { wx.hideLoading(); wx.showToast({ title: '已创建', icon: 'success' }) })
           .catch((error) => { wx.hideLoading(); wx.showToast({ title: `确认失败：${(error as Error).message}`, icon: 'none' }) })
       }
@@ -5561,7 +5562,7 @@ Page(themed({
         previous_text: previousText,
         auto_time: autoTime || this.currentHm(),
       },
-      timeout: 180000,
+      timeout: AGENT_CHAT_TIMEOUT_MS,
     })
   },
 

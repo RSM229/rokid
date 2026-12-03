@@ -99,6 +99,9 @@ export const MODEL_CATALOG_UNIQUE: ModelItem[] = MODEL_CATALOG.filter(
   (item, index, list) => list.findIndex(m => m.id === item.id) === index,
 )
 
+/** 默认模型：取目录第一条，避免页面里再写死一个 model id。 */
+export const DEFAULT_MODEL_ID = MODEL_CATALOG[0]?.id || 'deepseek-v4.1-flash-1017'
+
 export function findModel(id: string): ModelItem {
   return MODEL_CATALOG.find(m => m.id === id) || MODEL_CATALOG[0]
 }
