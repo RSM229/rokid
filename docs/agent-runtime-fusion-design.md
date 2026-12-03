@@ -256,7 +256,7 @@ turn:
 | 4 执行管道 | 已完成 | 68e32ed | concluded/inbox、读并行/写独占、错误 envelope、Fatal 分类、取消/并行读恢复已落地；15 单测通过 |
 | 5 流式 tool_call | 已完成 | 370abfc | `_merge_tool_call_piece`/`_flush_tool_calls` + 结束兜底 flush；3 单测通过；runtime 接入留待 step7 |
 | 6 会话 surface | 已完成 | ea136e7 | `derive_messages` + 自动 compact（80 事件/12000 字符）+ request/header；17 单测通过 |
-| 7 纯文本统一入口 | 已完成 | 本轮提交 | `/agent/runtime/chat/stream` SSE + 历史落库；旧 `/agent/chat/stream` 保留回退；前端切换留 step8 |
+| 7 纯文本统一入口 | 已完成 | a6532b1 | `/agent/runtime/chat/stream` SSE + 历史落库；旧 `/agent/chat/stream` 保留回退；前端切换留 step8 |
 | 8 前端统一入口 | 待开始 | - | - |
 
 

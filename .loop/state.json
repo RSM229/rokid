@@ -1,7 +1,7 @@
 {
   "phase": "phase2",
   "design_doc": "docs/agent-runtime-fusion-design.md",
-  "updated_at": "2026-12-03T13:35:00+08:00",
+  "updated_at": "2026-12-03T13:45:00+08:00",
   "steps": [
     {
       "id": 1,
@@ -48,9 +48,9 @@
     {
       "id": 7,
       "name": "纯文本统一入口",
-      "status": "partial",
-      "commit": "6a1549c",
-      "evidence": "runtime _stream_message 流式适配（reasoning/answer/tool_calls）；入口与前端切换待 step7b"
+      "status": "completed",
+      "commit": "a6532b1",
+      "evidence": "/agent/runtime/chat/stream SSE + 历史落库；旧 /agent/chat/stream 保留回退；前端切换留 step8"
     },
     {
       "id": 8,
@@ -60,10 +60,10 @@
       "evidence": ""
     }
   ],
-  "next": 7,
+  "next": 8,
   "pending_push": false,
   "notes": [
-    "step7a 完成；/agent/runtime/chat/stream 与前端切换待做",
-    "旧 /agent/chat 关键词路由仍在"
+    "step7 完成；前端仍走旧流（step8）",
+    "runtime 流式暂未发工具 progress 事件"
   ]
 }
