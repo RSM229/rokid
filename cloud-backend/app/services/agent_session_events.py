@@ -166,6 +166,18 @@ def derive_injections(events: list[AgentSessionEvent], limit: int = 12) -> list[
     return items[-limit:]
 
 
+def derive_history(events: list[AgentSessionEvent], limit: int = 40) -> list[dict[str, str]]:
+    """从事件派生模型历史：只保留 user/assistant surface，工具结果不进普通消息。"""
+    rows: list[dict[str, str]] = []
+    for item in derive_surface(events, limit=limit):
+        role = "user" if item["role"] == "user" else "assistant"
+        text = str(item["text"] or "").strip()
+        if not text:
+            continue
+        rows.append({"role": role, "content": text})
+    return rows
+
+
 def render_context_block(
     events: list[AgentSessionEvent], *, limit: int = 12,
 ) -> str:

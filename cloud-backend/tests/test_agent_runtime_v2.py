@@ -97,6 +97,19 @@ class RuntimeV2Test(unittest.TestCase):
             self.assertEqual(row.kind, "hazard")
         self._run(inner)
 
+    def test_tool_visibility_is_step_scoped(self):
+        user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+        step0 = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
+            user, step=0, has_attachments=True)}
+        step1 = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
+            user, step=1, has_attachments=True)}
+        self.assertIn("attachment_read_table", step0)
+        self.assertNotIn("proposal_create_work_records", step0)
+        self.assertIn("proposal_create_work_records", step1)
+        no_attachments = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
+            user, step=0, has_attachments=False)}
+        self.assertIn("proposal_create_work_records", no_attachments)
+
     def test_runtime_loop_executes_tool_then_returns_proposal(self):
         async def inner(db):
             user = SimpleNamespace(id=7, has_permission=lambda permission: True)
@@ -135,6 +148,9 @@ class RuntimeV2Test(unittest.TestCase):
             self.assertIn("assistant/tool_call", types)
             self.assertIn("tool/result", types)
             self.assertIn("assistant/message", types)
+            self.assertIn("step/start", types)
+            self.assertIn("step/end", types)
+            self.assertIn("request/header", types)
         self._run(inner)
 
 
@@ -203,6 +219,35 @@ class RuntimeV2Test(unittest.TestCase):
             first = tool_results[0].data_json
             self.assertEqual(first["tool"], "attachment_read_table")
             self.assertIn("SS-w26", json.dumps(first, ensure_ascii=False))
+        self._run(inner)
+
+
+    def test_repeated_tool_call_stops_without_infinite_loop(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+
+            async def fake_message(messages, **kwargs):
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_same", "type": "function",
+                        "function": {
+                            "name": "attachment_describe",
+                            "arguments": '{"id":"999"}',
+                        },
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C5", message="看看附件", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertIn("重复调用", result["reply"])
         self._run(inner)
 
 

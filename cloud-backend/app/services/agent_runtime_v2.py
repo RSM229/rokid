@@ -1,34 +1,43 @@
-"""Agent Runtime v2：模型原生工具循环（自包含新工具，兼容旧只读工具）。
+"""Agent Runtime v2：状态驱动的 ReAct 循环（Codex/DSH 对照实现）。
 
-- 模型看当前会话 surface + 附件句柄，自己选择 reading/proposal 工具；
-- 读取工具直接执行；写入工具只生成 proposal/review_plan；
-- 所有 step 写 agent_session_events，可回放。
+- turn → step → model request；step 由状态推进，不用固定步数做语义终止；
+- step 0 只暴露“发现/读取”工具；读到材料后才暴露 proposal；
+- 读工具可并行（独立 session），写提案独占；
+- 每个 step / tool 调用 / 结果都写 agent_session_events，可回放。
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import async_session
 from app.models.user import Project, User
 from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = 8
+# 安全上限，不是语义终止条件；语义终止由“无 tool call / concluded / ask / proposal”决定。
+MAX_TOOL_CALLS = 32
+MAX_WALL_SECONDS = 300
 
-V2_TOOLS = {
+# 只读工具：可用独立 session 并行；写/提案工具必须独占主 session。
+READ_CONCURRENCY = {
     "attachment_describe", "attachment_read_text", "attachment_read_table",
     "attachment_view_image", "attachment_search",
     "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
-    "proposal_create_work_records", "proposal_create_hazard",
-    "ask_user", "final",
 }
+
+PROPOSAL_TOOLS = {"proposal_create_work_records", "proposal_create_hazard"}
+
+V2_TOOLS = READ_CONCURRENCY | PROPOSAL_TOOLS | {"ask_user", "final"}
 
 _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的任务不是填表，而是先读材料、再判断、最后提案。
 
@@ -72,15 +81,15 @@ _EXTRA_SCHEMAS = [
     ),
     _tool_schema(
         "proposal_create_work_records",
-        "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。",
+        "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。一条或多条都走这个工具。",
         {"candidates": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
-                    "record_type": {"type": "string"},
-                    "date": {"type": "string"},
-                    "section": {"type": "string"},
+                    "record_type": {"type": "string", "description": "巡视/旁站/验收/见证/平行检验/待定"},
+                    "date": {"type": "string", "description": "YYYY-MM-DD；只写月日时用当前年份"},
+                    "section": {"type": "string", "description": "分部/施工部位，不是项目名"},
                     "location": {"type": "string"},
                     "content": {"type": "string"},
                     "problems": {"type": "string"},
@@ -112,22 +121,6 @@ _EXTRA_SCHEMAS = [
 ]
 
 
-def _available_schemas(user: User) -> list[dict[str, Any]]:
-    schemas: list[dict[str, Any]] = []
-    names: set[str] = set()
-    for spec in agent_tools.TOOLS:
-        if spec.name not in V2_TOOLS:
-            continue
-        if spec.permission and not user.has_permission(spec.permission):
-            continue
-        schemas.append(agent_tools.openai_tool_schema(spec) if hasattr(agent_tools, "openai_tool_schema") else _fallback_schema(spec))
-        names.add(spec.name)
-    for schema in _EXTRA_SCHEMAS:
-        if schema["function"]["name"] not in names:
-            schemas.append(schema)
-    return schemas
-
-
 def _fallback_schema(spec: agent_tools.ToolSpec) -> dict[str, Any]:
     properties = {}
     required = []
@@ -142,13 +135,24 @@ def _fallback_schema(spec: agent_tools.ToolSpec) -> dict[str, Any]:
     return _tool_schema(spec.name, spec.desc, properties, required)
 
 
-async def _context_block(
-    db: AsyncSession, *, user_id: int, project_id: int | None, conversation_id: str,
-) -> str:
-    events = await agent_session_events.load_events(
-        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
-    )
-    return agent_session_events.render_context_block(events, limit=10)
+def _available_schemas(user: User, *, step: int, has_attachments: bool) -> list[dict[str, Any]]:
+    """按 step 暴露工具：DSH ToolStep 的等价实现。"""
+    names = set(READ_CONCURRENCY) | {"ask_user", "final"}
+    if (not has_attachments) or step >= 1:
+        names |= PROPOSAL_TOOLS
+    schemas: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for spec in agent_tools.TOOLS:
+        if spec.name not in names:
+            continue
+        if spec.permission and not user.has_permission(spec.permission):
+            continue
+        schemas.append(agent_tools.openai_tool_schema(spec) if hasattr(agent_tools, "openai_tool_schema") else _fallback_schema(spec))
+        seen.add(spec.name)
+    for schema in _EXTRA_SCHEMAS:
+        if schema["function"]["name"] in names and schema["function"]["name"] not in seen:
+            schemas.append(schema)
+    return schemas
 
 
 async def _attachment_block(
@@ -183,13 +187,18 @@ def _ok(reply: str, **kw: Any) -> dict[str, Any]:
     return base
 
 
+def _error(code: str, message: str, *, retryable: bool = False) -> dict[str, Any]:
+    return {"ok": False, "reply": message, "error": {"code": code, "message": message,
+                                                       "retryable": retryable}}
+
+
 async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     from app.models.agent_draft import AgentReviewPlan
     from app.services import agent_review_plan
 
     raw = args.get("candidates")
     if not isinstance(raw, list) or not raw:
-        return _ok("没有可整理的候选记录。")
+        return _error("INVALID_ARGS", "candidates 不能为空")
     events: list[dict[str, Any]] = []
     for index, item in enumerate(raw[:50], 1):
         if not isinstance(item, dict):
@@ -228,7 +237,7 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             "unresolved_conflicts": [],
         })
     if not events:
-        return _ok("候选里没有可用的工作内容。")
+        return _error("INVALID_ARGS", "候选里没有可用的工作内容")
     plan = {
         "schema_version": 1,
         "request_text": str(ctx.message or "从附件整理工作记录"),
@@ -240,7 +249,7 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
     try:
         agent_review_plan.validate_plan(plan)
     except ValueError as exc:
-        return _ok(f"整理计划校验失败：{exc}")
+        return _error("INVALID_PLAN", f"整理计划校验失败：{exc}")
     conversation_id = str(ctx.conversation_id or "")
     existing = (await ctx.db.execute(select(AgentReviewPlan).where(
         AgentReviewPlan.user_id == int(ctx.user.id),
@@ -278,7 +287,7 @@ async def _proposal_hazard(ctx: agent_tools.ToolContext, args: dict[str, Any]) -
 
     description = str(args.get("description") or "").strip()
     if not description:
-        return _ok("缺少隐患描述。")
+        return _error("INVALID_ARGS", "缺少隐患描述")
     row = AgentProposal(
         user_id=int(ctx.user.id), project_id=ctx.project_id,
         conversation_id=str(ctx.conversation_id or ""), request_id="",
@@ -301,17 +310,17 @@ async def _view_image(ctx: agent_tools.ToolContext, args: dict[str, Any]) -> dic
     try:
         attachment_id = int(args.get("id"))
     except (TypeError, ValueError):
-        return _ok("请给出附件编号。")
+        return _error("INVALID_ARGS", "请给出附件编号")
     row = await agent_attachment_service.get_attachment(
         ctx.db, attachment_id, user_id=int(ctx.user.id),
         project_id=ctx.project_id, conversation_id=ctx.conversation_id or "",
     )
     if row is None:
-        return _ok("这个附件不在当前会话里。")
+        return _error("ATTACHMENT_NOT_FOUND", "这个附件不在当前会话里")
     try:
         result = await agent_attachment_service.view_image(row)
     except ValueError as exc:
-        return _ok(str(exc))
+        return _error("UNSUPPORTED_ATTACHMENT", str(exc))
     return _ok(
         f"【{row.filename}｜水印】\n{json.dumps(result.get('watermark') or {}, ensure_ascii=False)[:1500]}\n"
         f"【画面观察】\n{result.get('observation') or '无'}",
@@ -320,18 +329,73 @@ async def _view_image(ctx: agent_tools.ToolContext, args: dict[str, Any]) -> dic
 
 
 async def _execute_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    if name == "proposal_create_work_records":
-        return await _proposal_work_records(ctx, args)
-    if name == "proposal_create_hazard":
-        return await _proposal_hazard(ctx, args)
-    if name == "attachment_view_image":
-        return await _view_image(ctx, args)
-    if name == "ask_user":
-        return _ok(str(args.get("question") or "请再说得具体一点。"), ask_user=True)
-    if name == "final":
-        return _ok(str(args.get("text") or "好的。"), final=True)
-    result = await agent_tools.dispatch(ctx, name, args)
-    return result if isinstance(result, dict) else {"ok": False, "error": "工具返回格式错误"}
+    if name not in V2_TOOLS:
+        return _error("UNKNOWN_TOOL", f"未知工具：{name}")
+    try:
+        if name == "proposal_create_work_records":
+            return await _proposal_work_records(ctx, args)
+        if name == "proposal_create_hazard":
+            return await _proposal_hazard(ctx, args)
+        if name == "attachment_view_image":
+            return await _view_image(ctx, args)
+        if name == "ask_user":
+            return _ok(str(args.get("question") or "请再说得具体一点。"), ask_user=True)
+        if name == "final":
+            return _ok(str(args.get("text") or "好的。"), final=True)
+        result = await agent_tools.dispatch(ctx, name, args)
+        return result if isinstance(result, dict) else _error("TOOL_BAD_RESULT", "工具返回格式错误")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("tool %s failed", name)
+        return _error("TOOL_EXCEPTION", f"{type(exc).__name__}: {exc}", retryable=True)
+
+
+async def _run_read_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """并发读工具用独立 session，避免 AsyncSession 并发不安全。"""
+    async with async_session() as tool_db:
+        tool_ctx = agent_tools.ToolContext(
+            db=tool_db, user=ctx.user, project_id=ctx.project_id, project=ctx.project,
+            message=ctx.message, conversation_id=ctx.conversation_id,
+            attachment_ids=list(ctx.attachment_ids or []),
+        )
+        return await _execute_tool(tool_ctx, name, args)
+
+
+async def _execute_calls(
+    ctx: agent_tools.ToolContext, calls: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """读工具并行，写工具独占，保持结果顺序。"""
+    results: list[dict[str, Any] | None] = [None] * len(calls)
+    read_indexes = []
+    for index, call in enumerate(calls):
+        name = str((call.get("function") or {}).get("name") or "")
+        if name in PROPOSAL_TOOLS:
+            continue
+        read_indexes.append(index)
+    if len(read_indexes) > 1:
+        async def run(index: int):
+            call = calls[index]
+            function = call.get("function") or {}
+            return index, await _run_read_tool(
+                ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
+            )
+        for index, result in await asyncio.gather(*(run(i) for i in read_indexes)):
+            results[index] = result
+    for index, call in enumerate(calls):
+        if results[index] is not None:
+            continue
+        function = call.get("function") or {}
+        results[index] = await _execute_tool(
+            ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
+        )
+    return [result or _error("TOOL_EMPTY", "工具没有返回结果") for result in results]
+
+
+def _call_signature(function: dict[str, Any]) -> str:
+    return str(function.get("name") or "") + ":" + json.dumps(
+        _parse_args(function.get("arguments")), ensure_ascii=False, sort_keys=True,
+    )
 
 
 async def _json_fallback(messages: list[dict[str, Any]], *, provider: str | None, model: str | None) -> str:
@@ -364,6 +428,11 @@ async def run(
     if not message:
         return {"kind": "chat", "reply": "请先说一句要做什么。", "cards": [], "actions": []}
 
+    # 当前事件之前的历史：derive_messages，不再拼字符串。
+    prior_events = await agent_session_events.load_events(
+        db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
+    )
+    history = agent_session_events.derive_history(prior_events, limit=40)
     turn = await agent_session_events.current_turn(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
     )
@@ -379,20 +448,11 @@ async def run(
         turn=turn, source_kind="user", surface_op="append",
     )
 
-    session_block = await _context_block(
-        db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
-    )
     attachment_block = await _attachment_block(
         db, user_id=int(user.id), project_id=project_id,
         conversation_id=conversation_id, attachment_ids=attachment_ids,
     )
-    user_content = message
-    if session_block:
-        user_content += "\n\n" + session_block
-    if attachment_block:
-        user_content += "\n\n" + attachment_block
-
-    schemas = _available_schemas(user)
+    user_content = message + (("\n\n" + attachment_block) if attachment_block else "")
     ctx = agent_tools.ToolContext(
         db=db, user=user, project_id=project_id, project=project,
         message=message, conversation_id=conversation_id,
@@ -400,13 +460,48 @@ async def run(
     )
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": _system_prompt()},
+        *history,
         {"role": "user", "content": user_content},
     ]
-    last_message: dict[str, Any] = {}
+    started = time.monotonic()
+    tool_calls_total = 0
+    signatures: set[str] = set()
+    step = 0
+
     try:
-        for _step in range(MAX_STEPS):
+        while True:
+            step += 1
+            elapsed = time.monotonic() - started
+            if tool_calls_total >= MAX_TOOL_CALLS or elapsed > MAX_WALL_SECONDS:
+                await agent_session_events.append_event(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id, type_="error",
+                    data={"reason": "safety_limit", "tool_calls": tool_calls_total,
+                          "elapsed": round(elapsed, 1)},
+                    turn=turn, source_kind="system",
+                )
+                return await _finish(
+                    db, user=user, project_id=project_id, conversation_id=conversation_id,
+                    turn=turn, reply="这次工具调用太多或耗时过长，先停在这里。可以把任务拆小一点再继续。",
+                    cards=[], actions=[], model=model or "",
+                )
+            schemas = _available_schemas(
+                user, step=step, has_attachments=bool(attachment_ids),
+            )
+            await agent_session_events.append_event(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, type_="request/header",
+                data={"turn": turn, "step": step, "model": model or "",
+                      "tools": [item["function"]["name"] for item in schemas]},
+                turn=turn, source_kind="system",
+            )
+            await agent_session_events.append_event(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, type_="step/start",
+                data={"turn": turn, "step": step}, turn=turn, source_kind="system",
+            )
             try:
-                last_message, config = await model_gateway.chat_completion_message(
+                last_message, _config = await model_gateway.chat_completion_message(
                     messages, temperature=0.2, provider=provider, model=model,
                     tools=schemas, tool_choice="auto",
                 )
@@ -414,66 +509,81 @@ async def run(
                 raw = await _json_fallback(messages, provider=provider, model=model)
                 payload = _parse_args(raw)
                 if "final" in payload:
+                    await _step_end(db, user, project_id, conversation_id, turn, step)
                     return await _finish(
                         db, user=user, project_id=project_id, conversation_id=conversation_id,
                         turn=turn, reply=str(payload.get("final") or ""), cards=[], actions=[],
                     )
                 tool_name = str(payload.get("tool") or "")
                 if not tool_name:
+                    await _step_end(db, user, project_id, conversation_id, turn, step)
                     return await _finish(
                         db, user=user, project_id=project_id, conversation_id=conversation_id,
                         turn=turn, reply=raw, cards=[], actions=[],
                     )
-                result = await _execute_tool(ctx, tool_name, _parse_args(payload.get("args")))
-                return await _from_tool_result(
-                    db, user=user, project_id=project_id, conversation_id=conversation_id,
-                    turn=turn, result=result, model=model or "",
-                )
-
+                call = {"id": "fallback", "function": {"name": tool_name,
+                        "arguments": json.dumps(payload.get("args") or {}, ensure_ascii=False)}}
+                calls = [call]
+                last_message = {"content": "", "tool_calls": calls}
             tool_calls = last_message.get("tool_calls") or []
-            if tool_calls:
-                messages.append({
-                    "role": "assistant",
-                    "content": last_message.get("content") or "",
-                    "tool_calls": tool_calls,
-                })
-                for call in tool_calls:
-                    function = call.get("function") or {}
-                    tool_name = str(function.get("name") or "")
-                    tool_args = _parse_args(function.get("arguments"))
-                    await agent_session_events.append_event(
-                        db, user_id=int(user.id), project_id=project_id,
-                        conversation_id=conversation_id, type_="assistant/tool_call",
-                        data={"tool": tool_name, "args": tool_args},
-                        turn=turn, source_kind="agent",
-                    )
-                    result = await _execute_tool(ctx, tool_name, tool_args)
-                    await agent_session_events.append_event(
-                        db, user_id=int(user.id), project_id=project_id,
-                        conversation_id=conversation_id, type_="tool/result",
-                        data={"tool": tool_name, "result": result},
-                        turn=turn, source_kind="tool", surface_op="append",
-                    )
-                    if result.get("review_plan") or result.get("proposal") or result.get("ask_user"):
-                        return await _from_tool_result(
-                            db, user=user, project_id=project_id,
-                            conversation_id=conversation_id, turn=turn,
-                            result=result, model=model or "",
-                        )
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": call.get("id") or "",
-                        "content": json.dumps(result, ensure_ascii=False, default=str)[:12000],
-                    })
-                continue
-
-            reply = str(last_message.get("content") or "").strip()
-            if reply:
+            if not tool_calls:
+                reply = str(last_message.get("content") or "").strip()
+                await _step_end(db, user, project_id, conversation_id, turn, step)
                 return await _finish(
                     db, user=user, project_id=project_id, conversation_id=conversation_id,
-                    turn=turn, reply=reply, cards=[], actions=[], model=model or "",
+                    turn=turn, reply=reply or "这次没有得出可执行的结果。",
+                    cards=[], actions=[], model=model or "",
                 )
-            break
+
+            messages.append({
+                "role": "assistant",
+                "content": last_message.get("content") or "",
+                "tool_calls": tool_calls,
+            })
+            for call in tool_calls:
+                function = call.get("function") or {}
+                signature = _call_signature(function)
+                if signature in signatures:
+                    await _step_end(db, user, project_id, conversation_id, turn, step)
+                    return await _finish(
+                        db, user=user, project_id=project_id, conversation_id=conversation_id,
+                        turn=turn, reply="这一步重复调用了同一个工具和参数，我先停下来。请确认要读哪份材料、做什么。",
+                        cards=[], actions=[], model=model or "",
+                    )
+                signatures.add(signature)
+                tool_calls_total += 1
+            results = await _execute_calls(ctx, tool_calls)
+            terminal = None
+            for call, result in zip(tool_calls, results):
+                function = call.get("function") or {}
+                tool_name = str(function.get("name") or "")
+                await agent_session_events.append_event(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id, type_="assistant/tool_call",
+                    data={"tool": tool_name, "args": _parse_args(function.get("arguments"))},
+                    turn=turn, source_kind="agent",
+                )
+                await agent_session_events.append_event(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id, type_="tool/result",
+                    data={"tool": tool_name, "result": result},
+                    turn=turn, source_kind="tool", surface_op="append",
+                )
+                if result.get("review_plan") or result.get("proposal") or result.get("ask_user"):
+                    terminal = result
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": call.get("id") or "",
+                    "content": json.dumps(result, ensure_ascii=False, default=str)[:12000],
+                })
+            await _step_end(db, user, project_id, conversation_id, turn, step)
+            if terminal is not None:
+                return await _from_tool_result(
+                    db, user=user, project_id=project_id,
+                    conversation_id=conversation_id, turn=turn,
+                    result=terminal, model=model or "",
+                )
+            continue
     except Exception as exc:  # noqa: BLE001
         logger.exception("agent runtime v2 failed")
         return await _finish(
@@ -482,10 +592,15 @@ async def run(
             cards=[], actions=[], model=model or "",
         )
 
-    return await _finish(
-        db, user=user, project_id=project_id, conversation_id=conversation_id,
-        turn=turn, reply="这次没有得出可执行的结果。可以把要求说得更具体一点。",
-        cards=[], actions=[], model=model or "",
+
+async def _step_end(
+    db: AsyncSession, user: User, project_id: int | None, conversation_id: str,
+    turn: int, step: int,
+) -> None:
+    await agent_session_events.append_event(
+        db, user_id=int(user.id), project_id=project_id,
+        conversation_id=conversation_id, type_="step/end",
+        data={"turn": turn, "step": step}, turn=turn, source_kind="system",
     )
 
 
