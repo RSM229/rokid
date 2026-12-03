@@ -35,6 +35,13 @@ from app.services import acceptance_ask_together, work_record_field_view, split_
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+
+def _required_record_permission(record_type: str) -> str | None:
+    """记录类型对应的“专业能力”；建档不检查，提交/审批才检查。"""
+    from app.services.agent_review_execute import RECORD_PERMISSIONS
+
+    return RECORD_PERMISSIONS.get(str(record_type or ""))
+
 # ---- 工作记录的可见范围 ----------------------------------------------------
 # 业务口径（2026-11-27 用户确认）：工作记录是**个人台账**，默认只有创建人本人
 # 能看。项目内共享的是文书与项目资料库，不是工作记录。
@@ -986,6 +993,14 @@ async def submit_work_record(
     approver_rows = await project_members_with_permission(
         db, project_id, "document_approve"
     )
+    required_permission = _required_record_permission(record.record_type)
+    if required_permission:
+        capable = [
+            (member, member_user) for member, member_user in approver_rows
+            if member_user.has_permission(required_permission)
+        ]
+        if capable:
+            approver_rows = capable
     await upsert_action_items(
         db,
         project_id=project_id,
@@ -1040,6 +1055,13 @@ async def approve_work_record(
     record = await _get_project_record(db, project_id, record_id)
     if record.status != WorkRecordStatus.SUBMITTED.value:
         raise HTTPException(400, f"仅已提交状态可审批，当前状态「{record.status}」")
+    required_permission = _required_record_permission(record.record_type)
+    if required_permission and not user.has_permission(required_permission):
+        raise HTTPException(
+            403,
+            f"审批“{record.record_type}”记录需要 {required_permission} 专业能力；"
+            "请转交具备该能力的审批人",
+        )
     await _validate_record_ready(db, record)
     record.status = WorkRecordStatus.APPROVED.value
     record.approved_by = user.id
@@ -1087,6 +1109,13 @@ async def reject_work_record(
     record = await _get_project_record(db, project_id, record_id)
     if record.status != WorkRecordStatus.SUBMITTED.value:
         raise HTTPException(400, f"仅已提交状态可驳回，当前状态「{record.status}」")
+    required_permission = _required_record_permission(record.record_type)
+    if required_permission and not user.has_permission(required_permission):
+        raise HTTPException(
+            403,
+            f"驳回“{record.record_type}”记录需要 {required_permission} 专业能力；"
+            "请转交具备该能力的审批人",
+        )
     record.status = WorkRecordStatus.REJECTED.value
     record.reject_reason = req.reason.strip()
     record.approved_by = user.id
