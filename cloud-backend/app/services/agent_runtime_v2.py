@@ -133,11 +133,10 @@ def _fallback_schema(spec: agent_tools.ToolSpec) -> dict[str, Any]:
     return _tool_schema(spec.name, spec.desc, properties, required)
 
 
-def _available_schemas(user: User, *, step: int, has_attachments: bool) -> list[dict[str, Any]]:
-    """按 step 暴露工具：DSH ToolStep 的等价实现。"""
-    names = set(READ_CONCURRENCY) | {"ask_user", "final"}
-    if (not has_attachments) or step >= 1:
-        names |= PROPOSAL_TOOLS
+def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = False) -> list[dict[str, Any]]:
+    """能力可见性：只按权限过滤；step/attachments 仅为调用兼容，不参与策略。"""
+    _ = step, has_attachments
+    names = set(V2_TOOLS)
     schemas: list[dict[str, Any]] = []
     seen: set[str] = set()
     for spec in agent_tools.TOOLS:

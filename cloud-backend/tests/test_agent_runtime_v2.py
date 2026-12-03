@@ -97,18 +97,18 @@ class RuntimeV2Test(unittest.TestCase):
             self.assertEqual(row.kind, "hazard")
         self._run(inner)
 
-    def test_tool_visibility_is_step_scoped(self):
+    def test_tool_visibility_is_permission_only(self):
         user = SimpleNamespace(id=7, has_permission=lambda permission: True)
         step0 = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
             user, step=0, has_attachments=True)}
         step1 = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
             user, step=1, has_attachments=True)}
-        self.assertIn("attachment_read_table", step0)
-        self.assertNotIn("proposal_create_work_records", step0)
-        self.assertIn("proposal_create_work_records", step1)
         no_attachments = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
             user, step=0, has_attachments=False)}
-        self.assertIn("proposal_create_work_records", no_attachments)
+        for names in (step0, step1, no_attachments):
+            self.assertIn("attachment_read_table", names)
+            # 破坏验证：旧的“step 0 不给 proposal / 无附件才给 proposal”已被删除。
+            self.assertIn("proposal_create_work_records", names)
 
     def test_tool_metadata_has_concurrency_and_output_schema(self):
         read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
