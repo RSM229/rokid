@@ -5,6 +5,7 @@ import { getCached, CACHE_KEYS, invalidateCache } from '../../services/cache'
 import { requireLogin } from '../../utils/guard'
 import { themed } from '../../utils/theme'
 import { ensurePrivacy } from '../../utils/privacy'
+import { uploadImage } from '../../services/upload'
 
 // 获取北京时间
 function beijingNow(): Date {
@@ -1496,10 +1497,28 @@ Page(themed({
     if (!modal.confirm) return
     const note = String(modal.content || '').trim()
     if (!note) return
+    let imageUrls: string[] = []
+    try {
+      const chosen = await wx.chooseMedia({
+        count: 9,
+        mediaType: ['image'],
+        sourceType: ['camera', 'album'],
+      })
+      for (const file of chosen.tempFiles) {
+        const uploaded = await uploadImage<{ url?: string }>(file.tempFilePath, {})
+        if (uploaded?.url) imageUrls.push(uploaded.url)
+      }
+    } catch (error) {
+      const message = String((error as any)?.errMsg || (error as Error).message || '')
+      if (!/cancel/i.test(message)) {
+        wx.showModal({ title: '照片上传失败', content: message, showCancel: false })
+        return
+      }
+    }
     try {
       await request(`/work-record/${detail.id}/rectification/respond`, {
         method: 'POST',
-        data: { note, image_urls: [] },
+        data: { note, image_urls: imageUrls },
       })
       wx.showToast({ title: '已提交，等待复查', icon: 'success' })
       await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
@@ -1507,6 +1526,13 @@ Page(themed({
       wx.showModal({ title: '回复失败', content: (error as Error).message, showCancel: false })
     }
   },
+  previewRectificationPhoto(event: WechatMiniprogram.TouchEvent) {
+    const current = String(event.currentTarget.dataset.url || '')
+    const images = (this.data.detail?.content_json?.rectification?.response_images || []) as string[]
+    if (!current || !images.length) return
+    wx.previewImage({ current, urls: images })
+  },
+
   verifyRectification() {
     const detail = this.data.detail
     if (!detail || !detail.id) return

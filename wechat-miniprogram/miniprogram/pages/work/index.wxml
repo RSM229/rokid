@@ -310,6 +310,18 @@
         <button class="doc-btn" bindtap="openTypeModal">修改记录类型</button>
       </view>
 
+      <view wx:if="{{detailType === 'record' && detail.content_json && detail.content_json.rectification}}" class="detail-section">
+        <view class="detail-row"><text class="detail-label">整改状态</text><text class="detail-value">{{detail.content_json.rectification.status}}</text></view>
+        <view class="detail-row"><text class="detail-label">整改要求</text><text class="detail-value">{{detail.content_json.rectification.requirement}}</text></view>
+        <view class="detail-row"><text class="detail-label">责任人</text><text class="detail-value">{{detail.content_json.rectification.assignee_name || '-'}}</text></view>
+        <view wx:if="{{detail.content_json.rectification.response_images.length}}">
+          <view class="detail-row"><text class="detail-label">整改照片</text></view>
+          <view class="photo-grid">
+            <image wx:for="{{detail.content_json.rectification.response_images}}" wx:key="*this" src="{{item}}" mode="aspectFill" style="width:120rpx;height:120rpx;margin:8rpx;border-radius:8rpx;" bindtap="previewRectificationPhoto" data-url="{{item}}"/>
+          </view>
+        </view>
+      </view>
+
       <view wx:if="{{detailType === 'record'}}" class="doc-btn-row">
         <button wx:if="{{!detail.content_json || !detail.content_json.rectification || detail.content_json.rectification.status === '已闭环'}}" class="doc-btn ghost" bindtap="startRectification">发起整改</button>
         <button wx:if="{{detail.content_json && detail.content_json.rectification && (detail.content_json.rectification.status === '待整改' || detail.content_json.rectification.status === '整改中')}}" class="doc-btn ghost" bindtap="respondRectification">回复整改</button>
