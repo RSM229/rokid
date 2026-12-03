@@ -1474,6 +1474,10 @@ Page(themed({
       content: '',
     } as any) as any
     const deadline = deadlineModal.confirm ? String(deadlineModal.content || '').trim() : ''
+    if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+      wx.showModal({ title: '期限格式错误', content: '请使用 YYYY-MM-DD，例如 2026-12-08', showCancel: false })
+      return
+    }
     try {
       await request(`/work-record/${detail.id}/rectification`, {
         method: 'POST',

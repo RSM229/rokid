@@ -42,6 +42,15 @@ def _required_record_permission(record_type: str) -> str | None:
 
     return RECORD_PERMISSIONS.get(str(record_type or ""))
 
+
+def _validate_optional_date(value: str | None, label: str) -> None:
+    if not value:
+        return
+    try:
+        date.fromisoformat(value.strip())
+    except ValueError as exc:
+        raise HTTPException(400, f"{label}格式应为 YYYY-MM-DD") from exc
+
 # ---- 工作记录的可见范围 ----------------------------------------------------
 # 业务口径（2026-11-27 用户确认）：工作记录是**个人台账**，默认只有创建人本人
 # 能看。项目内共享的是文书与项目资料库，不是工作记录。
@@ -1861,6 +1870,7 @@ async def mark_record_emergency(
     reason = req.reason.strip()
     if not reason:
         raise HTTPException(400, "紧急原因不能为空")
+    _validate_optional_date(req.post_review_due, "补办期限")
     now = datetime.now().isoformat()
     record.content_json = {
         **(record.content_json or {}),
@@ -1905,6 +1915,7 @@ async def start_rectification(
     assignee = await db.get(User, req.assignee_id)
     if not member_id or not assignee or not assignee.is_active:
         raise HTTPException(400, "整改责任人必须是当前项目的有效成员")
+    _validate_optional_date(req.deadline, "整改期限")
     now = datetime.now().isoformat()
     rectification = {
         "requirement": req.requirement.strip(),
