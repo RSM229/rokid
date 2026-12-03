@@ -14,6 +14,8 @@
 
 说明：`%TEMP%\dsh-git` 实际为空目录；阶段一使用官方 `master` 的 sparse checkout，HEAD `841f76d3`。所有 DSH 行号以该 checkout 为准，不是 README 推断。
 
+说明二：`我方` 行号以当前 `HEAD` 基线为准；工作区未提交改动不参与复核。后端文件由核验脚本通过 `git show HEAD:...` 读取，避免脏工作区把行号带偏。
+
 ---
 
 ## 1. 逐函数差距表
@@ -38,7 +40,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| T1 | Codex `ToolRouter { registry, model_visible_specs }` `codex-rs/core/src/tools/router.rs:68`；`build_prompt` 注入 specs `turn.rs:1289` | `_available_schemas()` `agent_runtime_v2.py:115`；`openai_tool_schema()` `agent_tools.py:5170` | 我方有 schema，但没有“注册表 handler”和“模型可见集合”分离 | 工具可见性与可执行性耦合，难以按权限/步骤裁剪 | 采纳 Codex 分离 |
+| T1 | Codex `ToolRouter { registry, model_visible_specs }` `codex-rs/core/src/tools/router.rs:68`；`build_prompt` 注入 specs `turn.rs:1289` | `_available_schemas()` `agent_runtime_v2.py:115`；`openai_tool_schema()` `agent_tools.py:4991` | 我方有 schema，但没有“注册表 handler”和“模型可见集合”分离 | 工具可见性与可执行性耦合，难以按权限/步骤裁剪 | 采纳 Codex 分离 |
 | T2 | DSH `ToolStep` 由 `agent/pre-step` 捕获，`tools.execute({toolStep})` `agent.ts:571` | 无 | 一次性把全部 V2 工具给模型 | 模型可能过早调 `proposal_*`，工具选择噪声大 | 采纳 DSH ToolStep |
 | T3 | Codex `ToolSpec` 描述工具用途；`build_prompt` 只传 specs `turn.rs:1289` | `_SYSTEM_TEMPLATE` 里写死“先 attachment_describe…再 read_text/read_table/view_image” `agent_runtime_v2.py:33-44` | 工具指导写在 system prompt，不在工具 schema | 工具改名/增删时提示词漂移；模型看不到 per-tool 说明 | 采纳 Codex/DSH：指导归工具 |
 | T4 | DSH `contracts.ts:33-35` 明确“新增工具不鼓励加 guidance，把模型需要的信息放进 description/参数描述” | 同上 | 我方反向：system prompt 承担工具指导 | 与 DSH 设计原则冲突 | 采纳 DSH |
@@ -50,7 +52,7 @@
 | E1 | Codex `ToolRouter::build_tool_call()` 解析 `FunctionCall/CustomToolCall/ToolSearchCall` `router.rs:154` | 网关 `chat_completion_message()` 返回 `tool_calls`，runtime 自行解析 `agent_runtime_v2.py:407` | 我方只解析 OpenAI `function`，没有 custom/tool_search 分支 | 供应商/工具形态变化时接不住 | 采纳 Codex 解析分层 |
 | E2 | DSH `createSuccessResult()` 校验 `tool.output.schema` `pipeline.ts:625-627` | 无统一 output schema；handler 直接返回 dict | 工具输出无结构校验 | 模型可能拿到畸形数据继续推理 | 采纳 DSH output schema |
 | E3 | Codex `FunctionCallError::RespondToModel` 回灌 `stream_events_utils.rs:362` | `_execute_tool()` 返回 `{ok:false}`，runtime 作为 tool 消息回灌 `agent_runtime_v2.py:322` | 错误结构不统一（无 code/retryable） | 模型无法区分“参数错/权限错/暂时不可用” | 采纳 DSH/Codex 错误 envelope |
-| E4 | DSH 未知工具 `UNKNOWN_TOOL` `pipeline.ts:21` | `agent_tools.dispatch()` 未知工具返回 `_ok("不确定要执行哪个操作")` `agent_tools.py:5156` | 未知工具被当成成功文本 | 模型可能误以为工具执行成功 | 采纳显式错误 |
+| E4 | DSH 未知工具 `UNKNOWN_TOOL` `pipeline.ts:21` | `agent_tools.dispatch()` 未知工具返回 `_ok("不确定要执行哪个操作")` `agent_tools.py:4977` | 未知工具被当成成功文本 | 模型可能误以为工具执行成功 | 采纳显式错误 |
 
 ### 1.4 执行策略：并行、审批、取消、恢复
 
@@ -67,7 +69,7 @@
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
 | S1 | Codex `build_prompt(base_instructions + tools + input)` `turn.rs:1289` | `_SYSTEM_TEMPLATE` 一大段规则 + `user_content` 拼 session block `agent_runtime_v2.py:33,351` | 我方把状态/规则/上下文混在 prompt 字符串 | 提示词不可组合、不可按 step 变化 | 采纳 Codex 组装 |
-| S2 | DSH `SessionEvent` append-only、`surfaceOp`、`sourceEventSeqs` `session/types.ts:302,462,491` | `AgentSessionEvent` 有字段 `agent_session_events.py:46`，但 runtime 用 `render_context_block()` `:169` 拼字符串 | 事件是审计日志，不是模型历史真源 | surface/compact 语义没有真正进入模型上下文 | 采纳 DSH deriveMessages |
+| S2 | DSH `SessionEvent` append-only、`surfaceOp`、`sourceEventSeqs` `session/types.ts:302,462,491` | `AgentSessionEvent` 有字段 `agent_session_event.py:11`，但 runtime 用 `render_context_block()` `:169` 拼字符串 | 事件是审计日志，不是模型历史真源 | surface/compact 语义没有真正进入模型上下文 | 采纳 DSH deriveMessages |
 | S3 | DSH `system-prompt` 每次 `assemble()` 捕获 tool schema/版本 `system-prompt/README.zh.md` | 无 `request/header` 快照 | 无法复现“这一轮模型看到了哪些工具/提示” | 回归无法定位 | 采纳 request/header |
 | S4 | Codex `run_auto_compact()` `turn.rs:1155`；DSH `session/compact` replace | `compact_session()` 存在 `agent_session_events.py:212`，但 runtime 从不自动调用 | 没有预算触发 | 长会话会撞上下文 | 采纳自动 compact |
 

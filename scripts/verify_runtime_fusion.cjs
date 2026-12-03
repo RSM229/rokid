@@ -5,6 +5,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const CODEX = process.env.CODEX_DIR || 'C:/Users/NJHTR/IdeaProjects/codex';
@@ -118,7 +119,23 @@ for (const match of citations) {
     failures.push(`${key} -> unresolved file`);
     continue;
   }
-  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  // 后端引用按 HEAD 基线读，避免工作区未提交改动导致行号漂移；
+  // Codex/DSH 是独立 checkout，直接读工作区文件。
+  let lines;
+  const normalized = rawPath.replace(/\\/g, '/');
+  if (normalized.startsWith('app/')) {
+    try {
+      const out = execFileSync('git', ['-C', ROOT, 'show', `HEAD:cloud-backend/${normalized}`], {
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      lines = out.split(/\r?\n/);
+    } catch {
+      lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    }
+  } else {
+    lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  }
   if (!Number.isInteger(line) || line < 1 || line > lines.length) {
     failures.push(`${key} -> line out of range (${lines.length})`);
     continue;
