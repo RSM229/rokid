@@ -1,9 +1,26 @@
-/**
- * 小程序 Agent 进度事件纯函数（从 pages/agent/index.ts 抽出）。
- *
- * 只做事件视图/字段格式化/进度摘要，不依赖 Page、setData、wx API；
- * 轮询与页面状态仍留在页面里。
- */
+/** 合并一条进度事件：同 eventId 覆盖，按 sequence/时间排序，返回新数组与标题。 */
+export function upsertProgressEvent(
+  events: AgentProgressEventView[],
+  event: AgentProgressEventView,
+): { events: AgentProgressEventView[]; headline: string } {
+  const next = [...events]
+  const existingIndex = next.findIndex(item => item.eventId === event.eventId)
+  if (existingIndex >= 0) next[existingIndex] = { ...next[existingIndex], ...event }
+  else next.push(event)
+  next.sort((left, right) => {
+    if (left.sequence > 0 && right.sequence > 0) return left.sequence - right.sequence
+    return left.createdAt.localeCompare(right.createdAt)
+  })
+  const headline = [...next].reverse().find(item => item.status === 'running' || item.status === 'waiting')
+    || next[next.length - 1]
+  return { events: next, headline: headline?.title || '等待处理事件' }
+}
+
+/** 处理过程已耗时（秒），非负整数。 */
+export function progressElapsedSeconds(startedAt: number, now: number = Date.now()): number {
+  return Math.max(0, Math.floor((now - startedAt) / 1000))
+}
+
 export interface AgentProgressEventView {
   eventId: string
   sequence: number

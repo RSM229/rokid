@@ -1,5 +1,5 @@
 import { request, abortableRequest } from '../../services/request'
-import { progressEventView, progressScalar, type AgentProgressEventView } from '../../services/agent-progress'
+import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
@@ -1155,17 +1155,8 @@ Page(themed({
 
   upsertAgentProgressEvent(requestId: string, event: AgentProgressEventView) {
     this.updateAgentProgressMessage(requestId, message => {
-      const events = [...(message.progressEvents || [])]
-      const existingIndex = events.findIndex(item => item.eventId === event.eventId)
-      if (existingIndex >= 0) events[existingIndex] = { ...events[existingIndex], ...event }
-      else events.push(event)
-      events.sort((left, right) => {
-        if (left.sequence > 0 && right.sequence > 0) return left.sequence - right.sequence
-        return left.createdAt.localeCompare(right.createdAt)
-      })
-      const headline = [...events].reverse().find(item => item.status === 'running' || item.status === 'waiting')
-        || events[events.length - 1]
-      return { ...message, progressEvents: events, progressHeadline: headline?.title || '等待处理事件' }
+      const merged = upsertProgressEvent(message.progressEvents || [], event)
+      return { ...message, progressEvents: merged.events, progressHeadline: merged.headline }
     })
   },
 
@@ -1264,7 +1255,7 @@ Page(themed({
     progressClockTimer = setInterval(() => {
       const startedAt = this.data.messages.find(message => message.progressRequestId === requestId)?.progressStartedAt || Date.now()
       this.updateAgentProgressMessage(requestId, message => ({
-        ...message, progressElapsedSeconds: Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
+        ...message, progressElapsedSeconds: progressElapsedSeconds(startedAt),
       }))
     }, AGENT_PROGRESS_CLOCK_INTERVAL_MS) as unknown as number
   },
