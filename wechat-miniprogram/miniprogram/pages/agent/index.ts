@@ -1744,7 +1744,7 @@ Page(themed({
     this.handleLlmChat(text, userMsg)
   },
 
-  /** 多附件识别：先读水印，再交视觉模型逐张识别，文件交文档解析 */
+  /** 附件入口：runtime（可用时）→ 句柄链路（模型自选附件工具）→ legacy（仅兜底）。 */
   async sendAttachments(items: Attachment[], note: string) {
     if (runtimeAttachmentsAvailable === false) {
       // runtime 不可用时优先走句柄链路（模型用 attachment_* 工具自行读取），legacy 只做最后兜底。
@@ -1827,7 +1827,7 @@ Page(themed({
           error: (error as Error).message,
         })
         this.setData({ messages: messages.slice(0, -1), loading: false })
-        return this.sendHandleAttachments(items, note)
+        return await this.sendHandleAttachments(items, note)
       }
       this.setData({ messages: [...messages, {
         role: 'assistant', text: `附件处理失败：${(error as Error).message}`,
@@ -1894,7 +1894,7 @@ Page(themed({
         error: (error as Error).message,
       })
       this.setData({ messages: messages.slice(0, -1), loading: false })
-      return this.sendAttachmentsLegacy(items, note)
+      return await this.sendAttachmentsLegacy(items, note)
     } finally {
       this.setData({ loading: false })
       void this.loadPendingDrafts()
