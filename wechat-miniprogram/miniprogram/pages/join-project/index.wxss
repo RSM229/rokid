@@ -196,7 +196,7 @@
 }
 
 .request-title {
-  font-size: 30rpx;
+  font-size: 28rpx;
   font-weight: 600;
   color: #222;
 }
@@ -228,7 +228,7 @@
 .request-note {
   font-size: 26rpx;
   color: #666;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
 .request-note.danger {

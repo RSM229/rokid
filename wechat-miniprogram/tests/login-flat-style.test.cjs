@@ -152,7 +152,7 @@ test('模型目录不重复：同一个模型不能在选择器里出现两次',
   // 选择器一律用去重后的目录（防止以后重复维护又漏进来）
   assert.match(catalog, /export const MODEL_CATALOG_UNIQUE/)
   const agent = fs.readFileSync(path.join(root, 'pages/agent/index.ts'), 'utf8')
-  assert.match(agent, /import \{ MODEL_CATALOG_UNIQUE \}/)
+  assert.match(agent, /import \{[^}]*MODEL_CATALOG_UNIQUE[^}]*\}/)
   assert.match(agent, /const CHAT_MODELS = MODEL_CATALOG_UNIQUE/)
   assert.doesNotMatch(agent, /const CHAT_MODELS = MODEL_CATALOG\b/)
 })

@@ -69,7 +69,7 @@ test('S2-1 停止生成：请求层提供可中止请求，abort 后以 AbortErr
 })
 
 test('S2-1 停止生成：页面持有 abort 句柄，停止键只在中途 loading 时生效', () => {
-  assert.match(pageTs, /const \{ promise, abort \} = abortableRequest<AgentChatResponse>\('\/agent\/chat'/)
+  assert.match(pageTs, /const \{ promise, abort \} = abortableRequest<AgentChatResponse>\(AGENT_CHAT_ENDPOINT/)
   assert.match(pageTs, /this\.activeChatAbort = abort/)
   assert.match(pageTs, /stopGeneration\(\) \{[\s\S]{0,200}if \(!this\.data\.loading\) return/)
 })
@@ -372,14 +372,13 @@ test('S2-8 邀请码：岗位 6 选 + 有效期 7/30/90 天 + 生成后复制', 
 // 9. 按人筛选
 // ---------------------------------------------------------------------------
 
-test('S2-9 按人筛选：distinct 记录人生成选项，含各人记录条数', () => {
-  assert.match(workTs, /counts\.set\(r\.creator_id, \{ name: r\.creator_name, count: 1 \}\)/)
-  assert.match(workTs, /r\.creator_id === fid/)
+test('S2-9 工作记录为个人台账：不再按记录人筛选', () => {
+  assert.match(workTs, /工作记录是个人台账/)
+  assert.doesNotMatch(workTs, /counts\.set\(r\.creator_id/)
 })
 
-test('S2-9 按人筛选：记录卡脚显示记录人（creator_name 回显）', () => {
-  assert.match(workTs, /creator_name/)
-  assert.match(workWxml, /creator_name/)
+test('S2-9 个人台账不展示记录人筛选/creator_name', () => {
+  assert.doesNotMatch(workWxml, /creator_name/)
 })
 
 test('S2-9 按人筛选：空态区分「暂无记录」与「该成员暂无记录」', () => {
