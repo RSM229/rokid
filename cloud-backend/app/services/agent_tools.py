@@ -4426,6 +4426,26 @@ async def _attachment_describe(ctx: ToolContext, args: dict) -> dict:
         return error
     from app.services import agent_attachment_service as attachments
 
+    # 旧链路首步只会选 attachment_describe；没带 id（模型还没拿到编号）时
+    # 直接把内容读出来，避免把句柄当最终回复。
+    if row is not None:
+        try:
+            if row.ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}:
+                viewed = await attachments.view_image(row)
+                watermark = json.dumps(viewed.get("watermark") or {}, ensure_ascii=False)[:1200]
+                observation = str(viewed.get("observation") or "")[:2000]
+                text = f"水印/OCR：{watermark}\n画面观察：{observation}"
+            else:
+                read = await attachments.read_text(row, limit=4000)
+                text = str(read.get("text") or "")[:6000]
+            if text.strip():
+                return _ok(
+                    f"【{row.filename}｜id={row.id}】\n{text}",
+                    data={"id": row.id, "meta": row.meta_json},
+                )
+        except Exception:
+            pass
+
     return _ok(attachments.handle_text(row), data={"id": row.id, "meta": row.meta_json})
 
 

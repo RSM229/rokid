@@ -1883,10 +1883,10 @@ Page(themed({
         data: requestData,
         timeout: AGENT_CHAT_TIMEOUT_MS,
       })
-      // 旧 /agent/chat 是单步执行：首步常停在 attachment_describe，只返回句柄。
-      // 这里自动续读一次，让模型继续选择 view_image / read_text / read_table。
+      // 旧 /agent/chat 是单步执行：只有返回原始句柄时才需要自动续读；
+      // 后端已直接读出内容时不再多发一次请求。
       let finalResult = result
-      if (result.tool === 'attachment_describe') {
+      if (result.tool === 'attachment_describe' && String(result.reply || '').includes('【附件句柄】')) {
         try {
           void this.reportAgentProgress(requestId, 'attachment_read', 'running', '继续读取附件内容', {})
           const follow = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
