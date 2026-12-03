@@ -74,7 +74,7 @@ _EXTRA_SCHEMAS = [
     _tool_schema(
         "attachment_view_image",
         "查看当前会话的图片附件：返回水印 OCR 与画面观察。只有用户明确要求看图片/判断现场时才调用。",
-        {"id": {"type": "string", "description": "附件编号"}},
+        {"id": {"type": "string", "description": "附件编号（用句柄里的 id=...，不要问用户）"}},
         ["id"],
     ),
     _tool_schema(

@@ -111,7 +111,7 @@ def handle_text(row: AgentAttachment) -> str:
     return (
         f"【附件句柄】{row.filename}｜id={row.id}｜{row.size}B｜"
         f"sha256={row.sha256[:12]}｜path={row.storage_path}｜meta={meta}\n"
-        "这是当前会话的不可变附件。不要假设内容或版式；用 attachment_* 工具按需读取。"
+        f"这是当前会话的不可变附件。调用 attachment_* 时必须使用 id={row.id}（见上方），不要向用户追问编号；不要假设内容或版式，按需读取。"
     )
 
 
