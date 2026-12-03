@@ -939,6 +939,22 @@ class EmergencyRequest(BaseModel):
     post_review_due: str | None = None
 
 
+class RectificationRequest(BaseModel):
+    requirement: str = Field(min_length=1, max_length=4000)
+    deadline: str | None = None
+    assignee_id: int
+
+
+class RectificationRespondRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=4000)
+    image_urls: list[str] = Field(default_factory=list, max_length=9)
+
+
+class RectificationVerifyRequest(BaseModel):
+    result: str
+    note: str = Field(default="", max_length=4000)
+
+
 async def _get_project_record(
     db: AsyncSession, project_id: int, record_id: int
 ) -> WorkRecord:
@@ -1863,6 +1879,152 @@ async def mark_record_emergency(
         "record_id": record.id,
         "emergency": record.content_json["emergency"],
     }
+
+
+@router.post("/{record_id}/rectification")
+async def start_rectification(
+    record_id: int,
+    req: RectificationRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """发起整改：记录要求、期限、责任人，并给责任人发协作项。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    if record.creator_id != user.id and not user.has_permission("task_manage"):
+        raise HTTPException(403, "仅创建人或项目管理者可发起整改")
+    if record.status == WorkRecordStatus.ARCHIVED.value:
+        raise HTTPException(400, "已归档记录不能发起整改")
+    from app.models.project_member import ProjectMember
+
+    member_id = await db.scalar(select(ProjectMember.id).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id == req.assignee_id,
+        ProjectMember.left_at.is_(None),
+    ))
+    assignee = await db.get(User, req.assignee_id)
+    if not member_id or not assignee or not assignee.is_active:
+        raise HTTPException(400, "整改责任人必须是当前项目的有效成员")
+    now = datetime.now().isoformat()
+    rectification = {
+        "requirement": req.requirement.strip(),
+        "deadline": req.deadline or "",
+        "assignee_id": int(req.assignee_id),
+        "assignee_name": assignee.real_name or "",
+        "status": "待整改",
+        "created_by_id": int(user.id),
+        "created_by_name": user.real_name or "",
+        "created_at": now,
+        "history": [{
+            "action": "created", "by_id": int(user.id),
+            "by_name": user.real_name or "", "at": now,
+            "note": req.requirement.strip(),
+        }],
+    }
+    record.content_json = {**(record.content_json or {}), "rectification": rectification}
+    await db.flush()
+    from app.services.collaboration import upsert_action_items
+
+    await upsert_action_items(
+        db, project_id=project_id, sender_id=user.id,
+        recipient_ids=[int(req.assignee_id)], object_type="work_record",
+        object_id=record.id, action_type="process",
+        title=f"整改：{record.record_type}记录",
+        description=req.requirement.strip()[:200],
+        source_prefix="workflow", retire_missing=True,
+    )
+    await db.commit()
+    return {"detail": "已发起整改", "record_id": record.id, "rectification": rectification}
+
+
+@router.post("/{record_id}/rectification/respond")
+async def respond_rectification(
+    record_id: int,
+    req: RectificationRespondRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """责任方回复整改完成情况，进入待复查。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    rectification = (record.content_json or {}).get("rectification")
+    if not isinstance(rectification, dict):
+        raise HTTPException(400, "该记录没有进行中的整改")
+    if int(rectification.get("assignee_id") or 0) != int(user.id) and not user.has_permission("task_manage"):
+        raise HTTPException(403, "仅整改责任人或项目管理者可回复")
+    if rectification.get("status") not in {"待整改", "整改中"}:
+        raise HTTPException(400, f"当前整改状态「{rectification.get('status')}」不可回复")
+    now = datetime.now().isoformat()
+    rectification = {
+        **rectification,
+        "status": "待复查",
+        "responded_at": now,
+        "responded_by_id": int(user.id),
+        "responded_by_name": user.real_name or "",
+        "response_note": req.note.strip(),
+        "response_images": list(req.image_urls or [])[:9],
+        "history": [
+            *(rectification.get("history") or []),
+            {
+                "action": "responded", "by_id": int(user.id),
+                "by_name": user.real_name or "", "at": now,
+                "note": req.note.strip(),
+                "images": list(req.image_urls or [])[:9],
+            },
+        ],
+    }
+    record.content_json = {**(record.content_json or {}), "rectification": rectification}
+    from app.services.collaboration import complete_action_items
+
+    await complete_action_items(
+        db, object_type="work_record", object_id=record.id,
+        action_type="process", actor_id=user.id, detail="整改回复已提交",
+    )
+    await db.commit()
+    return {"detail": "整改回复已提交，等待复查", "record_id": record.id, "rectification": rectification}
+
+
+@router.post("/{record_id}/rectification/verify")
+async def verify_rectification(
+    record_id: int,
+    req: RectificationVerifyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """复查整改：合格→已闭环；不合格→整改中。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    rectification = (record.content_json or {}).get("rectification")
+    if not isinstance(rectification, dict):
+        raise HTTPException(400, "该记录没有进行中的整改")
+    if not user.has_permission("task_manage") and not user.has_permission("document_approve"):
+        raise HTTPException(403, "复查需要 task_manage 或 document_approve 能力")
+    if rectification.get("status") != "待复查":
+        raise HTTPException(400, f"当前整改状态「{rectification.get('status')}」不可复查")
+    if req.result not in {"合格", "不合格"}:
+        raise HTTPException(400, "复查结果只能是 合格/不合格")
+    now = datetime.now().isoformat()
+    status = "已闭环" if req.result == "合格" else "整改中"
+    rectification = {
+        **rectification,
+        "status": status,
+        "verified_at": now,
+        "verified_by_id": int(user.id),
+        "verified_by_name": user.real_name or "",
+        "verify_result": req.result,
+        "verify_note": req.note.strip(),
+        "history": [
+            *(rectification.get("history") or []),
+            {
+                "action": "verified", "by_id": int(user.id),
+                "by_name": user.real_name or "", "at": now,
+                "result": req.result, "note": req.note.strip(),
+            },
+        ],
+    }
+    record.content_json = {**(record.content_json or {}), "rectification": rectification}
+    await db.commit()
+    return {"detail": f"整改复查{req.result}", "record_id": record.id, "rectification": rectification}
 
 
 @router.get("/{record_id}/collaboration-suggestions")
