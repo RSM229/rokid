@@ -1,0 +1,69 @@
+{
+  "phase": "phase2",
+  "design_doc": "docs/agent-runtime-fusion-design.md",
+  "updated_at": "2026-12-03T12:06:00+08:00",
+  "steps": [
+    {
+      "id": 1,
+      "name": "循环与终止",
+      "status": "completed",
+      "commit": "0ef17f5",
+      "evidence": "while True + step/start/end + MAX_TOOL_CALLS/MAX_WALL_SECONDS；test_repeated_tool_call_stops_without_infinite_loop 通过"
+    },
+    {
+      "id": 2,
+      "name": "工具可见性",
+      "status": "completed",
+      "commit": "0ef17f5",
+      "evidence": "_available_schemas(step, has_attachments)；test_tool_visibility_is_step_scoped 通过"
+    },
+    {
+      "id": 3,
+      "name": "工具定义",
+      "status": "partial",
+      "commit": "0ef17f5",
+      "evidence": "schema 描述补充；system prompt 仍含 guidance；concurrency_safe/output_schema 未落到 ToolSpec"
+    },
+    {
+      "id": 4,
+      "name": "执行管道",
+      "status": "partial",
+      "commit": "0ef17f5",
+      "evidence": "读并行/写独占、错误 envelope；concluded/inbox/取消/恢复未做"
+    },
+    {
+      "id": 5,
+      "name": "流式 tool_call",
+      "status": "pending",
+      "commit": null,
+      "evidence": ""
+    },
+    {
+      "id": 6,
+      "name": "会话 surface",
+      "status": "partial",
+      "commit": "0ef17f5",
+      "evidence": "derive_history + request/header；surfaceOp/compact 未完整"
+    },
+    {
+      "id": 7,
+      "name": "纯文本统一入口",
+      "status": "pending",
+      "commit": null,
+      "evidence": ""
+    },
+    {
+      "id": 8,
+      "name": "前端统一入口",
+      "status": "pending",
+      "commit": null,
+      "evidence": ""
+    }
+  ],
+  "next": 3,
+  "pending_push": false,
+  "notes": [
+    "工作区仍有无关的 e2e 脚本/截图未跟踪文件，未纳入本提交",
+    "单测通过 7 个、跳过 1 个（真实素材不存在）"
+  ]
+}

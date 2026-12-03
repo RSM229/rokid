@@ -238,12 +238,12 @@ turn:
 
 | 步骤 | 状态 | 提交 | 证据 |
 |---|---|---|---|
-| 1 循环与终止 | 已完成 | 本轮提交 | `while True` + `step/start/end` + 安全上限；单测通过 |
-| 2 工具可见性 | 已完成 | 本轮提交 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
-| 3 工具定义 | 部分 | 本轮提交 | schema 描述已补；system prompt 仍承载 guidance |
-| 4 执行管道 | 部分 | 本轮提交 | 读并行/写独占、错误 envelope；concluded/inbox/取消未做 |
+| 1 循环与终止 | 已完成 | 0ef17f5 | `while True` + `step/start/end` + 安全上限；单测通过 |
+| 2 工具可见性 | 已完成 | 0ef17f5 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
+| 3 工具定义 | 部分 | 0ef17f5 | schema 描述已补；system prompt 仍承载 guidance |
+| 4 执行管道 | 部分 | 0ef17f5 | 读并行/写独占、错误 envelope；concluded/inbox/取消未做 |
 | 5 流式 tool_call | 待开始 | - | - |
-| 6 会话 surface | 部分 | 本轮提交 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |
+| 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |
 | 7 纯文本统一入口 | 待开始 | - | - |
 | 8 前端统一入口 | 待开始 | - | - |
 
