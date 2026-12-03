@@ -1,17 +1,4 @@
-"""照片水印识别（OCR）。
 
-工作台上传的现场照片可能已带第三方水印（今日水印相机 / 工程相机等）。
-不同相机的水印字段名、顺序、排版都不一样，所以这里不做「字段名白名单」：
-
-1. 通用抽取所有「标签: 值」/「标签 + 下一行值」，原文保留在 ``labeled_items``；
-2. 只对「类型」做正则识别：时间、天气、经纬度、地址；
-3. 需要落到业务字段时，按省统表字段表（record_field_spec）做名称匹配，
-   匹配不到也保留原文，交给上层或模型按上下文映射。
-
-- 上传链路（/media/images）用识别结果回填记录字段（请求未提供时才回填）。
-- 独立接口（/media/watermark/recognize）供工作台"先识别一下"预览。
-- 未安装 OCR 时优雅降级（available=False），不阻塞上传。
-"""
 from __future__ import annotations
 
 import asyncio
@@ -28,7 +15,7 @@ from app.services import record_field_spec
 
 logger = logging.getLogger(__name__)
 
-# OCR 前把大图等比压到该边长以内；小图适当放大，避免水印小字漏识别。
+
 _MAX_SIDE = 1600
 _MIN_SIDE = 900
 _MIN_SCORE = 0.35
@@ -38,7 +25,7 @@ _engine_lock = threading.Lock()
 
 
 def _get_engine():
-    """懒加载 RapidOCR 单例；未安装返回 None。"""
+
     global _engine
     if _engine is None:
         with _engine_lock:
@@ -53,7 +40,7 @@ def _get_engine():
 
 
 def _preprocess(image_bytes: bytes):
-    """解码并按需缩放，返回 BGR ndarray 供 OCR；解码失败返回 None。"""
+
     import cv2
     import numpy as np
 
@@ -69,15 +56,15 @@ def _preprocess(image_bytes: bytes):
         scale = 1.0
     if scale != 1.0:
         img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
-    arr = np.asarray(img)[:, :, ::-1]  # RGB -> BGR
+    arr = np.asarray(img)[:, :, ::-1]
     return np.ascontiguousarray(arr)
 
 
-# ---------------------------------------------------------------- 类型正则
+
 
 _DT_RE = re.compile(
     r"(20\d{2})\s*[年./\-]\s*(\d{1,2})\s*[月./\-]\s*(\d{1,2})\s*日?"
-    # OCR 常把日期与时间粘连（"2026-10-1909:32:05"），分隔符允许为空
+
     r"(?:[\sT]*(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?)?"
 )
 _WEATHER_RE = re.compile(
@@ -86,19 +73,22 @@ _WEATHER_RE = re.compile(
 _TEMP_RE = re.compile(r"([-+]?\d{1,2})\s*[℃°]")
 _GPS_RE = re.compile(r"([01]?\d{1,2}\.\d{3,})\s*[,，]\s*([01]?\d{1,2}\.\d{3,})")
 _SEP_RE = re.compile(r"^\s*([^:：]{1,28})\s*[:：]\s*(.*)$")
-# 地址行：含行政区划/道路关键词
+
 _ADDR_RE = re.compile(
     r"(省|市|区|县|镇|乡|街道|路|大道|街|巷|村|大厦|广场|工地|项目|标段|栋|号楼|隧道|桥)"
 )
 
-# 「概念」别名：这些是跨表单的通用语义，不是某一家水印的字段名。
-# 任意其它标签都不会丢，会原样进入 labeled_items。
+
+
 _SEMANTIC_ALIASES = {
     "项目": "project_name", "工程": "project_name", "项目名称": "project_name",
     "工程名称": "project_name", "建设项目": "project_name", "工程名称简称": "project_name",
-    # 🔴 2026-11-04 用户明确：「单位工程」「施工区域」是施工部位，不是项目名/独立区域
+
     "单位工程": "section", "单位工程名称": "section",
     "施工区域": "section", "施工区域名称": "section",
+
+
+    "工区域": "section", "拖工内容": "content",
     "位置": "location", "地点": "location", "地址": "location",
     "施工地点": "location", "拍摄地点": "location",
     "拍摄时间": "taken_at", "拍照时间": "taken_at", "时间": "taken_at",
@@ -114,13 +104,13 @@ _SEMANTIC_ALIASES = {
     "建设单位名称": "owner_unit", "施工单位名称": "construction_unit",
     "部位": "section", "施工部位": "section",
     "危大名称": "hazard_name", "危大工程名称": "hazard_name",
-    # 2026-11-09 工程影像分类：水印相机的「内容/工序」字段，供归类引擎消费
+
     "内容": "content", "施工内容": "content", "工序": "content", "工序对象": "content",
     "备注": "remark",
     "项目简称": "project_name",
 }
 
-# 无冒号时，靠「标签后缀」判断下一行是否为值。只是排版启发式，不是字段白名单。
+
 _LABEL_SUFFIXES = (
     "名称", "单位", "人员", "时间", "日期", "地点", "位置", "地址", "部位",
     "区域", "天气", "气温", "编号", "内容", "类型", "数量", "规格", "厂家",
@@ -139,14 +129,14 @@ def _clean_line(raw: str) -> str:
 def _norm_label(value: str) -> str:
     text = str(value or "").strip().lower()
     text = text.replace("（", "(").replace("）", ")")
-    # OCR 经常在中文标签内部插入空格（如“监 理单位”）。字段匹配时
-    # 空白不承载语义，应与冒号、分隔点一样统一去除；原始标签仍保存在证据中。
+
+
     text = re.sub(r"[\s:：·•,，.。;；/\\_\-—]+", "", text)
     return text.replace("(盖章)", "")
 
 
 def _schema_index() -> dict[str, str]:
-    """省统表字段表的「标签 → canonical」索引（数据驱动，不手写字段名）。"""
+
     global _SCHEMA_INDEX
     if _SCHEMA_INDEX is None:
         from app.services import form_contracts, form_registry
@@ -166,7 +156,7 @@ def _schema_index() -> dict[str, str]:
 
 
 def _prefix_keys() -> list[str]:
-    """可用于「无分隔符标签」切分的已知标签，长标签优先。"""
+
     global _PREFIX_KEYS
     if _PREFIX_KEYS is None:
         keys = set(_SEMANTIC_ALIASES) | set(_schema_index())
@@ -175,7 +165,7 @@ def _prefix_keys() -> list[str]:
 
 
 def _split_known_prefix(text: str) -> tuple[str, str] | None:
-    """无冒号时按已知标签前缀切分，如「危大名称脚手架工程」。"""
+
     norm = _norm_label(text)
     if not norm:
         return None
@@ -201,10 +191,7 @@ def _best_containment(norm: str, index: dict[str, str]) -> str | None:
 
 
 def match_form_field(label: str, form_code: str | None = None) -> str | None:
-    """把任意水印标签匹配到业务字段 canonical。
 
-    优先目标表单的字段表，其次全量字段表；匹配不到返回 None，原文仍会保留。
-    """
     norm = _norm_label(label)
     if not norm:
         return None
@@ -234,13 +221,13 @@ def match_form_field(label: str, form_code: str | None = None) -> str | None:
     return _best_containment(norm, index)
 
 
-# ---------------------------------------------------------------- 字段抽取
+
 
 def _valid_label(label: str) -> bool:
     text = label.strip(" \t-—·•")
     if not (1 <= len(text) <= 28):
         return False
-    # OCR 可能在中文标签内部插入空格；后续 _norm_label 会统一归一化。
+
     if re.search(r"https?$", text, re.IGNORECASE):
         return False
     if _DT_RE.search(text) or _GPS_RE.search(text):
@@ -290,19 +277,7 @@ def _weather_text(line: str) -> str:
 
 
 def _infer_split_project_name(clean: list[str]) -> tuple[str, set[int]]:
-    """Recover a title that OCR split across two adjacent watermark lines.
 
-    Some watermark cameras render the project title over two lines without a
-    ``项目名称：`` label, for example::
-
-        广东省中西医结合应急救治
-        中心项目
-
-    Treating the second line as a field label would silently attach the next
-    line (often the supervising company) to it. This layout rule only proposes
-    a title when a project/engineering suffix line and its preceding text form
-    one plausible Chinese title; all other watermark fields remain generic.
-    """
     for index in range(1, len(clean)):
         current = clean[index].strip()
         previous = clean[index - 1].strip()
@@ -324,10 +299,7 @@ def _infer_split_project_name(clean: list[str]) -> tuple[str, set[int]]:
 
 
 def parse_watermark_fields(lines: list[str]) -> dict:
-    """从 OCR 文本行抽取水印字段（纯函数，可单测）。
 
-    任意 ``标签: 值`` 都会进入 ``labeled_items``，不会因为不在白名单里被丢掉。
-    """
     fields: dict = {}
     clean: list[str] = []
     for raw in lines:
@@ -378,7 +350,7 @@ def parse_watermark_fields(lines: list[str]) -> dict:
                 pairs.append(split)
                 labeled_items.append({"label": split[0], "value": split[1]})
 
-    # 标签 → 业务字段：字段表匹配，不覆盖已有值
+
     for label, value in pairs:
         if not value:
             continue
@@ -386,7 +358,7 @@ def parse_watermark_fields(lines: list[str]) -> dict:
         if canonical and canonical not in fields:
             fields[canonical] = value
 
-    # 拍摄时间：优先标签值，其次任意一行的日期时间
+
     taken_raw = str(fields.get("taken_at") or "")
     taken_match = _DT_RE.search(taken_raw) if taken_raw else None
     if taken_match is None:
@@ -399,7 +371,7 @@ def parse_watermark_fields(lines: list[str]) -> dict:
         if iso:
             fields["taken_at"] = iso
 
-    # 天气
+
     if not fields.get("weather"):
         for text in clean:
             weather = _weather_text(text)
@@ -411,7 +383,7 @@ def parse_watermark_fields(lines: list[str]) -> dict:
         if weather:
             fields["weather"] = weather
 
-    # 经纬度
+
     if "lat" not in fields:
         for text in clean:
             matched = _GPS_RE.search(text)
@@ -423,13 +395,28 @@ def parse_watermark_fields(lines: list[str]) -> dict:
                 fields["lat"], fields["lon"] = lat, lon
                 break
 
-    # 无标签地址：只取没有被当作标签值的独立行
+
     if not fields.get("location"):
         candidates: list[str] = []
+
+
+        used_values = {
+            _norm_label(value) for _label, value in pairs if value
+        } | {
+            _norm_label(fields.get(key) or "")
+            for key in ("project_name", "section", "content", "supervision_unit",
+                        "construction_unit", "owner_unit", "inspector")
+        }
+
+        _ORG_LINE_RE = re.compile(r"公司|单位|集团|工厂|厂$|监理部|项目部|经理部|盖章")
         for index, text in enumerate(clean):
             if index in consumed or _SEP_RE.match(text) or _DT_RE.search(text):
                 continue
             if _WEATHER_RE.search(text):
+                continue
+            if _ORG_LINE_RE.search(text):
+                continue
+            if _norm_label(text) in used_values:
                 continue
             if _ADDR_RE.search(text):
                 candidates.append(text)
@@ -443,12 +430,7 @@ def parse_watermark_fields(lines: list[str]) -> dict:
 
 
 async def recognize_watermark(image_bytes: bytes) -> dict:
-    """识别图片上的水印文字并抽取字段。
 
-    返回：
-        {"available": bool, "recognized": bool, "fields": {...},
-         "labeled_items": [...], "unmapped_labels": [...], "lines": [...], "reason": str?}
-    """
     engine = _get_engine()
     if engine is None:
         return {"available": False, "recognized": False, "fields": {}, "labeled_items": [],
@@ -476,7 +458,7 @@ async def recognize_watermark(image_bytes: bytes) -> dict:
                 continue
             if text and score >= _MIN_SCORE:
                 rows.append((top, left, str(text)))
-    # 按阅读顺序排；RapidOCR 默认顺序不保证从上到下，标签/值配对会错位
+
     rows.sort(key=lambda row: (round(row[0] / 12), row[1]))
     lines = [text for _top, _left, text in rows]
 

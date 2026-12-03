@@ -1,4 +1,4 @@
-"""Normalize user-entered Chinese and ISO date/time values for local records."""
+
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
@@ -35,13 +35,13 @@ _CHINESE_DATE = re.compile(
     r"(?P<year>20\d{2})\s*年\s*(?P<month>\d{1,2})\s*月\s*"
     r"(?P<day>\d{1,2})\s*日?"
 )
-# 2026/11/27、2026.11.27、2026-11-27 都要认：计划里用户原话经常是斜杠格式，
-# 之前只认 ISO 和「年月日」，斜杠直接判成「日期时间格式无法识别」。
+
+
 _DATE_ANY = re.compile(
     r"(?P<year>20\d{2})\s*[-/.年]\s*(?P<month>\d{1,2})\s*[-/.月]\s*"
     r"(?P<day>\d{1,2})\s*日?"
 )
-# 「17.57分」「17．57分」：点号当时间分隔符（只在后面跟「分」时才认，避免误伤小数）
+
 _DOT_TIME = re.compile(r"(?<!\d)([01]?\d|2[0-3])\s*[.．]\s*([0-5]\d)(?=\s*分)")
 
 
@@ -83,7 +83,7 @@ def _period_hour(hour: int, period: str | None) -> int | None:
             return 12
         if 1 <= hour <= 11:
             return hour + 12
-        # 「下午17:57」这种已经是 24 小时制的说法，不能再加 12
+
         return hour if 13 <= hour <= 23 else None
     return hour if hour <= 23 else None
 
@@ -106,7 +106,7 @@ def _clock(
 
 
 def parse_local_date(value: Any, *, today: date | None = None) -> date | None:
-    """Parse ISO/Chinese dates and explicit relative day labels."""
+
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
@@ -136,7 +136,7 @@ def parse_local_date(value: Any, *, today: date | None = None) -> date | None:
 
 
 def parse_local_datetime(value: Any, event_date: Any = None) -> datetime | None:
-    """Parse a local datetime, combining time-only values with the event date."""
+
     if isinstance(value, datetime):
         return value.replace(tzinfo=None) if value.tzinfo else value
     text = str(value or "").strip()
@@ -193,37 +193,32 @@ def parse_local_datetime(value: Any, event_date: Any = None) -> datetime | None:
 
 
 def normalize_datetime_value(value: Any, event_date: Any = None) -> str | None:
-    """Return the canonical local ``YYYY-MM-DD HH:MM`` form value."""
+
     parsed = parse_local_datetime(value, event_date)
     return parsed.isoformat(sep=" ", timespec="minutes") if parsed else None
 
 
 def extract_clock(text: str) -> str | None:
-    """从任意文本里取第一个钟点（16:41 / 16时41分 / 下午4点41）。
 
-    只做时间识别，不判断它属于哪个业务字段；字段归属由调用方/模型决定。
-    """
-    match = re.search(
-        r"(上午|下午|晚上|中午|凌晨|早上|今晚|今夜)?\s*(?<!\d)([01]?\d|2[0-3])"
-        r"\s*(?:[:：]|时|点)\s*([0-5]?\d)?\s*分?",
-        _fix_dot_time(text),
-    )
-    if not match:
-        return None
-    period = match.group(1) or ""
-    if period in {"今晚", "今夜"}:
-        period = "晚上"
-    hour = int(match.group(2))
-    minute = int(match.group(3) or 0)
-    if period in {"下午", "晚上"} and hour < 12:
-        hour += 12
-    elif period == "凌晨" and hour == 12:
-        hour = 0
-    return f"{hour:02d}:{minute:02d}"
+    fixed = _fix_dot_time(text)
+    for match in _TIME_TOKEN.finditer(fixed):
+
+
+        if not re.search(r"[:：点时]", match.group(0)):
+            continue
+        hour_start = match.start("hour")
+        if hour_start > 0 and fixed[hour_start - 1].isdigit():
+            continue
+        parsed = _clock(match)
+        if parsed is None:
+            continue
+        clock, _period = parsed
+        return clock.strftime("%H:%M")
+    return None
 
 
 def normalize_time_value(value: Any, event_date: date | None = None) -> str | None:
-    """把一个时间表达统一成 ``HH:MM``（区间取开始时刻）。"""
+
     text = str(value or "").strip()
     if not text:
         return None
@@ -238,7 +233,7 @@ def normalize_time_value(value: Any, event_date: date | None = None) -> str | No
 
 
 def extract_explicit_time_range(text: str, event_date: date | None = None) -> dict[str, str]:
-    """Extract explicit time ranges and explicitly-labelled single endpoints."""
+
     if not text:
         return {}
     range_pattern = re.compile(
@@ -249,7 +244,7 @@ def extract_explicit_time_range(text: str, event_date: date | None = None) -> di
     for match in range_pattern.finditer(text):
         start_raw = match.group("start")
         end_raw = match.group("end")
-        # Do not interpret ordinary numeric ranges such as楼层 or轴线 as times.
+
         if not re.search(r"点|时|[:：]|" + _PERIODS, start_raw + end_raw):
             continue
         start_result = _clock(match, prefix="start_")

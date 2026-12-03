@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-# 仓库搬迁后统一用相对路径推导后端根，不再依赖 pytest 的 rootdir 注入
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.services import agent_request_plan as planner
@@ -237,3 +237,93 @@ def test_degraded_plan_can_be_enriched_with_explicit_user_times():
     assert values["record_date"]
     assert plan["degraded"] is True
     assert plan["write_allowed"] is False
+
+
+def test_turn_is_normalized_and_directive_facts_are_dropped():
+    plan = planner.normalize_candidate({
+        "intent": "create_record",
+        "actions": ["record_work"],
+        "record_type": "验收",
+        "turn": {
+            "kind": "instruct",
+            "directives": [
+                {"name": "use_watermark"}, {"name": "按水印内容帮我整理"},
+            ],
+            "field_answers": [{"field": "acceptance_type", "value": "隐蔽工程"}],
+            "confirmation": "false",
+            "write_now": False,
+            "stop_optional": True,
+        },
+        "facts": [
+            {"field": "work_content", "value": "按水印内容帮我整理"},
+            {"field": "section", "value": "大兴路"},
+        ],
+    })
+    assert plan["turn"]["kind"] == "instruct"
+    assert plan["turn"]["directives"] == [
+        "use_watermark", "按水印内容帮我整理", "stop_optional",
+    ]
+    assert plan["turn"]["stop_optional"] is True
+    assert plan["turn"]["confirmation"] is False
+    values = {item["field"]: item["value"] for item in plan["facts"]}
+    assert "work_content" not in values
+    assert values["section"] == "大兴路"
+    assert values["acceptance_type"] == "隐蔽工程"
+
+
+def test_turn_field_answers_are_merged_into_facts():
+    plan = planner.normalize_candidate({
+        "intent": "create_record",
+        "actions": ["record_work"],
+        "record_type": "验收",
+        "turn": {
+            "kind": "field_answer",
+            "field_answers": [
+                {"field": "supervision_conclusion", "value": "验收合格",
+                 "source_span": "验收合格"},
+            ],
+        },
+        "facts": [],
+    })
+    values = {item["field"]: item["value"] for item in plan["facts"]}
+    assert values["supervision_conclusion"] == "验收合格"
+    assert plan["turn"]["kind"] == "field_answer"
+
+
+def test_turn_accepts_dict_field_answers_and_string_directive():
+    turn = planner.normalize_turn({
+        "kind": "field_answer",
+        "field_answers": {"acceptance_type": "隐蔽工程"},
+        "directives": "reorganize",
+    })
+    assert turn["field_answers"][0]["field"] == "acceptance_type"
+    assert turn["field_answers"][0]["value"] == "隐蔽工程"
+    assert turn["directives"] == ["reorganize"]
+
+
+def test_invalid_turn_degrades_to_empty_contract():
+    turn = planner.normalize_turn({
+        "kind": "乱写", "directives": {"oops": 1}, "field_answers": "不是列表",
+    })
+    assert turn["kind"] == ""
+    assert turn["directives"] == []
+    assert turn["field_answers"] == []
+    assert turn["write_now"] is False
+    assert turn["stop_optional"] is False
+
+    assert planner.has_turn_judgement(turn) is False
+    assert planner.has_turn_judgement({}) is False
+    assert planner.has_turn_judgement(None) is False
+
+
+def test_turn_judgement_recognises_real_signals():
+    assert planner.has_turn_judgement({"kind": "control"}) is True
+    assert planner.has_turn_judgement({"write_now": True}) is True
+    assert planner.has_turn_judgement({"stop_optional": True}) is True
+    assert planner.has_turn_judgement({
+        "field_answers": [{"field": "start_time", "value": "16:30"}],
+    }) is True
+
+    assert planner.has_turn_judgement({
+        "kind": "instruct", "write_now": False, "stop_optional": False,
+    }) is True

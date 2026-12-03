@@ -1,9 +1,4 @@
-"""2026-12-01 三处修复的回归用例。
 
-1. 对话指令/确认句不得写进表式业务栏（自检结论等）；
-2. 与照片水印同源的项目名不得覆盖水印定位字段，且项目视图要补齐；
-3. 带图修订轮证据必须带下划线字段名（前端修复，后端验收键）。
-"""
 import sys
 
 sys.path.insert(0, "D:/rokid/rokid/cloud-backend")
@@ -35,6 +30,40 @@ def test_dialog_instruction_not_filled_into_form_field():
     )
     fields = plan["items"][0]["fields"]
     assert "self_check_conclusion" not in fields
+
+
+def test_instruction_turn_keeps_only_named_field_answers():
+
+    plan = agent_item_plan.build_item_plan(
+        facts=[
+            {"field": "self_check_conclusion",
+             "value": "对，这是10月27日下午4点半拍的，按水印内容帮我整理",
+             "source": "user_message_model"},
+            {"field": "acceptance_type", "value": "隐蔽工程",
+             "source": "user_message_model"},
+        ],
+        evidence=EVIDENCE, record_type="验收", record_type_confidence=0.9,
+        action_ids=["record_work"],
+        turn={"kind": "instruct", "directives": ["use_watermark"],
+              "field_answers": [{"field": "acceptance_type", "value": "隐蔽工程"}]},
+    )
+    fields = plan["items"][0]["fields"]
+    assert "self_check_conclusion" not in fields
+    assert fields["acceptance_type"]["value"] == "隐蔽工程"
+
+
+def test_field_answer_turn_without_facts_still_fills_field():
+
+    plan = agent_item_plan.build_item_plan(
+        facts=[{"field": "self_check_conclusion", "value": "符合要求",
+                "source": "user_message_model"}],
+        evidence=EVIDENCE, record_type="验收", record_type_confidence=0.9,
+        action_ids=["record_work"],
+        turn={"kind": "field_answer",
+              "field_answers": [{"field": "self_check_conclusion", "value": "符合要求"}]},
+    )
+    fields = plan["items"][0]["fields"]
+    assert fields["self_check_conclusion"]["value"] == "符合要求"
 
 
 def test_short_answer_still_filled():

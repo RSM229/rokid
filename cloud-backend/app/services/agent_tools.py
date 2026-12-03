@@ -1,23 +1,4 @@
-"""智能体（「聊天即操作」）工具注册表 —— P1 核心闭环。
 
-设计要点
---------
-1. **目录即契约**：LLM 只负责「选工具 + 抽参数」，权限校验、参数校验、落库、审计
-   全部在服务端完成。前端不做任何业务判断。
-2. **权限同口径**：每个工具声明 ``permission``，校验走 ``User.has_permission``，
-   与页面端点完全一致，不存在第二套权限逻辑。
-3. **风险分级**：``read`` 直接执行；``write``（创建类）直接执行并回执卡片 +
-   可撤销；``destructive`` 仅 `undo_last_action` 使用，且只回滚本用户经聊天创建的
-   对象（24 小时内），不做任意删除。
-4. **可撤销**：每次写操作落 ``SecurityAudit(action='agent_write')``，记录
-   ``{entity, id, tool}``；``undo_last_action`` 据此回滚，并写 ``agent_undo`` 审计。
-5. **不确定就问**：参数不足返回 ``need_more``（缺失字段中文标签），由聊天追问。
-
-返回结构（统一的 ToolResult 字典）
----------------------------------
-``{"ok": bool, "reply": str, "card": dict|None, "cards": list, "actions": list,
-   "need_more": list[str], "undo": dict|None, "data": dict}``
-"""
 from __future__ import annotations
 
 import json
@@ -58,10 +39,10 @@ from app.services.time_normalization import parse_local_datetime
 
 logger = logging.getLogger(__name__)
 
-# 记录类型来自统一业务目录；「待定」只作为仍待用户确认的草稿状态。
+
 RECORD_TYPES = tuple(agent_request_plan.RECORD_TYPES) + ("待定",)
 
-# 省统表 11 类记录 → 友好名（供 LLM 选表；文案与 form_registry 一致）
+
 PROVFORM_CHOICES = (
     ("gd_b_212_pangzhan", "旁站监理记录"),
     ("gd_b_213_pingxing", "平行检验记录"),
@@ -76,9 +57,9 @@ PROVFORM_CHOICES = (
     ("anquan_jianli_rizhi", "安全监理日志"),
 )
 
-# 页面别名词典：navigate 工具据此把「打开XX」映射到小程序页面。
-# 🔴 2026-10-26：与前端工作台指令表对齐（前端 matchCommand 的自由文本路由将退役，
-# 自然语言「打开某页」统一由本词典决定）。新增页面时两边同步。
+
+
+
 _PAGE_ALIASES = {
     "工作记录": "/pages/work/index",
     "记录": "/pages/work/index",
@@ -118,29 +99,32 @@ _PAGE_ALIASES = {
 
 @dataclass
 class ToolContext:
-    """工具执行上下文（由路由层构造，工具内不做权限判断）。"""
+
 
     db: AsyncSession
     user: User
     project_id: int | None = None
     project: Project | None = None
     message: str = ""
-    # 随消息发送的素材文本（图片交给视觉模型/水印 OCR 后的识别结果）。
-    # 含水印原文，验收子类型等关键字段可从中按词命中，不必再追问用户。
+
+
     material: str = ""
-    # 随消息上传后的服务端媒体地址（相对路径，如 /uploads/...）。
-    # 模型看不到图片本身，无法自行填「举牌验收照片」等照片栏——
-    # 这里把用户发的图交给工具层，由服务端映射进记录照片字段，
-    # 否则照片必填项永远缺失、验收等记录永远建不出
-    # （2026-11-09/11-10 生产实测：用户明明发了图仍卡在缺照片）。
+
+
+
+
+
     images: list[str] = field(default_factory=list)
-    # 逐图结构化视觉信号（与 images 等长）：是否举牌/封样/危大/施工中…等，字段同
-    # image_classification.ImageSignal。多图按图自动分类分流时使用；旧入口不传则退化单记录。
+
+
     image_signals: list[dict] = field(default_factory=list)
-    # 当前会话 ID：会话事件回读必须严格限定在 (user, project, conversation) 内。
+
     conversation_id: str | None = None
-    # 本轮随消息附带的会话附件 ID（只存句柄，内容由工具按需读取）。
+
     attachment_ids: list[int] = field(default_factory=list)
+
+
+    turn: dict = field(default_factory=dict)
 
 
 Handler = Callable[[ToolContext, dict], Awaitable[dict]]
@@ -150,16 +134,16 @@ Handler = Callable[[ToolContext, dict], Awaitable[dict]]
 class ToolSpec:
     name: str
     desc: str
-    params: dict[str, str]  # 参数名 -> 说明；必填用「*」前缀标注
+    params: dict[str, str]
     permission: str | None
-    risk: str  # read | write | destructive
+    risk: str
     handler: Handler
     examples: tuple[str, ...] = field(default_factory=tuple)
 
 
-# ---------------------------------------------------------------------------
-# 通用小工具
-# ---------------------------------------------------------------------------
+
+
+
 
 def _ok(reply: str, **kw) -> dict:
     base = {"ok": True, "reply": reply, "card": None, "cards": [], "actions": [],
@@ -170,17 +154,13 @@ def _ok(reply: str, **kw) -> dict:
 
 def _cite(index: int, kind: str, title: str, *, sub: str = "", snippet: str = "",
           target: str | None = None, ref_id: Any = None) -> dict:
-    """统一的引用条目：前端据此渲染行内角标与文末引用列表。"""
+
     return {"index": index, "kind": kind, "title": title, "sub": sub,
             "snippet": snippet, "target": target, "ref_id": ref_id}
 
 
 def _draft_context_version(args: dict | None, orig_args: dict | None = None) -> int:
-    """从草稿 _context 取轮次种子（每次 stash_pending 递增，天然单调）。
 
-    2026-11-24「工作台交互太僵硬」：追问/确认句变体轮换的轮次种子统一取这里。
-    读取失败一律退 0（首次轮），绝不抛错阻断业务。
-    """
     for source in (args, orig_args):
         ctx = (source or {}).get("_context") if isinstance(source, dict) else None
         if isinstance(ctx, dict):
@@ -205,12 +185,7 @@ _PLACEHOLDER_WORDS = (
 
 
 def _content_is_placeholder(text: str, record_type: str) -> bool:
-    """内容是否只是「类型词 + 目的词/时间词」，没有真正的现场描述。
 
-    2026-11-29 E2E 实测：「记录日常巡视」落了一条 content=日常巡视、无部位无时间的
-    空记录。这里按记录类型的名称/别名（RECORD_TYPES 数据）剥掉类型词，再剥通用目的词，
-    剩下的才是「内容」；剩不下东西就当没内容，交给追问。
-    """
     rest = str(text or "")
     if not rest.strip():
         return True
@@ -226,11 +201,7 @@ def _content_is_placeholder(text: str, record_type: str) -> bool:
     return not rest.strip()
 
 def is_purpose_only(text: str) -> bool:
-    """整句只是「记录工作 / 工作」这类目的词，不是工作内容。
 
-    2026-11-27 真机：点快捷入口「记录工作」被模型当成 work_content，建出一条
-    「内容：工作」的空记录。宁可判成没内容去追问，也不要把目的词写进记录。
-    """
     rest = str(text or "").strip()
     if not rest:
         return False
@@ -241,14 +212,7 @@ def is_purpose_only(text: str) -> bool:
 
 def _need_more(missing: list[str], reply: str = "",
                options: dict[str, list[str]] | None = None) -> dict:
-    """参数不足：回纯文字追问话术。
 
-    2026-11-06 用户明确「我不要这些选择，我要完全交互」：无论调用方传什么
-    options，一律不再下发可点选候选 chips / 表单控件；缺项只用自然语言
-    一次问一栏，用户自己打字回答。options 参数保留仅为兼容既有调用签名。
-    2026-11-24「工作台交互太僵硬」：兜底句也走变体轮换，同一句不再逐字复读
-    （调用方传了 reply 的优先用调用方的，例如最终确认门的轮换文案）。
-    """
     if not reply:
         labels = [str(x) for x in (missing or [])]
         if labels:
@@ -260,7 +224,7 @@ def _need_more(missing: list[str], reply: str = "",
 
 
 def _parse_json_object(raw: str) -> dict | None:
-    """从模型输出里尽力取出一个 JSON 对象（兼容 ```json 包裹与前后废话）。"""
+
     if not raw:
         return None
     txt = raw.strip()
@@ -283,14 +247,14 @@ def _parse_json_object(raw: str) -> dict | None:
 
 
 async def _llm_json(prompt: str, system: str, temperature: float = 0.2) -> dict | None:
-    """调用文本模型并解析 JSON；失败返回 None（调用方走兜底）。"""
+
     try:
         raw, _cfg = await model_gateway.chat_completion(
             [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             temperature=temperature,
             response_format={"type": "json_object"},
         )
-    except Exception as exc:  # noqa: BLE001 - 网关异常一律降级处理
+    except Exception as exc:
         logger.warning("agent LLM 调用失败: %s", type(exc).__name__)
         return None
     return _parse_json_object(raw)
@@ -307,7 +271,7 @@ async def _audit(db: AsyncSession, user: User, action: str, detail: dict) -> Non
 
 
 def _norm_record_type(value: Any) -> str | None:
-    """归一化记录类型；识别不出返回 None（创建时须追问，不静默兜底「待定」）。"""
+
     raw = str(value or "").strip()
     if not raw:
         return None
@@ -335,8 +299,8 @@ def _parse_date(value: Any) -> date | None:
     return None
 
 
-# 中文时间归一化：「九点到五点半」「五点半」「三点一刻」→ 数字时刻，
-# 服务端兜底解析，不依赖 LLM 自觉换算（2026-10-15 真机踩坑：中文时间解析不出 → 落库为空）
+
+
 _CN_DIGIT_MAP = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
                  "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_TIME_RE = re.compile(
@@ -346,7 +310,7 @@ _PM_HINTS = ("下午", "晚上", "傍晚", "晚")
 
 
 def _cn_num_to_int(text: str) -> int | None:
-    """「十」=10、「十五」=15、「二十」=20、「二十三」=23；不合法返回 None。"""
+
     if not text:
         return None
     if text == "十":
@@ -378,7 +342,7 @@ def _cn_time_sub(match: "re.Match[str]") -> str:
 
 
 def _normalize_time_text(raw: str) -> str:
-    """把中文时间表述归一成数字 HH:MM 文本，供后面的数字正则统一解析。"""
+
     text = _CN_TIME_RE.sub(_cn_time_sub, raw)
     text = re.sub(r"(\d{1,2})点(\d{1,2})分?", lambda m: f"{m.group(1)}:{m.group(2)}", text)
     text = re.sub(r"(\d{1,2})点半", lambda m: f"{m.group(1)}:30", text)
@@ -387,16 +351,13 @@ def _normalize_time_text(raw: str) -> str:
 
 
 def _parse_time(value: Any, base: date | None = None) -> datetime | None:
-    """Parse time values with the same China-local rules used by form contracts."""
+
     anchor = base or datetime.now().date()
     return parse_local_datetime(value, anchor)
 
 
 def _parse_time_range(raw: Any, base: date | None = None) -> tuple[datetime | None, datetime | None]:
-    """解析「9:00 到 11:00」「九点到五点半」类时间段 → (开始, 结束)；单个时刻 → (t, None)。
 
-    结束时刻 ≤ 开始时刻时自动 +12h（「九点到五点半」→ 9:00~17:30，而不是凌晨 5:30）。
-    """
     if raw in (None, ""):
         return None, None
     text = str(raw).strip()
@@ -421,34 +382,32 @@ def _parse_time_range(raw: Any, base: date | None = None) -> tuple[datetime | No
     return single, None
 
 
-# 用户表示「不再补充」的词：命中则跳过可选字段追问，直接落库
-# 2026-12-01 用户决定「必填就是必填」：把「直接创建 / 先这样」这类会顺手放行
-# 必填缺项的收口词移出，只保留真正表示「不再补充」的说法。
-_SKIP_HINTS = ("不用补", "不必", "不用了", "略过", "算了",
+
+
+
+_SKIP_HINTS = ("跳过", "不用补", "不必", "不用了", "略过", "算了",
                "不补充", "都填了", "不缺", "没有补充", "无照片", "不拍照")
 
 
-# 用户表示「无问题」的说法：巡视追问「问题及处理」时，模型常把「符合要求」
-# 理解成"没有问题"而省略 problems 参数 → 服务端再追问 → 死循环（2026-10-15 真机踩坑）。
-# 这里做确定性兜底：原话命中即回填 problems，不依赖模型自觉。
+
+_COLLECT_HINTS = frozenset({"跳过", "直接创建", "先这样"})
+
+
+def _wants_collect(message: str) -> bool:
+
+    text = (message or "").strip()
+    return any(h in text for h in _COLLECT_HINTS)
+
+
+
+
+
 _NO_ISSUE_HINTS = ("符合要求", "无异常", "没有发现问题", "没有问题", "无问题",
                    "一切正常", "无隐患", "正常")
 
 
 def _backfill_no_issue(message: str) -> str:
-    """用户原话命中「无问题」暗示时返回该暗示词，否则返回空串。
 
-    用途：建巡视/旁站记录时，模型常把用户说的「符合要求/无异常」理解成
-    "没有问题"而省略 problems / station_conclusion 参数 → 服务端追问 → 死循环
-    （2026-10-15 真机踩坑）。这里做确定性兜底：原话命中即回填。
-
-    🔴 仅对「用户原话明确说无问题」生效；以下情况一律返回空串、**不兜底**：
-       - 用户没说（静默上传照片 / 纯文字没提问题）；
-       - 带了照片素材但模型没归结出问题。
-    这两种情况交给模型从各张照片的【图片内容观察】去判断并填写 problems；
-    **服务端严禁盲填「符合要求」**，否则会造假的合规记录（多张照片尤其危险——
-    可能其中某张其实有问题只是用户没说）。2026-11-13 多图口径新增此约束。
-    """
     text = (message or "").strip()
     if not text:
         return ""
@@ -464,13 +423,7 @@ _ACCEPTANCE_NEG_RE = re.compile(
 
 
 def _acceptance_confirmed(message: str) -> bool:
-    """用户在确认轮明确说「验收符合/合格/通过」时返回 True。
 
-    只认明说：没提验收、或说的是「巡视问题及处理情况符合要求」都不算，
-    避免把巡视的「符合」替监理写进验收结论（2026-11-18 真机：用户回
-    「巡视问题及处理情况符合要求，验收符合」，验收记录结论栏却是空）。
-    「验收不合格/未通过」一律不算。
-    """
     text = str(message or "")
     if _ACCEPTANCE_NEG_RE.search(text):
         return False
@@ -482,23 +435,23 @@ def _wants_skip(message: str) -> bool:
     return any(h in text for h in _SKIP_HINTS)
 
 
-# 🔴 显式「写入正式记录」授权（2026-11-16 真机录屏诊断）：
-# 用户连说「写入正式记录」「请写入验收记录」「其余栏位先留空」，服务端却始终
-# 回「还没写入正式记录，还差…」反复追问。原因有三：确认词白名单只认「确认生成」；
-# 草稿仍有必填缺项时 awaiting=False，白名单根本不生效；必填字段合同不接受
-# 「留空」。这里把「明确要求写入 + 允许留空」提升为一次性授权，与
-# _wants_skip（只能跳过可选栏）严格区分：write_through 允许跳过必填栏。
-# 2026-12-01 用户决定「必填就是必填」：会顺手把必填栏留空放行的说法
-# （其余栏位先留空 / 不做臆测填写 / 就按现在提交 / 按当前内容提交）移出白名单，
-# 改成「写明要写入」的明确指令才放行，且仍要求必填栏齐全。
+
+
+
+
+
+
+
+
+
 _WRITE_THROUGH_HINTS = (
     "写入正式记录", "写入验收记录", "写入工作记录", "请写入", "直接写入",
     "写入记录", "写进记录", "正式写入",
     "直接建档", "直接保存记录",
-    # 「把验收要点补充到我前面创建的验收记录里」也是一条明确写入指令
+
     "补充到", "写进", "加进", "填进", "补进",
-    # 2026-11-27 用户实测：说「整理到工作记录」仍被追问 6 项必填字段不放行。
-    # 这是与「写入工作记录」同义的明确写入指令，加入白名单以便一次性收口建档。
+
+
     "整理到工作记录", "整理成工作记录", "整理到记录", "整理成记录",
     "整理成旁站记录", "整理成验收记录", "整理成巡视记录", "整理成见证记录",
     "生成工作记录", "就按这些整理", "按这些整理",
@@ -507,49 +460,80 @@ _SHORT_CONCLUSIONS = ("合格", "不合格", "待整改")
 
 
 def wants_write_through(message: str) -> bool:
-    """用户明确要求「按已确认内容写入正式记录（缺的先留空）」→ True。
 
-    只认指令性措辞，不认疑问句/字段值，避免把「验收要点呢」「合格」误判成
-    写入授权。命中后由路由层注入 ``_write_through``，工具层据此放行必填缺项
-    与「一起询问」拦截，真正落库（而不是又开一份待确认草稿）。
-    """
     text = (message or "").strip()
     if not text or any(q in text for q in ("？", "?", "吗", "呢")):
         return False
     return any(h in text for h in _WRITE_THROUGH_HINTS)
 
 
+def _turn_value(ctx: "ToolContext", key: str) -> Any:
+
+    turn = getattr(ctx, "turn", None)
+    if isinstance(turn, dict) and turn:
+        return turn.get(key)
+    return None
+
+
+def turn_kind(ctx: "ToolContext") -> str:
+    return str(_turn_value(ctx, "kind") or "")
+
+
+def _has_turn(ctx: "ToolContext") -> bool:
+
+    from app.services.agent_request_plan import has_turn_judgement
+
+    return has_turn_judgement(getattr(ctx, "turn", None))
+
+
+def wants_write_through_ctx(ctx: "ToolContext") -> bool:
+
+    if _has_turn(ctx):
+        return bool(_turn_value(ctx, "write_now"))
+    return wants_write_through(ctx.message or "")
+
+
+def stop_optional_ctx(ctx: "ToolContext") -> bool:
+
+    if _has_turn(ctx):
+        return bool(_turn_value(ctx, "stop_optional"))
+    kind = turn_kind(ctx)
+    if kind:
+        return kind == "control"
+    return _wants_skip(ctx.message or "")
+
+
 def short_conclusion(message: str) -> str:
-    """用户只回「合格 / 不合格 / 待整改」→ 返回该结论词，供验收结论栏吸收。"""
+
     text = (message or "").strip()
     return text if text in _SHORT_CONCLUSIONS else ""
 
 
-# ---------------------------------------------------------------------------
-# 追问口径：唯一数据源 = ``record_field_spec``（由「字段表」生成，勿在此硬编码）
-#
-# 规则（与用户确认过的口径一致）：
-#   「由系统生成=是」→ 系统带出，不追问；
-#   「由系统生成=否」→ 用户没说就逐项追问补充（按表栏目顺序，一次只问一栏，可跳过）；
-#   签名/盖章类一律排除，走签章服务；
-#   天气虽在表上标「是」，但气象接口未接（见 record_field_spec.ASK_ANYWAY）→ 仍追问。
-# ---------------------------------------------------------------------------
-_EXTRA_ARG = "extra_fields"        # 表上有、但工具没单列参数的字段，统一收在这个对象里
+
+
+
+
+
+
+
+
+
+_EXTRA_ARG = "extra_fields"
 
 
 def assist_fields(record_type: str, is_weida: bool = False) -> list[dict]:
-    """该记录类型「用户没说就要补」的字段，按字段表栏目顺序。"""
+
     form = record_field_spec.form_for_record_type(record_type or "", is_weida)
     return record_field_spec.ask_fields(form) if form else []
 
 
 def _field_slot(field: dict) -> str:
-    """extra_fields 的槽位名：优先用 canonical（文书渲染层认得），否则退回表字段 key。"""
+
     return str(field.get("canonical") or field.get("key") or "")
 
 
 def _key_to_canonical(form: str) -> dict[str, str]:
-    """表字段 key（如 10_14）→ canonical（如 pm_onsite）的映射，供 extra_fields 键归一。"""
+
     fields = record_field_spec.FORMS.get(form, {}).get("fields") or []
     mapping: dict[str, str] = {}
     for f in fields:
@@ -560,13 +544,7 @@ def _key_to_canonical(form: str) -> dict[str, str]:
 
 
 def normalize_extra_fields(args: dict, form: str | None) -> dict:
-    """把 extra_fields 统一为 canonical 键。
 
-    提示词允许模型用表字段 key（如 extra_fields["10_14"]）写槽位，
-    服务端读值/落库却按 canonical（pm_onsite）——键不一致会误判「仍缺字段」，
-    造成「用户明明说了到岗还反复追问」死循环（2026-10-16 真机复现）。
-    这里把 key 形式的旧键迁移到 canonical，已有 canonical 值的不覆盖。
-    """
     extra = args.get(_EXTRA_ARG)
     if not isinstance(extra, dict) or not extra:
         return args
@@ -584,11 +562,7 @@ def normalize_extra_fields(args: dict, form: str | None) -> dict:
 
 
 def _field_value(args: dict, field: dict) -> str:
-    """取该字段在当前 args 里的值（独立参数 或 extra_fields 槽位）。
 
-    容错：extra_fields 里既认 canonical 也认表字段 key（如 10_14），
-    模型按哪个写的都能读到，避免误判「仍缺字段」反复追问。
-    """
     arg = field.get("arg")
     if arg:
         return str(args.get(arg) or "").strip()
@@ -605,7 +579,7 @@ def _field_value(args: dict, field: dict) -> str:
 
 
 def _set_field_value(args: dict, field: dict, value: str) -> dict:
-    """把值写回该字段（独立参数 或 extra_fields 槽位，统一用 canonical 存）。"""
+
     out = dict(args)
     arg = field.get("arg")
     if arg:
@@ -613,7 +587,7 @@ def _set_field_value(args: dict, field: dict, value: str) -> dict:
         return out
     extra = dict(out.get(_EXTRA_ARG) or {})
     slot = _field_slot(field)
-    # 若草稿里已有 key 形式的旧值（如 10_14），一并清掉，避免落库两键并存
+
     key = field.get("key")
     if key and str(key) != slot:
         extra.pop(str(key), None)
@@ -623,7 +597,7 @@ def _set_field_value(args: dict, field: dict, value: str) -> dict:
 
 
 def apply_canonical_form_fields(args: dict, form: str | None) -> dict:
-    """Map cross-cutting canonical facts to the selected form's actual args."""
+
     if not form:
         return args
     out = dict(args or {})
@@ -642,7 +616,7 @@ def apply_explicit_user_facts(
     facts: list[dict[str, Any]] | None,
     form: str | None,
 ) -> dict:
-    """Give deterministic facts from the current user's words precedence over model args."""
+
     out = dict(args or {})
     fields = record_field_spec.fields_of(form) if form else []
     for fact in facts or []:
@@ -663,7 +637,7 @@ def apply_explicit_user_facts(
 
 
 def extra_values(args: dict) -> dict:
-    """extra_fields 里的非空值（落 content_json.prov_fields 用，统一 canonical 键）。"""
+
     extra = args.get(_EXTRA_ARG)
     if not isinstance(extra, dict):
         return {}
@@ -675,7 +649,7 @@ def extra_values(args: dict) -> dict:
 
 
 def _control_for_field(field: dict) -> str:
-    """字段表 → 前端控件类型（不硬编码具体字段，按表类型和枚举推）。"""
+
     table_type = str(field.get("table_type") or "")
     canonical = str(field.get("canonical") or "")
     if record_field_spec.options_for(field):
@@ -715,7 +689,7 @@ def field_view(field: dict, value: str = "") -> dict:
 
 
 def missing_field_views(args: dict, form: str | None) -> list[dict]:
-    """字段表里还没填的栏目（必填在前，组内保持表栏目顺序）。"""
+
     if not form:
         return []
     views: list[dict] = []
@@ -731,7 +705,7 @@ def missing_field_views(args: dict, form: str | None) -> list[dict]:
 
 
 def filled_field_views(args: dict, form: str | None) -> list[dict]:
-    """已经填好的栏目，用于表单上方回显（让用户知道系统读到了什么）。"""
+
     if not form:
         return []
     out: list[dict] = []
@@ -745,7 +719,7 @@ def filled_field_views(args: dict, form: str | None) -> list[dict]:
 
 
 def apply_form_values(args: dict, form: str | None, values: dict | None) -> dict:
-    """把前端表单值按字段表写回参数（键可为 canonical/key/arg/label）。"""
+
     out = dict(args or {})
     if not isinstance(values, dict):
         return out
@@ -771,15 +745,15 @@ def apply_form_values(args: dict, form: str | None, values: dict | None) -> dict
     return out
 
 
-# ---------------------------------------------------------------------------
-# 验收要点：按「房建举牌验收内容」表自动带出 / 候选追问（2026-10-16）
-#   A) 用户给部位/工序（如「钢筋笼」）→ strong_match 唯一命中 → 直接填入验收要点全文
-#   B) 命中多条 → 追问给候选（要点名）可点选；用户回编号/要点名/原文都能解析回全文
-# ---------------------------------------------------------------------------
-_ACCEPT_CANDS_KEY = "_accept_cands"        # 隐藏键：候选 item→points（存草稿，落库前清洗）
+
+
+
+
+
+_ACCEPT_CANDS_KEY = "_accept_cands"
 _ACCEPT_CANDS_ORDER = "_accept_cands_order"
 _ACCEPT_FORM_CACHE: dict | None = None
-# 验收类型：显示枚举（chips 选项）。顺序即展示顺序；「分项分部」为历史别名，保留兼容旧数据。
+
 _ACCEPTANCE_TYPES = (
     "隐蔽工程", "检验批", "进场验收",
     "分项工程验收", "分部工程验收", "单位工程验收",
@@ -787,9 +761,9 @@ _ACCEPTANCE_TYPES = (
 )
 
 
-# 从素材/原话保守推断验收类型：只认明确出现的类型词，按顺序命中第一个即返回。
-# 「分项工程」须在「分部工程」前，避免把「分项工程质量验收」误判为分部；
-# 「竣工预验收」须在「竣工验收」前，避免把预验收误判为竣工。
+
+
+
 _ACCEPTANCE_INFER = [
     ("隐蔽工程", "隐蔽工程"),
     ("检验批", "检验批"),
@@ -804,10 +778,10 @@ _ACCEPTANCE_INFER = [
     ("竣工预验收", "预验收"),
     ("预验收", "预验收"),
     ("竣工验收", "竣工验收"),
-    # 2026-11-18 用户「还有这么多空吗」：分组建档时照片水印往往只识别出工序名
-    # （钢筋/模板/防水…），没有「隐蔽工程」这类字样，验收类型就一直空着。
-    # 按施工惯例给草稿默认值（隐蔽工序→隐蔽工程，安装/浇筑类→检验批），
-    # 用户可在详情页改；只影响草稿，不改变正式验收结论。
+
+
+
+
     ("钢筋", "隐蔽工程"),
     ("预埋", "隐蔽工程"),
     ("防水", "隐蔽工程"),
@@ -825,12 +799,7 @@ _ACCEPTANCE_INFER = [
 
 
 def _infer_acceptance_type(text: str) -> str:
-    """从素材/正文里保守推断验收类型（只认明确出现的类型词，取命中第一个）。
 
-    「隐蔽工程验收公示牌」→ 隐蔽工程；「检验批质量验收」→ 检验批；
-    「分项工程质量验收记录」→ 分项工程验收；「单位工程竣工验收」→ 单位工程验收。
-    只用于文本里*明确出现*类型词的情形——整体仍保留用户可说、可改。
-    """
     t = str(text or "")
     if not t:
         return ""
@@ -840,24 +809,20 @@ def _infer_acceptance_type(text: str) -> str:
     return ""
 
 
-# ---------------------------------------------------------------------------
-# 验收「一起询问」模式辅助（2026-11-05）
-# 数据源：app.services.acceptance_ask_together（基于 acceptance_checklists.ITEMS 建索引）。
-# 流程：系统按 分部工程+关键工序 命中要点库 → 一次性带出全部「询问式」→ 用户一并回复
-#       → 系统据全部回复逐条归集 → 生成「验收结论」。
-# ---------------------------------------------------------------------------
+
+
+
+
+
+
 def _aat_find_entry(division: str, keyproc: str):
-    """按 分部工程 + 关键工序_关键部位 精确/模糊匹配条目（房建/市政通用）。"""
+
     from app.services import acceptance_ask_together as _aat
     return _aat.find_entry(division, keyproc)
 
 
 def _aat_already_asked(args: dict | None, match: dict | None) -> bool:
-    """同一 (分部,工序) 此前已「一起询问」过 → 不再重复带出询问块（防重问）。
 
-    `_acceptance_asked` 是持久化进草稿的标记（非空 dict，不会被 _draft_clean_args 剔除），
-    跨轮保留；仅记录已询问过的 (div,item)，不阻断其它工序或新会话。
-    """
     asked = (args or {}).get("_acceptance_asked")
     if not (asked and isinstance(asked, dict) and match):
         return False
@@ -881,7 +846,7 @@ def _aat_generate_self_check_conclusion(aggregated):
 
 
 def _set_field_persist(orig_args: dict, args: dict, field: dict, value: str) -> dict:
-    """写字段值到本地 args，并镜像到 orig_args（路由器将暂存的对象），保证跨轮不丢。"""
+
     args = _set_field_value(args, field, value)
     arg = field.get("arg")
     if arg:
@@ -894,10 +859,7 @@ def _set_field_persist(orig_args: dict, args: dict, field: dict, value: str) -> 
 
 
 def _looks_like_reply(text: str) -> bool:
-    """在「已带出询问块、等待整体回复」状态下，判断用户这句是否是对全部询问项的回复。
 
-    处于待回复态时默认当作回复；仅当用户明显另下了新指令（记一条/新建…）才返回 False。
-    """
     if not text:
         return False
     cues = ("符合", "不符合", "不适用", "合格", "不合格", "无异常", "无问题",
@@ -914,16 +876,13 @@ def _looks_like_reply(text: str) -> bool:
 
 
 def _acceptance_type_from_entry(entry: dict) -> str:
-    """由命中条目的 分部/工序 名启发式推断验收类型（内定，仍可被用户改）。
 
-    仅映射到 acceptance_record 表单受控枚举（_ACCEPTANCE_TYPES）内的值；映射不到则返回空。
-    """
     s = f"{entry.get('分部工程', '')} {entry.get('关键工序_关键部位', '')}"
     if any(k in s for k in ("进场", "材料", "设备", "构配件")):
         return "进场验收"
     if "隐蔽" in s:
         return "隐蔽工程"
-    # 质量验收/危大验收不在表单受控枚举内，不强行内定，留待用户点选
+
     return ""
 
 
@@ -932,13 +891,7 @@ _ACCEPTANCE_CONCLUSION_MARKERS = ("—— 符合", "—— 不符合", "—— �
 
 
 def _is_inquiry_style_content(text) -> bool:
-    """验收内容栏是否被误填成「询问句清单」。
 
-    正式验收内容应是逐项判断结论：要点原文 + 「—— 符合/不符合/不适用」。
-    模型偶尔把「一起询问」的要点改写成「…是否一致／是否合格」预填进该栏，
-    合同只校验非空便放行，最终确认卡上就会出现一份问卷（2026-11-09 真机截图）。
-    已有结论标记时一律视为正式内容，避免误伤要点原文里含「是否」二字的情形。
-    """
     s = str(text or "").strip()
     if not s:
         return False
@@ -948,11 +901,7 @@ def _is_inquiry_style_content(text) -> bool:
 
 
 def _rule_aggregate_acceptance(items: list[str], reply_text: str) -> list[dict] | None:
-    """LLM 逐条归集失败时的规则兜底：只在监理人员明确说「全部符合」时下结论。
 
-    涉及否定、局部不符合、原因说明时一律不猜，交回用户重新说明，避免替监理
-    人员臆断验收结论。
-    """
     s = str(reply_text or "").strip()
     if not s or not items:
         return None
@@ -966,7 +915,7 @@ def _rule_aggregate_acceptance(items: list[str], reply_text: str) -> list[dict] 
 
 
 def _build_acceptance_content(entry: dict, aggregated: list[dict]) -> str:
-    """把逐条归集结果汇成「验收内容」文本：要点原文 + 各条结论。"""
+
     originals = entry.get("验收要点_原文") or []
     n = len(aggregated)
     head = (f"【{entry.get('分部工程', '')} — {entry.get('关键工序_关键部位', '')}】"
@@ -982,7 +931,7 @@ def _build_acceptance_content(entry: dict, aggregated: list[dict]) -> str:
 
 
 def _acceptance_content_field() -> dict | None:
-    """acceptance_record 里 canonical=acceptance_content 的字段定义（缓存）。"""
+
     global _ACCEPT_FORM_CACHE
     if _ACCEPT_FORM_CACHE is None:
         form = record_field_spec.FORMS.get("acceptance_record") or {}
@@ -994,7 +943,7 @@ def _acceptance_content_field() -> dict | None:
 
 
 def _acceptance_type_field() -> dict | None:
-    """acceptance_record 里 canonical=acceptance_type 的字段定义（缓存）。"""
+
     global _ACCEPT_FORM_CACHE
     if _ACCEPT_FORM_CACHE is None:
         form = record_field_spec.FORMS.get("acceptance_record") or {}
@@ -1007,11 +956,7 @@ def _acceptance_type_field() -> dict | None:
 
 def _acceptance_candidates(query: str, limit: int = 4,
                            prefer_kind: str | None = None) -> list[dict]:
-    """按施工部位/工序/要点匹配房建/市政举牌验收条目（弱命中候选，供追问点选）。
 
-    prefer_kind ∈ {房建, 市政}：项目名特征推断出的类型，给该类型条目加权，消解歧义词。
-    无 prefer（推断不出）时按 房建/市政 各取 top，保证候选跨 kind 可见、用户能点选。
-    """
     if prefer_kind:
         return acceptance_checklists.search(query or "", limit=limit, prefer_kind=prefer_kind)
     hits = acceptance_checklists.search(query or "", limit=100)
@@ -1030,13 +975,7 @@ def _acceptance_candidates(query: str, limit: int = 4,
 
 
 def _acceptance_query(section: str, content: str, location: str, message: str) -> str:
-    """构造验收要点匹配用的查询字符串。
 
-    优先用干净的 section/content/location（部位、工序）；都没有时才从原话里
-    剥掉「记一条/验收/我要」这类引导词、再去掉前导泛词与分隔符（如「验收：」
-    「检验：」），保留真实关键词（如「钢筋」），避免「验收：钢筋」这类查询串
-    因含前导词而变成 0 分、候选为空。
-    """
     pieces = [x for x in (section, content, location) if str(x or "").strip()]
     if pieces:
         return " ".join(str(p).strip() for p in pieces).strip()
@@ -1045,7 +984,7 @@ def _acceptance_query(section: str, content: str, location: str, message: str) -
         if text.startswith(lead):
             text = text[len(lead):].strip()
             break
-    # 剥前导泛词 + 分隔符（「验收：」「检验，」「检查：」等），保留其后真实关键词
+
     lead_re = re.compile(r"^(?:验收|检验|检查|巡查|巡视|隐蔽|关键工序|工序|部位)(?:[：:，,、\s]*)?")
     for _ in range(3):
         text = lead_re.sub("", text, count=1).strip()
@@ -1055,23 +994,17 @@ def _acceptance_query(section: str, content: str, location: str, message: str) -
 
 
 def _acceptance_resolve(value: Any, cands: list[dict] | None = None) -> dict | None:
-    """把用户的回复（编号 / 要点名 / 要点全文 / 点选文本）解析回房建/市政举牌验收条目。
 
-    返回 {kind, no, unit, div, item, points}；解析不了返回 None（走原话术兜底）。
-    编号语义：候选显示带「[房建]/[市政]」kind 前缀 + **候选内 1-based 序号（1./2./3.）**，
-    用户回「2」→ 第 2 个候选；回「[市政]1」→ 市政第 1 个；回「要点名」也行。
-    不依赖表内 no（房建/市政序号各自起，跨表撞车），排序怎么变都不受影响。
-    """
     v = str(value if value is not None else "").strip()
     if not v:
         return None
     cands = list(cands or [])
-    # 0) 候选文本带 kind 前缀（如「[房建]2. 钢筋笼…」或「市政1. …」）→ 剥掉
+
     m0 = re.match(r"^\s*[\[\(（]?\s*(房建|市政)\s*[\]\)）]?\s*", v)
     v_pref = m0.group(1) if m0 else None
     if m0:
         v = v[m0.end():].strip()
-    # 1) 纯编号（含「第N条/项」/「N、」）：按 1-based 候选序号解析；带 kind 前缀取该 kind 的第 idx 个
+
     m = re.fullmatch(r"(?:第)?(\d{1,3})(?:条|项)?", v)
     if m:
         idx = int(m.group(1))
@@ -1082,21 +1015,21 @@ def _acceptance_resolve(value: Any, cands: list[dict] | None = None) -> dict | N
             return None
         if 1 <= idx <= len(cands):
             return cands[idx - 1]
-        return None                      # 编号匹配失败就停，不误落入全文匹配
-    # 2) 点选文本：「2. 基坑支护…（地基与基础 · 土方）」或「14、基坑支护…」
+        return None
+
     m2 = re.match(r"^\s*(\d{1,3})\s*[.、．)\]]?\s*(.*)$", v)
     if m2:
         idx, rest = int(m2.group(1)), m2.group(2).strip()
         if 1 <= idx <= len(cands):
             cand = cands[idx - 1]
-            # 带 kind 前缀时：找候选里该 kind 的第 idx 个
+
             if v_pref and cand.get("kind") != v_pref:
                 sub = [c for c in cands if c.get("kind") == v_pref]
                 if 1 <= idx <= len(sub):
                     return sub[idx - 1]
             return cand or None
         return None
-    # 3) 要点名/要点原文（不分 kind，房建/市政都能命中）
+
     direct = acceptance_checklists.strong_match(v)
     if direct:
         return direct
@@ -1110,7 +1043,7 @@ def _acceptance_resolve(value: Any, cands: list[dict] | None = None) -> dict | N
 
 
 def _acceptance_resolve_candidates(value: Any) -> dict | None:
-    """按候选文本（含分组后缀）解析；供追问 options 点选后回填用。"""
+
     v = str(value if value is not None else "").strip()
     if not v:
         return None
@@ -1118,11 +1051,7 @@ def _acceptance_resolve_candidates(value: Any) -> dict | None:
 
 
 def _acceptance_hide_candidates(args: dict, cands: list[dict]) -> dict:
-    """把候选存进 args 隐藏键（草稿可带，落库前清洗）。
 
-    结构：{item: {"kind","no","unit","div","points"}}，order 保序。
-    用户回复编号（如「2」）/ 要点名都能用它解析回条目。
-    """
     out = dict(args)
     order = [str(c.get("item") or "") for c in cands]
     out[_ACCEPT_CANDS_KEY] = {
@@ -1140,7 +1069,7 @@ def _acceptance_hide_candidates(args: dict, cands: list[dict]) -> dict:
 
 
 def _acceptance_cands_from_args(args: dict) -> list[dict]:
-    """从草稿 args 的隐藏键还原候选列表（供编号解析）。"""
+
     meta = args.get(_ACCEPT_CANDS_KEY) or {}
     order = args.get(_ACCEPT_CANDS_ORDER) or []
     if not isinstance(meta, dict) or not isinstance(order, list):
@@ -1158,7 +1087,7 @@ def _acceptance_cands_from_args(args: dict) -> list[dict]:
     return out
 
 
-#: 工程类型特征词：项目名/描述命中即推断为对应类型（2026-10-16 项目名特征判定）
+
 _PROJECT_KIND_WORDS = {
     "市政": ("市政", "道路", "桥梁", "隧道", "盾构", "管廊", "轨道", "道桥",
              "管网", "管线", "排水", "供水", "燃气", "路灯", "污水处理", "水厂",
@@ -1170,10 +1099,7 @@ _PROJECT_KIND_WORDS = {
 
 
 def _project_kind_from(project) -> str | None:
-    """确定项目工程类型；推断不出返回 None（歧义词仍走候选点选）。
 
-    优先取项目显式字段 ``eng_type``（房建/市政），为空再按项目名/描述关键词推断。
-    """
     if project is not None:
         explicit = str(getattr(project, "eng_type", "") or "").strip()
         if explicit in ("房建", "市政"):
@@ -1193,16 +1119,12 @@ def _project_kind_from(project) -> str | None:
         return "市政"
     if score.get("房建", 0) > 0 and score["房建"] > score.get("市政", 0):
         return "房建"
-    # 两边命中数相等 → 推断不出（如项目名叫「市政配套楼」），返回 None 走候选
+
     return None
 
 
 def _kind_from_text(text: str) -> str | None:
-    """项目对象推断不出类别时的文本兜底：用水印 OCR/用户消息猜市政或房建。
 
-    场景（2026-11-05 真机实测）：多项目视角/项目档案缺失时 ctx.project 推断
-    不出，沙盛四路（市政道路）的公示牌照片却推出一排 [房建] 隐蔽工序 chips。
-    """
     t = str(text or "")
     if not t.strip():
         return None
@@ -1217,14 +1139,14 @@ def _kind_from_text(text: str) -> str | None:
 
 
 def _acceptance_prefer_kind(ctx) -> str | None:
-    """验收候选排序用的项目类别：项目档案优先，水印/消息文本兜底。"""
+
     return _project_kind_from(ctx.project) or _kind_from_text(
         " ".join(x for x in (str(ctx.message or ""), str(ctx.material or "")) if x)
     )
 
 
 def _time_filled(args: dict, field: dict) -> bool:
-    """起止时间：本字段有值，或用户给了「9:00 到 11:30」这类时间段原文，都算已答。"""
+
     arg = field.get("arg")
     if arg and str(args.get(arg) or "").strip():
         return True
@@ -1232,7 +1154,7 @@ def _time_filled(args: dict, field: dict) -> bool:
 
 
 def _is_weida(record_type: str, args: dict, message: str) -> bool:
-    """是否按危大巡视（GDAQ30306）口径追问。"""
+
     if str(args.get("hazard_type") or args.get("hazard_name") or "").strip():
         return True
     return (record_type == "巡视"
@@ -1240,7 +1162,7 @@ def _is_weida(record_type: str, args: dict, message: str) -> bool:
 
 
 def ask_hint(draft_args: dict | None, missing: list | None) -> str:
-    """把「仍缺字段」翻成「该填到哪个参数/槽位」的提示，供二次抽参 prompt 用。"""
+
     labels = [str(x) for x in (missing or [])]
     if not labels:
         return "无"
@@ -1264,11 +1186,7 @@ def ask_hint(draft_args: dict | None, missing: list | None) -> str:
 
 
 def supplement_hits(extra: dict, draft_args: dict | None, missing: list | None) -> bool:
-    """模型抽出的「补充参数」是否命中当前草稿的仍缺字段。
 
-    命中情形：键就是仍缺字段的中文标签；键是 extra_fields（字段表槽位）；
-    键是某个仍缺字段对应的工具参数名。
-    """
     labels = [str(x) for x in (missing or [])]
     if not labels or not extra:
         return False
@@ -1290,27 +1208,23 @@ def supplement_hits(extra: dict, draft_args: dict | None, missing: list | None) 
 
 def refill_missing_from_message(args: dict, missing_labels: list | None,
                                 message: str) -> dict | None:
-    """字段已被追问过、用户这句实质性回复仍未落进该字段 → 原话直接填入该字段。
 
-    返回补齐后的新 args；不适用（无匹配字段/该字段已有值/是跳过/是疑问句）返回 None。
-    目标字段由字段表反查（追问标签 → 字段），不依赖模型自觉。
-    """
     text = (message or "").strip()
-    if not text or _wants_skip(text) or any(h in text for h in ("？", "?")):
+    if not text or _wants_collect(text) or any(h in text for h in ("？", "?")):
         return None
-    # 抱怨/追问「我不是已经说了吗」不是任何字段的值，整句兜底只会污染草稿，
-    # 还会让回执说「已把…并入草稿」（2026-11-27 真机实测）。
+
+
     if any(h in text for h in ("已经说", "说过了", "不是说了", "怎么又", "又问")):
         return None
-    # 🔧 整句是「指令词」（生成记录/确认生成/帮我记录…）时，不是任何字段的值，
-    # 绝不能兜底填进缺的字段（2026-11-09 生产实测：缺「举牌验收照片」时
-    # 路由层把用户那句「生成记录」原话填进了 photo 栏，合同层 is_instruction_only
-    # 判定为指令 → 照片仍缺、还污染了草稿，形成「指令被塞进照片栏又反复追问」）。
+
+
+
+
     from app.services.record_fields import is_instruction_only
     if is_instruction_only(text):
         return None
-    # 「一起询问」态：本句是对全部验收询问项的整体回复，交由 aggregate_reply 逐条归集，
-    # 绝不能当某个缺失字段的值兜底填进去（否则会污染验收内容栏并绕过归集）。
+
+
     if args.get("_acceptance_ask_state"):
         return None
     record_type = _norm_record_type(str(args.get("record_type") or "")) or ""
@@ -1324,15 +1238,15 @@ def refill_missing_from_message(args: dict, missing_labels: list | None,
         if not field:
             continue
         if field.get("canonical") in ("start_time", "end_time"):
-            continue                      # 时间要按区间解析，不吃整句兜底
-        # 🔴 天气/温度必须是真实气象值，不能拿任意句子兜底（曾把"9点开始11:30结束"
-        # 填进天气栏）。天气由模型/水印识别，这里一律跳过整句兜底。
+            continue
+
+
         if field.get("canonical") in ("weather", "temperature"):
             continue
-        # 🔧 照片/附件类字段只能吃「真实图片」，不吃整句兜底：用户回「生成记录」
-        # 这类指令时，若把原话原文填进 photo 栏，合同校验仍会把纯文本判为无效照片
-        # （value 为空 → missing 恒真），就会变成「指令被塞进照片栏又反复追问缺照片」
-        # 的死循环（2026-11-09 生产实测：草稿 id=40 photo='生成记录'）。
+
+
+
+
         if (str(field.get("canonical") or "").find("photo") >= 0
                 or str(field.get("key") or "").find("photo") >= 0
                 or "照片" in str(field.get("label") or "")):
@@ -1343,41 +1257,34 @@ def refill_missing_from_message(args: dict, missing_labels: list | None,
     return None
 
 
-# ---------------------------------------------------------------------------
-# 写工具
-# ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------- 多图分类分流（B 方案）
+
+
+
+
 
 def _reconstruct_signals_from_material(material: str, n_images: int) -> list[dict]:
-    """从聊天素材重建逐图 image_signals（前端视觉结果未填 image_signals 时的兜底）。
 
-    见 ``app.services.agent_vision_signals``。返回空列表表示无法重建（material 不含
-    逐图标记），调用方应回退到模型分组或单记录流程。
-    """
     from app.services.agent_vision_signals import parse_material_signals
     try:
         return parse_material_signals(material, n_images)
-    except Exception as exc:  # noqa: BLE001 - 解析异常不应阻断建档，降级为无信号
+    except Exception as exc:
         import logging
         logging.getLogger(__name__).warning("material→signals 重建失败（降级为无信号）: %s", exc)
         return []
 
 
 async def _maybe_handle_multi_image_split(ctx: "ToolContext", args: dict, orig_args: dict) -> dict | None:
-    """多图 + 逐图视觉信号时，按图分类、分组、先确认后建；无信号则退化为单记录流程（返回 None）。
 
-    短路在单记录逻辑之前：避免「类型只能取一个 / 多图全挂一条」把多类照片误建为一条。
-    """
-    # 🔴 A 层零必填（jl 零必填）：只有「你先记着/先存着」这类用户明确要求先存着的请求
-    # 才跳过分组，所有照片直接挂一条「待定」记录，避免多问一轮「确认分组」。
-    # 普通「有照片但没说类型」的路由也会打 _auto_tbd，那是**不追问记录类型**，
-    # 不等于不分组——否则跨类型的多张现场照片会被硬塞进同一条记录
-    # （2026-11-13 真机反馈「多图分组没了」）。分组与「类型填什么」是两件事。
+
+
+
+
+
     if args.get("_no_multi_split"):
         return None
-    # 先消费已存的分组方案：确认轮用户只回肯定词、不带新图，必须在此短路之前判定，
-    # 否则「if not images: return None」会把确认轮直接吞掉，分组方案永不消费。
+
+
     pending = args.get("_agent_pending_split")
     logger.info("[多图分组调试] 工具层入口: has_pending_split=%s pending_groups=%d args.record_type=%s images=%d is_confirm=%s",
                  bool(pending and pending.get("groups")),
@@ -1398,9 +1305,9 @@ async def _maybe_handle_multi_image_split(ctx: "ToolContext", args: dict, orig_a
         return None
     signals = list(getattr(ctx, "image_signals", None) or [])
 
-    # Path 2：前端把视觉结果放进了 material 但没填 image_signals（设计上的信号通道
-    # 一直空着）→ 后端从「水印字段 + 画面观察」重建逐图信号，激活 group_images。
-    # 仅多图时做（单图无需分流），且只在请求未直接给信号时补。
+
+
+
     if not signals and len(images) >= 2 and getattr(ctx, "material", None):
         recon = _reconstruct_signals_from_material(ctx.material, len(images))
         if recon:
@@ -1419,13 +1326,13 @@ async def _maybe_handle_multi_image_split(ctx: "ToolContext", args: dict, orig_a
             logger.info("[多图分组调试] vision分组写入 _agent_pending_split: %d groups, args has key=%s",
                          len(groups), "_agent_pending_split" in args)
             return _split_need_more(groups, getattr(ctx, "material", None), len(images))
-        # vision 只分出单组（含全部待定）→ 退化为模型按水印分组（Path 1）
 
-    # 无视觉信号 / vision 未分出多组：接受模型按水印文字分组（Path 1）。
+
+
     model_groups = _parse_model_image_groups(args.get("image_groups"), images, signals)
     if model_groups:
         if len(model_groups) <= 1:
-            return None  # 单一类型 → 普通单记录流程
+            return None
         plan = {"groups": [_group_to_dict(g) for g in model_groups], "source": "model_watermark"}
         args["_agent_pending_split"] = plan
         orig_args["_agent_pending_split"] = plan
@@ -1433,11 +1340,11 @@ async def _maybe_handle_multi_image_split(ctx: "ToolContext", args: dict, orig_a
                      len(model_groups), "_agent_pending_split" in args)
         return _split_need_more(model_groups, getattr(ctx, "material", None), len(images))
 
-    return None  # 无逐图信号且未分组 → 普通单记录流程（多图挂同一条）
+    return None
 
 
 def _norm_split_record_type(value) -> str | None:
-    """把模型给的分组类型归一为合法记录类型；识别不出归「待定」。"""
+
     raw = str(value or "").strip()
     if not raw:
         return None
@@ -1457,11 +1364,7 @@ def _norm_split_record_type(value) -> str | None:
 
 
 def _parse_model_image_groups(raw, images: list, signals: list | None = None) -> list | None:
-    """模型按水印文字分组：image_groups=[{record_type, image_indices|images}] → ImageGroup 列表。
 
-    image_indices 为 1-based（对应消息里的「【图片 N】」），映射到 ctx.images 的 URL；
-    也接受直接给 URL。仅做结构解析与类型归一，不访问视觉。
-    """
     if not isinstance(raw, list) or not raw:
         return None
     buckets: dict[str, "multi_image_split.ImageGroup"] = {}
@@ -1500,7 +1403,7 @@ def _parse_model_image_groups(raw, images: list, signals: list | None = None) ->
             grp.images.append(u)
             wm = {}
             sig = None
-            # 尽量按图片序号对齐视觉信号，带出部位 / 拍摄时间 / 天气 / 人员
+
             try:
                 i = images.index(u)
                 sig = (signals or [])[i] if i < len(signals or []) else None
@@ -1508,8 +1411,8 @@ def _parse_model_image_groups(raw, images: list, signals: list | None = None) ->
                 sig = None
             if isinstance(sig, dict):
                 sig = dict(sig)
-                # 信号里的内容可能带水印尾巴：切出来补到信号字段（时间/天气/人员），
-                # 工作内容只留干净部分 —— 信息共存，不因清洗而丢
+
+
                 tail: dict = {}
                 raw_content = str(sig.get("content") or "")
                 if raw_content and multi_image_split.looks_like_watermark_tail(raw_content):
@@ -1525,13 +1428,13 @@ def _parse_model_image_groups(raw, images: list, signals: list | None = None) ->
                     "project_name": str(sig.get("project_name") or "").strip(),
                     "weather": str(sig.get("weather") or "").strip(),
                     "person": str(sig.get("person") or sig.get("inspector") or "").strip(),
-                    # 水印模板落款：切出工作内容后原样留档
+
                     "contact": str(sig.get("contact") or "").strip(),
                     "location": str(sig.get("location") or "").strip(),
                     "org": str(sig.get("org") or "").strip(),
                 }
-                # 模型给的分组本身不带 content：从信号里补，否则工作内容只剩
-                # 「验收（由N张现场照片自动归类，待补全内容）」这种占位。
+
+
                 hint = multi_image_split.clean_hint(str(sig.get("content") or ""))
                 if hint and hint not in grp.hints:
                     grp.hints.append(hint)
@@ -1564,26 +1467,26 @@ def _group_from_dict(d: dict) -> "multi_image_split.ImageGroup":
 
 def _split_need_more(groups, material: str | None = None, n_images: int = 0) -> dict:
     summary = multi_image_split.summarize(groups)
-    # 🔴 2026-11-16 用户口径「识别的内容只保留到思考里，不需要写出来，保留其他就行」：
-    # 这里曾把 watermark_lines() 生成的「图片1：拍摄时间…／地点…／施工内容…」逐张
-    # 拼进 reply（服务端硬编码回执，改 _AGENT_SYSTEM 完全管不到，真机截图仍在念水印）。
-    # 识别值只用于分组、字段回填、验收要点匹配，不再写进任何对话回执。
-    # material / n_images 参数保留以兼容调用方；ask_block 的 watermark_lines
-    # 也置空，避免前端将来把它渲染出来。分组汇总、逐类待填/要点确认全部照旧。
+
+
+
+
+
+
     lines: list[str] = []
-    # 兼容未发版的旧小程序：客户端靠 reply 里的「自动填入」判断服务端已回执过，
-    # 否则会把本地 formatWatermark() 再拼一遍（又是一行水印具体值）。这句只说
-    # 栏目名，不含任何识别值；新版客户端认「已读到」也会跳过。
+
+
+
     reply = ("已读到照片水印，日期、地点、部位等已自动填入记录栏位"
              "（具体值可在草稿中核对）。\n" + summary)
-    # 分类完就按类型带出「这一类要填什么 + 对应内容/要点」，让用户在点
-    # 「确认生成」之前能核对是否符合现场（2026-11-16 真机录屏需求）。
-    # 提示是增强，失败不阻断分组确认；ask_block 使路由层强制用本 reply，
-    # 不会被模型自然接话盖掉。
+
+
+
+
     try:
         _confirm = split_record_confirm.build_type_confirmation(
             groups, display=_split_record_display_name, stage="plan")
-    except Exception:  # noqa: BLE001 - 展示增强，失败按旧回执走
+    except Exception:
         logger.debug("split type confirmation failed", exc_info=True)
         _confirm = ""
     if _confirm:
@@ -1593,12 +1496,12 @@ def _split_need_more(groups, material: str | None = None, n_images: int = 0) -> 
         "reply": reply,
         "card": None, "cards": [], "actions": [],
         "need_more": ["分组确认"],
-        # 🎯 与普通记录「最终确认」对齐（2026-11-12）：多图分组确认同样下发「确认生成」
-        # 快捷键，点击即以该词发送（multi_image_split.is_confirm 命中→直接建多条），
-        # 免打字。路由层不会覆盖已有 chips（它只在「最终确认」态才额外注入）。
+
+
+
         "chips": ["确认生成"],
-        # ask_block 触发路由把完整记录表单置空（否则 need_more 会让 create_work_record
-        # 渲染一整张空表单，与「只回一句分组汇总、等用户确认」的交互冲突）。
+
+
         "ask_block": {"type": "multi_image_split", "summary": summary,
                       "watermark_lines": lines,
                       "type_confirmation": _confirm},
@@ -1607,25 +1510,19 @@ def _split_need_more(groups, material: str | None = None, n_images: int = 0) -> 
 
 
 def _split_watermark_fields(wms: list) -> tuple:
-    """从分组逐图水印聚合「施工部位 / 业务日期 / 天气 / 人员」，供分组建单回填。
 
-    - 部位：合并组内各图非空的 单位工程/施工区域/部位，去重（同组多图可能分属不同单位工程）。
-    - 日期：取各图拍摄时间中最早的一个；无拍摄时间则回退今天（与单图无信号时一致）。
-    - 天气：取首个非空值。
-    - 人员：去重留档（记录表无独立栏，落 content_json，避免清洗工作内容后被丢掉）。
-    """
     _DATE_PREFIX = re.compile(r"(\d{4})[.\-/年](\d{1,2})[.\-/月](\d{1,2})")
-    # 2026-11-17 用户截图「日期和位置呢」：分组建单此前只把水印抽成日期写
-    # record_date，详情里「巡视开始时间（年月日 时）」读的是 inspection_start_time
-    # 一直空着。这里把组内最早拍摄**时刻**（含时分）一并按日期取出来回填。
+
+
+
     _TIME_SUFFIX = re.compile(r"(\d{1,2})\s*[:：时]\s*(\d{2})")
     sections: list[str] = []
     dates: list = []
     start_dts: list[datetime] = []
     weather = ""
     persons: list[str] = []
-    # 水印模板的企业落款（调度电话/公司传真/地址）：从工作内容里切出来后
-    # 不能凭空消失，聚合起来落 content_json（2026-11-13「要共存」）
+
+
     contacts: list[str] = []
     locations: list[str] = []
     orgs: list[str] = []
@@ -1637,12 +1534,12 @@ def _split_watermark_fields(wms: list) -> tuple:
             sections.append(s)
         t = str(w.get("taken_at") or "").strip()
         if t:
-            # 拍摄时间常带「 09:32」等时刻后缀，先抽出日期部分再解析
+
             dm = _DATE_PREFIX.search(t)
             p = _parse_date(dm.group(0) if dm else t)
             if p and p not in dates:
                 dates.append(p)
-            # 同一张水印取日期+时分组成完整时刻（最早一张），供开始时间栏回填。
+
             tm = _TIME_SUFFIX.search(t)
             if p and tm:
                 hour, minute = int(tm.group(1)), int(tm.group(2))
@@ -1659,9 +1556,9 @@ def _split_watermark_fields(wms: list) -> tuple:
             persons.append(ps)
         for bucket, key in ((contacts, "contact"), (locations, "location"), (orgs, "org")):
             val = str(w.get(key) or "").strip()
-            # 具体位置最后一闸：表单 OCR 整段（公示牌/发货单）不写进记录地址栏。
-            # 真机 2026-11-25 #231：结构化地点是「天头路」，原文兜底把 100+ 字
-            # 勾选/质检文本塞进 location，导致详情地点栏不可读。
+
+
+
             if key == "location":
                 val = multi_image_split.clean_location(val)
             if val and val not in bucket:
@@ -1671,7 +1568,7 @@ def _split_watermark_fields(wms: list) -> tuple:
     return {
         "section": section,
         "date": rec_date,
-        # 最早拍摄时刻（含时分）；无时刻水印则为 None，绝不臆造开始时间。
+
         "start_dt": min(start_dts) if start_dts else None,
         "weather": weather or None,
         "persons": persons,
@@ -1681,8 +1578,8 @@ def _split_watermark_fields(wms: list) -> tuple:
     }
 
 
-# 分组建单的回执/卡片标题用省统表正式表名（与 form_registry 一致），
-# 不用「巡视记录 / 旁站记录」这种短称（2026-11-12 用户要求用正式表名）。
+
+
 _SPLIT_RECORD_DISPLAY = {
     "巡视": "巡视检查记录",
     "旁站": "旁站监理记录",
@@ -1696,7 +1593,7 @@ def _split_record_display_name(rtype: str) -> str:
     return _SPLIT_RECORD_DISPLAY.get(rtype) or f"{rtype}记录"
 
 
-# 水印只印岗位不印姓名时（真机：「监理」），不能当成人名填进「巡视人」栏。
+
 _ROLE_ONLY_NAMES = {
     "监理", "监理员", "监理工程师", "专业监理工程师", "总监理工程师", "总监",
     "总监代表", "项目经理", "施工员", "安全员", "质检员", "取样员", "见证员",
@@ -1705,7 +1602,7 @@ _ROLE_ONLY_NAMES = {
 
 
 def _inspector_name(persons, fallback: str) -> str:
-    """巡视人/旁站监理人员：优先水印里的真实姓名，岗位名或空则回落到记录人。"""
+
     for person in persons or ():
         name = str(person or "").strip()
         if name and name not in _ROLE_ONLY_NAMES and 2 <= len(name) <= 6:
@@ -1714,19 +1611,15 @@ def _inspector_name(persons, fallback: str) -> str:
 
 
 async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
-    """确认后循环建多条记录：每组一条，同类多图挂该条照片列表；待定组建极简草稿。
 
-    不走完整字段合同（resolve_event_form）：照片是主要产物，类型字段留待用户在
-    工作记录详情页补全。记录均为草稿状态。
-    """
     created: list[tuple[str, WorkRecord, list[str]]] = []
-    # 确认轮顺带交代的问题（如有）：落到 problems 列为了不丢信息。
-    # 2026-11-17 用户截图「这个要跟用户交互的」：分组建单的确认回执会带出
-    # 「问题及处理情况」待填栏，用户可能在确认时一并说了问题/无异常。
+
+
+
     _mk = (ctx.message or "").strip()
-    # 水印 OCR 常把项目名/监理单位一起识别进「内容」，用它剔除，避免污染工作内容
+
     _project_name = str(getattr(getattr(ctx, "project", None), "name", "") or "").strip()
-    # 记录人（当前登录的监理人员）：水印没印姓名时用作「巡视人」默认值
+
     _author_name = str(
         getattr(ctx.user, "real_name", "") or getattr(ctx.user, "username", "") or ""
     ).strip()
@@ -1736,25 +1629,25 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
         if not photos:
             continue
         is_witness = (rtype == "见证")
-        # 按组回填水印字段：拍摄时间→业务日期，单位工程/施工区域→施工部位。
-        # 分组确认可能跨轮，wm 随分组方案持久化，故不依赖 ctx 的临时 image_signals。
+
+
         wms = list(getattr(g, "wm", None) or [])
         wm_fields = _split_watermark_fields(wms)
         content = _split_content(
             g, rtype, project_name=_project_name, orgs=wm_fields["orgs"])
-        # 验收要点必须真的进记录（2026-11-16 用户截图「工作内容填的不是要点吗」）：
-        # work_content 保留水印识别的施工内容（工序名），要点单独落
-        # content_json.acceptance_points 作为待确认草案；用户回「都符合 /
-        # 写入正式记录」后再由路由层转成正式 acceptance_content。两者共存，不丢工序名。
+
+
+
+
         acc_points = None
         acc_type = ""
         if rtype == "验收":
             try:
                 acc_points = split_record_confirm.acceptance_points_for([g])
-            except Exception:  # noqa: BLE001 - 要点是增强，失败不阻断建档
+            except Exception:
                 logger.debug("acceptance points for split record failed", exc_info=True)
-            # 2026-11-18 用户「还有这么多空吗」：分组建档时顺手把能判断的验收类型填上，
-            # 别让详情页整栏空着等用户手填。只写草稿默认值，用户可改。
+
+
             acc_src = " ".join(
                 str(x or "") for x in (
                     (acc_points or {}).get("identified"),
@@ -1763,17 +1656,17 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 )
             )
             acc_type = _infer_acceptance_type(acc_src)
-        # 用户这轮已明确「验收符合/合格」＝要点确认，直接落正式验收内容；
-        # 否则回完「验收符合」还要再回一次「写入正式记录」，而回执又没说写没写，
-        # 用户不知道到底有没有写入（2026-11-18 真机）。
+
+
+
         _acc_ok = bool(rtype == "验收" and _acceptance_confirmed(_mk))
         acc_formal = ""
         if _acc_ok and acc_points:
             acc_formal = split_record_confirm.build_acceptance_content_from_points(acc_points)
             if acc_formal:
                 acc_points["confirmed"] = True
-        # 按组回填水印字段：拍摄时间→业务日期，单位工程/施工区域→施工部位
-        # （wm_fields 已在循环开头算好，工作内容清洗要用到其中的单位落款）。
+
+
         split_date = wm_fields["date"]
         rec = WorkRecord(
             record_type=rtype,
@@ -1782,11 +1675,11 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
             project_id=ctx.project_id,
             record_date=split_date,
             section=(wm_fields["section"][:128] if wm_fields["section"] else None),
-            # 🔴 2026-11-19「工作台生成的记录每条都缺位置」：水印里的位置（拍照时
-            # GPS 取的可读地址，如「四会市大沙镇马房工业开发区内」）落到「具体位置」
-            # 栏。此前只存 content_json.watermark_location 留档、该栏恒空，详情页
-            # 「具体位置」全靠用户手填。多图地址去重后与 section 同口径 join，
-            # 列宽 256 截断；无水印位置照旧为 NULL（不臆造）。
+
+
+
+
+
             location=((" / ".join(wm_fields["locations"]))[:256] if wm_fields["locations"] else None),
             weather=(wm_fields["weather"][:16] if wm_fields["weather"] else None),
             inspection_photos=(None if is_witness else photos),
@@ -1796,50 +1689,50 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 "source": "agent_multi_image_split",
                 "photo_count": len(photos),
                 "auto_classified": True,
-                # 水印里的拍摄时间/天气/人员原样留档：工作内容不再拼接它们，
-                # 但信息必须可追溯（2026-11-13「不能改一样丢一样」）
+
+
                 "watermark": [w for w in wms if isinstance(w, dict)],
                 **({"watermark_person": wm_fields["persons"]} if wm_fields["persons"] else {}),
-                # 水印模板的企业落款（调度电话/传真/地址）：同属被切下来的信息
+
                 **({"watermark_contact": wm_fields["contacts"]} if wm_fields["contacts"] else {}),
                 **({"watermark_location": wm_fields["locations"]} if wm_fields["locations"] else {}),
                 **({"watermark_org": wm_fields["orgs"]} if wm_fields["orgs"] else {}),
-                # 验收要点草案（未经确认，不写成正式验收内容；匹配不到就不写）
+
                 **({"acceptance_points": acc_points} if acc_points else {}),
-                # 本轮用户已确认「验收符合」→ 要点直接转成正式验收内容
+
                 **({"acceptance_content": acc_formal} if acc_formal else {}),
-                # 验收类型草稿默认（工序可判断时）：减少详情页空栏；用户可改
+
                 **({"acceptance_type": acc_type} if acc_type else {}),
-                # 施工单位自检结论：施工单位送检前本就自检合格，草稿先给标准说法；
-                # 监理验收结论仍留空，必须依据用户确认结果再落，不能替监理下结论。
+
+
                 **({"self_check_conclusion": "施工单位自检合格"} if rtype == "验收" else {}),
-                # 用户确认轮明确说「验收符合/合格」→ 监理验收结论直接落，
-                # 否则（没说、只说巡视符合）保持空，等用户补（2026-11-18 真机）。
+
+
                 **({"supervision_conclusion": "验收合格，同意进入下道工序。"}
                    if _acc_ok else {}),
-                # 巡视人/旁站监理人员：水印通常只印「监理」这种岗位名，没有姓名可用；
-                # 记录由当前登录的监理人员创建，默认落本人姓名，避免文书该栏空白
-                # （2026-11-18 用户截图「巡视人呢」）。
+
+
+
                 **({"inspector": _inspector_name(wm_fields["persons"], _author_name)}
                    if rtype in ("巡视", "旁站")
                    and _inspector_name(wm_fields["persons"], _author_name) else {}),
-                # 旁站两个必填枚举（到岗情况/自查自检）：旁站本身即监理在现场核对过，
-                # 草稿先给「是」，详情页不再出现「未填写 / -」（2026-11-18 真机）。
+
+
                 **({"qa_onsite": "是", "self_check": "是"} if rtype == "旁站" else {}),
             },
         )
-        # 水印拍摄时刻 → 开始时间栏（与单图 apply_prefill 同规则：巡视落
-        # inspection_start_time，旁站落 station_start_time）。只填开始、不臆造
-        # 结束时间；没有带时分的水印就保持 None，交给用户补。
+
+
+
         start_dt = wm_fields.get("start_dt")
         if isinstance(start_dt, datetime):
             if rtype == "旁站":
                 rec.station_start_time = start_dt
             else:
                 rec.inspection_start_time = start_dt
-        # 巡视/旁站的「问题及处理情况」栏：确认轮用户明确说了问题就直接落，
-        # 说「无异常/符合要求」由 _backfill_no_issue 落；什么都没说不臆造。
-        # 2026-11-17 用户截图「这个要跟用户交互的」（分组确认回执已带出待填栏）。
+
+
+
         if rtype in ("巡视", "旁站"):
             prob = _backfill_no_issue(_mk)
             if prob and prob != str(getattr(rec, "problems", "") or "").strip():
@@ -1867,15 +1760,15 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
     lines = ["已按分组创建以下记录："]
     for rtype, rec, photos in created:
         lines.append(f"· {_split_record_display_name(rtype)} #{rec.id}（{len(photos)}张照片）")
-    # 回执总结行同步口径（2026-11-19：水印有位置时具体位置栏也自动填了）
+
     _loc_filled = sum(1 for _t, rec, _p in created if rec.location)
     lines.append(
         "施工部位、业务日期已按各张照片水印自动填入。"
         + (f"具体位置也已按水印自动填入（{_loc_filled}/{len(created)}条）。" if _loc_filled else "")
     )
-    # 回执必须说清「写了什么」：用户回完「巡视符合、验收符合」后，如果只列记录
-    # 编号、还把已写入的栏位挂在「待填」里，用户根本不知道到底有没有写进去
-    # （2026-11-18 真机截图）。filled_by_type 同时用于剔除「待填」。
+
+
+
     filled_by_type: dict[str, set[str]] = {}
     written_lines: list[str] = []
     for rtype, rec, _photos in created:
@@ -1922,8 +1815,8 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
     ids_by_type: dict[str, list[int]] = {}
     for rtype, rec, _photos in created:
         ids_by_type.setdefault(rtype, []).append(int(rec.id))
-    # 验收要点仍是「待确认草案」时才需要用户再回一句「写入正式记录」；
-    # 本轮已确认并落成正式内容的，结尾不再要求重复确认。
+
+
     _points_pending = any(
         rtype == "验收"
         and (rec.content_json or {}).get("acceptance_points")
@@ -1942,15 +1835,15 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 else "以上内容已写入记录；要改哪项直接说。"
             ),
         )
-    except Exception:  # noqa: BLE001 - 展示增强，失败按旧回执走
+    except Exception:
         logger.debug("split type confirmation failed", exc_info=True)
         type_confirmation = ""
     if type_confirmation:
         lines.append("")
         lines.append(type_confirmation)
-    # 缺项提示必须按「真实写库的记录」算：多图分组的 args 里没有逐组内容，
-    # 直接拿 args 校验会误报「还差 1 项：记录内容」，而三条记录其实都有内容
-    # （2026-11-18 真机截图）。
+
+
+
     missing_all: list[dict] = []
     try:
         from app.services.doc_quality import missing_fields as _missing_fields
@@ -1965,8 +1858,8 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 "problems": rec.problems,
                 "treatment": rec.treatment,
                 "start_time": rec.inspection_start_time or rec.station_start_time,
-                # 验收「举牌验收照片」：照片落在 inspection_photos，键名与省统表
-                # canonical=photo 不同，不带上就会把已挂照片的验收误报成缺照片
+
+
                 "inspection_photos": rec.inspection_photos or [],
                 **(rec.content_json or {}),
             }
@@ -1975,7 +1868,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 if key and key not in seen_keys:
                     seen_keys.add(key)
                     missing_all.append(item)
-    except Exception:  # noqa: BLE001 - 提示增强，失败退回原回执
+    except Exception:
         logger.debug("split missing fields failed", exc_info=True)
         missing_all = []
     return _ok(
@@ -1990,14 +1883,14 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
 
 def _split_content(g, rtype: str, project_name: str = "", orgs=()) -> str:
-    """分组记录的 content 草稿：优先用逐图内容提示拼接，否则给类型占位（待用户补全）。"""
-    # clean_hints：切掉水印尾巴（摄时间/天气/监理/品牌防伪码）并去重保序，
-    # 顺带剔除混进内容的项目名与监理单位落款。
-    # 不清洗会把「…验收 摄时间：2026.10.27 15:18 气：多云31°C 监理」或
-    # 「沙盛四路等4条道路工 广东建设监理；沟槽开挖 日」直接写进记录的工作内容。
+
+
+
+
+
     hints = multi_image_split.clean_hints(g.hints, project_name=project_name, orgs=orgs)
     if hints:
-        # 表盘刻度别当参数值：「水泥搅拌桩水灰比 800」（真机 2026-11-18）
+
         joined = multi_image_split.scrub_reading_noise("；".join(hints))
         return joined[:2000]
     if rtype == "待定":
@@ -2007,8 +1900,8 @@ def _split_content(g, rtype: str, project_name: str = "", orgs=()) -> str:
 
 async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     content = str(args.get("work_content") or args.get("content") or args.get("description") or "").strip()
-    # 工作内容里若被写进了水印尾巴（「摄时间：… 气：多云31°C 监理」），
-    # 清洗只切「工作内容」，切下来的时间/天气/人员回填到对应字段并存档（不丢信息）。
+
+
     _content_raw = content
     _wm_tail: dict = {}
     if content and multi_image_split.looks_like_watermark_tail(content):
@@ -2018,31 +1911,31 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         for _k, _v in _wm_tail.items():
             if not str(args.get(_k) or "").strip():
                 args[_k] = _v
-    # 水印相机印刷的 App 品牌/防伪码/拍摄日期/气温不该进工作内容
-    # （真机：「沙盛四路等4条道路工 广东建设监理；沟槽开挖 日」）。
+
+
     if content:
         content = multi_image_split.scrub_watermark_noise(content)
         content = multi_image_split.scrub_reading_noise(content)
-    # 用户只说了「记录工作 / 日常巡视」这类类型词+目的词时，不能当成工作内容落库
-    # （2026-11-27/29 真机：空记录内容分别是「工作」「日常巡视」）。
+
+
     if content and _content_is_placeholder(content, _norm_record_type(str(args.get("record_type") or ""))):
         content = ""
         args["work_content"] = ""
         args["content"] = ""
     section = str(args.get("section") or "").strip()
-    # 🔴 2026-11-27 实测：用户说「旁站混凝土浇筑，部位三层梁板」，模型把部位填进
-    # station_part、工序填进 station_process，但 section/work_content 都为空 →
-    # 服务端误判「内容/部位/位置全空」连问 5 轮不建档。旁站/巡视/验收等记录里
-    # 这些专属字段本质就是施工部位与作业内容，缺 section/content 时用它们兜底，
-    # 避免信息已给出却被反复追问（用户还得再说一遍）。
+
+
+
+
+
     if not section:
         section = str(args.get("station_part") or args.get("station_location")
                       or args.get("acceptance_section") or args.get("work_area") or "").strip()
         if section:
             args["section"] = section
-    # 旁站句子里「工序 + 部位」常连在一起（「基础垫层混凝土浇筑 dxw8-9段」），
-    # 模型会把工序也塞进 section。工序已经单独抽到 station_process 时，
-    # 从 section 里剥离它，只留部位——不针对某句话，按已有字段做拆分。
+
+
+
     _process_text = str(args.get("station_process") or "").strip()
     if section and _process_text and _process_text in section:
         _rest = section.replace(_process_text, "").strip(" ，,、;；")
@@ -2050,41 +1943,44 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             section = _rest
             args["section"] = section
     location = str(args.get("location") or "").strip()
-    # 内容同理：工序/作业描述兜底 work_content
+
     if not content:
         content = str(args.get("station_process") or args.get("construction_process")
                       or args.get("work_process") or "").strip()
         if content:
             args["work_content"] = content
             args["content"] = content
-    # 跨轮持久化锚点：路由器最终会暂存它自己持有的 args 对象（即本参数），
-    # 本函数内对 apply_canonical_form_fields 之后的本地副本做的字段写入不会自动回到该对象，
-    # 故凡需跨轮保留的状态（验收内容/结论/类型/询问态）都通过 _set_field_persist 显式镜像回 orig_args。
+
+
+
     orig_args = args
-    # 🔴 显式写入授权（2026-11-16 真机录屏）：用户已明确「按已确认内容写入正式
-    # 记录、其余栏位留空」时，必填缺项不再追问，缺的栏位留空（不臆测填写），
-    # 直接落库；否则「写入正式记录」会被当成又一轮草稿整理，无限循环。
-    write_through = bool(args.get("_write_through")) or wants_write_through(ctx.message or "")
-    # 🔀 多图逐张分类分流（B 方案）：本轮多张图且带逐图视觉信号时，先按图分类、同类合并；
-    # 多组或含待定组先回执确认，确认后循环建多条。该分支在单记录逻辑之前短路返回，
-    # 避免「类型只能取一个 / 多图全挂一条」把多类照片误建为一条。
+
+
+
+    if "_write_through" in args:
+        write_through = bool(args.get("_write_through"))
+    else:
+        write_through = wants_write_through_ctx(ctx)
+
+
+
     _split_result = await _maybe_handle_multi_image_split(ctx, args, orig_args)
     if _split_result is not None:
         return _split_result
-    # 🔧 槽位键归一：模型可能用表字段 key（10_14）写 extra_fields，服务端读 canonical（pm_onsite）。
-    # 不改会误判「仍缺字段」→ 死循环追问（2026-10-16 真机：危大巡视「到岗」反复被问）。
+
+
     raw_type = _norm_record_type(str(args.get("record_type") or "")) or ""
     _weida = _is_weida(raw_type, args, ctx.message or "")
     _form = record_field_spec.form_for_record_type(raw_type, _weida) or ""
     if _form:
         args = apply_canonical_form_fields(args, _form)
         args = normalize_extra_fields(args, _form)
-    # 🔴 用户随消息发来的现场照片：模型看不到图片，无法自行填「举牌验收照片」等照片栏，
-    # 不映射则照片必填项永远缺失、验收等记录永远建不出
-    # （2026-11-09/11-10 生产实测：用户明明发了图，仍卡在缺照片）。
-    # 照片来源=本轮消息带的图，或草稿持久化的图（确认轮/补类型轮 ctx.images 已空，
-    # 必须靠草稿里的 _agent_images 才能落到记录）。全部图片暂存到隐藏键 _agent_images，
-    # 供建记录时挂到 record.inspection_photos 渲染。
+
+
+
+
+
+
     _pending_images = (
         [str(u).strip() for u in (ctx.images or []) if str(u).strip()]
         or [str(u).strip() for u in (args.get("_agent_images") or []) if str(u).strip()]
@@ -2098,40 +1994,40 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             None,
         )
         if _photo_field and not _field_value(args, _photo_field):
-            # 合同只认一个照片栏，填第一张即可满足必填；其余图片走 _agent_images 渲染。
+
             args = _set_field_persist(orig_args, args, _photo_field, str(_pending_images[0]))
         if not args.get("_agent_images"):
             args["_agent_images"] = list(_pending_images)
             orig_args["_agent_images"] = list(_pending_images)
-    # 🔧 项目名误当部位兜底：「巡视XX项目…工程部位为YY」常被模型把项目名填进 section、
-    # 部位清单进了 work_content。两类信号：① section≈本项目名；② section 以「项目/项目部」
-    # 结尾（真部位如「3号楼二层临边防护」不会这样结尾）——命中且有内容时，用内容作部位
+
+
+
     if section and content:
         pname = str(getattr(ctx.project, "name", "") or "").strip() if ctx.project is not None else ""
         looks_like_project = bool(pname and (section == pname or pname in section or section in pname))
         looks_like_project = looks_like_project or section.endswith(("项目", "项目部"))
         if looks_like_project:
             args["section"] = section = content
-    # 🔴 验收记录不受此守卫拦截：验收的「内容/部位」由要点询问块（一起询问）
-    # 汇总生成，先拦内容会把流程串行成「问类型→问内容→问工序→询问块」
-    # 四五轮填表（2026-11-05 15:07 用户实测「怎么还是填表」）。
-    # 待定记录同样放行（A 层·零必填）：类型已明确「待定」时允许空内容落草稿，
-    # 后续在 work 页补内容/贴标签（眼镜端创建待定记录本就不强制字段）。
-    # 2026-11-29 真机：点「记录工作」这类纯目的词，内容被清空后仍落了一条
-    # 「待定｜未填写区域」的空草稿。没有内容、没有部位、也没有照片时不该建档。
+
+
+
+
+
+
+
     if (not content and not section and not location) and (
         raw_type not in ("验收", "待定") or not _pending_images
     ):
         return _need_more(["记录内容或施工区域"], "请说明记录内容与位置，例如「3号楼二层，钢筋绑扎，天气晴」。")
 
-    # 记录类型识别（A 层·jj 零必填 → 2026-11-24 改版）：识别不出时不再
-    # 静默落「待定」。有内容/照片时先回执问一句类型（用户答了再建）；
-    # 「待定/不确定」字样与路由层直达分支（_auto_tbd）仍落待定。
-    # 确认轮上用户明确说了「待定/不确定」同样落待定。
+
+
+
+
     raw_type = str(args.get("record_type") or "").strip()
     record_type = _norm_record_type(raw_type)
     if record_type is None:
-        # 照片在确认轮已离开 ctx.images，只看 _pending_images（含草稿持久化的 _agent_images）
+
         has_entity = bool(content or section or location or _pending_images)
         if raw_type and ("待定" in raw_type or "不确定" in raw_type):
             record_type = "待定"
@@ -2140,13 +2036,13 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             or agent_request_plan.wants_zero_required_stash(
                 ctx.message or "", bool(_pending_images), raw_type or None)
         ):
-            # A 层直达分支（「你先记着」）与多图分组内部仍需落待定：
-            # 路由层 _auto_tbd 直达，或消息文本明确说「先记着」且带图
-            # （路由层漏打标时执行层兜底，如直调工具/测试链路）。
+
+
+
             record_type = "待定"
         elif has_entity:
-            # 🔎 2026-11-24 用户反馈「照片类型没判断出来就建成待定」：
-            # 有现场内容/照片但类型不明 → 先问一句类型，不再直接落「待定」。
+
+
             return _need_more(
                 ["记录类型"],
                 "照片和现场信息我先记着。这条要整理成巡视、旁站、验收还是见证记录？直接说一声就行。",
@@ -2158,9 +2054,9 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             )
     record_date = _parse_date(args.get("record_date")) or datetime.now().date()
 
-    # 🔴 2026-11-30：部位(section)是巡视/旁站/验收/见证的必填栏。为空时不能直接建档
-    # 落成「未填写区域」（实测见证记录部位没填仍建档，回执「见证｜未填写区域」）。
-    # 豁免：带照片（水印可带部位）、待定、用户明确「先记着」。
+
+
+
     if (
         record_type in ("巡视", "旁站", "验收", "见证")
         and not str(section or "").strip()
@@ -2201,10 +2097,10 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                 )
             field = next((item for item in resolved["fields"] if item.get("missing") or item.get("validation_error")), None)
             if field:
-                # 2026-11-06「完全交互」：不再把字段表 question_for 的
-                # 「还差一项：X（可直接填写…）」模板或候选 options 下发到对话，
-                # 具体校验错误仍照实说，其余统一成一句自然语言。
-                # 2026-11-24：校验兜底句也走变体轮换（同栏同轮稳定）。
+
+
+
+
                 return _need_more(
                     [field["label"]],
                     field.get("validation_error")
@@ -2253,27 +2149,27 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             data={"parallel_inspection_id": parallel.id, "record_type": "平行检验"},
         )
 
-    # 危大工程巡视（GDAQ30306）：表上多「危大工程名称/类型」「风力」「专业分包单位」，
-    # 用户提到「危大/危险性较大」时改按危大表追问
+
+
     hazard_type = str(args.get("hazard_type") or args.get("hazard_name") or "").strip()
     is_weida = _is_weida(record_type, args, ctx.message)
 
-    # 巡视「问题及处理」：用户原话说「符合要求/无异常」时兜底回填（见 _backfill_no_issue 注释）。
-    # 🔴 静默/带照片但未说无问题的情况不兜底——交给模型从素材归结，禁止盲填「符合要求」。
+
+
     if record_type == "巡视" and not str(args.get("problems") or "").strip():
         hit = _backfill_no_issue(ctx.message)
         if hit:
             args["problems"] = hit
-    # 旁站「结论」：同样兜底（GD-B-212「旁站的问题及处理情况」栏）
+
     if record_type == "旁站" and not str(args.get("station_conclusion") or "").strip():
         hit = _backfill_no_issue(ctx.message)
         if hit:
             args["station_conclusion"] = hit
-    # 旁站「施工情况」：LLM 把叙述放进 work_content 时回落复用，保证 GD-B-212 正文栏不空
+
     if record_type == "旁站" and not str(args.get("station_content") or "").strip() and content:
         args["station_content"] = content
-    # 🔴 2026-11-27：旁站检查项——优先从用户对话/图片自动提取实际值（通道2），
-    # 提取不到的才留「待核」由追问通道（need_more）补，绝不虚构结论。
+
+
     extracted: dict[str, str] = {}
     if record_type == "旁站":
         from app.services import pangzhan_templates, pangzhan_extract
@@ -2281,7 +2177,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         prefill = pangzhan_templates.build_prefill(process)
         _prefill_source = prefill.get("source", "")
 
-        # --- 通道2：规则提取用户明确说出的现场值 ---
+
         _src_text = " ".join(str(x or "") for x in (
             ctx.message, content, args.get("station_content"),
             args.get("work_content"), args.get("material_info"),
@@ -2291,17 +2187,17 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             if val and not str(args.get(key) or "").strip():
                 args[key] = val
 
-        # 施工情况正文：用户原话 + 已提取的实际值（替换对应待核项）
+
         existing_content = str(args.get("station_content") or "").strip()
         if not existing_content and content:
             existing_content = content
         if extracted:
-            # 用户原话已完整包含现场值（"C30混凝土，振捣器2台，坍落度120mm…"），
-            # 不再往 station_content 追加"现场核查"块——既重复又读着别扭。
-            # 提取值只用于结构化字段（confirmed_fields）+ 监理情况检查项替换。
+
+
+
             pass
 
-        # 范本检查项：已提取到的项不再标待核，未提取的保留待核交追问
+
         _supervision = prefill["station_supervision_status"]
         for key, val in extracted.items():
             _alias = {
@@ -2316,46 +2212,48 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             )
         if not str(args.get("station_supervision_status") or "").strip():
             args["station_supervision_status"] = _supervision
-        # 🔴 2026-11-30：监理情况=检查事实，结论=对事实的判断，两者不能混。
-        # 「符合要求/无异常」是对监理情况的判断，落到「发现问题及处理情况」
-        # (problems) 栏表示未发现问题；绝不拼进 station_supervision_status。
+
+
+
         _conclusion = str(args.get("station_conclusion") or "").strip()
         if _conclusion:
             _problems = str(args.get("problems") or "").strip()
             if not _problems:
                 args["problems"] = _conclusion
 
-        # 🔴 施工情况正文 = 用户原话，不再拼范本检查项清单。
-        # 范本检查项（"【内置模板·施工情况核查要点（待核）】1. …待核"）是给用户看的
-        # 追问提示，不是记录正文——写进 station_content 会让"内置模板/待核"出现在
-        # 记录详情和文书里（用户 2026-11-27 反馈"记录内容怎么会有内置模板"）。
-        # 检查项改由 station_supervision_status（监理情况）承载，正文只留现场原话。
+
+
+
+
+
         if existing_content:
             args["station_content"] = existing_content
         elif prefill["station_content"]:
-            # 用户没说任何施工情况时，才用范本要点兜底正文（否则正文会全空），
-            # 但去掉"【…】"内部标记，只保留条目文本。
+
+
             plain = re.sub(r"【[^】]*】", "", prefill["station_content"]).strip("。；; ")
             args["station_content"] = plain
 
-    # 验收分支 ·「一起询问」模式（2026-11-05）：系统按 分部工程+关键工序 命中要点库 →
-    # 一次性带出全部「询问式」→ 用户一并回复 → 系统据全部回复逐条归集 → 生成「验收结论」。
+
+
     matched_entry = None
     if record_type == "验收":
         acc_field = _acceptance_content_field()
         acc_value = _field_value(args, acc_field) if acc_field else ""
         ask_state = args.get("_acceptance_ask_state")
 
-        # --- 已带出询问块、等待用户整体回复：按全部回复逐条归集 ---
-        # 不看 acc_value：第二轮模型/refill 可能把整句回复误填进验收内容栏，
-        # 只要询问态仍在，就以本轮 ctx.message 为「整体回复」归集并覆盖该栏。
+
+
+
         if ask_state and isinstance(ask_state, dict):
             reply_text = (ctx.message or "").strip()
-            # 2026-12-01 「必填就是必填」：不能再靠「跳过」把验收询问块消费掉，
-            # 只放过真正的提问（用户岔开问规范）；「跳过」收口词继续走逐栏追问。
-            if any(h in reply_text for h in ("？", "?")):
-                # 用户明确「跳过，直接创建」或仍在提问 → 消费询问态，
-                # 不把这句当整体回复去归集，也不再重复呈现询问块打扰用户。
+
+
+
+            if (any(h in reply_text for h in ("？", "?"))
+                    or turn_kind(ctx) == "control"):
+
+
                 orig_args.pop("_acceptance_ask_state", None)
                 args.pop("_acceptance_ask_state", None)
             else:
@@ -2367,7 +2265,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                         try:
                             aggregated = await _aat_aggregate_reply(
                                 entry["验收要点_询问式"], reply_text)
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             aggregated = None
                     if aggregated:
                         built = _build_acceptance_content(entry, aggregated)
@@ -2376,12 +2274,12 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                             (f for f in record_field_spec.ask_fields("acceptance_record")
                              if f.get("canonical") == "supervision_conclusion"), None)
                         if concl_field:
-                            # 无条件覆盖：归集结论依据用户「全部回复」算出，
-                            # 权威于首轮可能预填的「合格」兜底值，否则不合格会被静默盖成合格。
+
+
                             args = _set_field_persist(
                                 orig_args, args, concl_field,
                                 _aat_generate_conclusion(aggregated))
-                        # 🔴 2026-11-17 新增：同步生成施工单位自检结论（省统表 YS 栏位⑥-自检）
+
                         _ask_fields = record_field_spec.ask_fields("acceptance_record")
                         sc_field = next(
                             (f for f in _ask_fields
@@ -2393,16 +2291,16 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                         orig_args.pop("_acceptance_ask_state", None)
                         args.pop("_acceptance_ask_state", None)
                     else:
-                        # 归集失败/不像回复：若同一 (分部,工序) 此前已询问过，不再重复呈现
-                        # 询问块（避免「答非所问→又问一遍」死循环），改走缺失项补全流程。
+
+
                         if not _aat_already_asked(args, ask_state):
                             matched_entry = entry
 
-        # --- 首次 / 非回复态：识别工序、带出询问块（不直接填 raw points） ---
-        # 不看 acc_value：模型可能自作主张把水印信息/旧要点全文预填进验收内容栏，
-        # 若因此跳过询问块，用户发图后只会得到 chips 补全（2026-11-05 用户实测反馈
-        # 「发了图就给我这么一个回复吗」）。询问块归集成功后无条件覆盖该栏；
-        # 用户明确「跳过」时消费询问态、沿用已有值直接创建。
+
+
+
+
+
         if not (ask_state and isinstance(ask_state, dict)):
             acc_query = _acceptance_query(section, content,
                                           str(args.get("location") or ""), ctx.message or "")
@@ -2413,12 +2311,12 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                                         str(strong.get("item") or ""))
                 if entry and entry.get("验收要点_询问式"):
                     if _aat_already_asked(args, strong):
-                        # 该 (分部,工序) 此前已「一起询问」过，不再重复带出询问块；
-                        # 沿用已有值进入正常归集/缺失补全流程，避免「答完又问一遍」。
+
+
                         pass
                     else:
-                        # 首次命中且有结构化询问式 → 先「一起带出全部询问项」等用户一并回复，
-                        # 不把用户下指令的首句误当整体回复（避免行为不一致、白调一次 LLM）。
+
+
                         _st = {"div": str(strong.get("div") or ""),
                                "item": str(strong.get("item") or "")}
                         args["_acceptance_ask_state"] = _st
@@ -2435,7 +2333,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                                             str(direct.get("item") or ""))
                     if entry and entry.get("验收要点_询问式"):
                         if _aat_already_asked(args, direct):
-                            # 已询问过，不再重复带出询问块（防重问）
+
                             pass
                         else:
                             _st = {"div": str(direct.get("div") or ""),
@@ -2448,11 +2346,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                     else:
                         args = _set_field_value(args, acc_field, str(direct["points"]))
 
-        # 验收类型上下文预填（保留原行为；并持久化到 orig_args 以便跨轮，避免二轮被整句兜底污染）
+
         acc_type_field = _acceptance_type_field()
         if acc_type_field and not _field_value(args, acc_type_field):
-            # 素材（照片水印/公示牌/OCR 文本）往往已写明验收子类型（如「检验批质量验收记录」
-            # 「隐蔽工程验收记录」），把它一并纳入命中，避免用户还要在 chips 里再点一次。
+
+
             acc_src = " ".join(x for x in (
                 str(ctx.message or ""), content, section,
                 str(args.get("location") or ""), str(ctx.material or "")
@@ -2462,10 +2360,10 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                 inferred = _acceptance_type_from_entry(matched_entry)
             if inferred:
                 args = _set_field_persist(orig_args, args, acc_type_field, inferred)
-        # 验收结论兜底回填：模型把「合格/不合格」收进 acceptance_result，
-        # 而验收表对应栏是「监理验收结论」（2026-11-04 用户反馈「答了怎么还问」——
-        # 验收表没有 acceptance_result 栏，不映射就会漏掉用户已经给的结论）。
-        # 「一起询问」态下不预填：结论必须依据用户对全部询问项的回复归集生成。
+
+
+
+
         acc_concl_field = next(
             (f for f in record_field_spec.ask_fields("acceptance_record")
              if f.get("canonical") == "supervision_conclusion"), None)
@@ -2477,11 +2375,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             if concl:
                 args = _set_field_persist(orig_args, args, acc_concl_field, concl)
 
-    # 字段表驱动的追问：表上「由系统生成=否」且用户还没说的字段，只用纯文字
-    # **一次问当前最该补的一栏**（2026-11-06 用户「我不要这些选择，我要完全交互」：
-    # 不再下发任何候选 chips / 可点选项 /「还有几项」字段清单，全部自然语言一问一答）。
-    # 2026-12-01 「必填就是必填」：即使只说「跳过」，必填缺项也不能被放行——
-    # 必须先补完 required_missing 再去问可选栏。
+
+
+
+
+
     assist = assist_fields(record_type, is_weida)
     missing = [
         f for f in assist
@@ -2490,41 +2388,41 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                 else _field_value(args, f))
     ]
     required_missing = [f for f in missing if bool(f.get("required"))]
-    # 显式写入授权：必填缺项也放行（留空、不臆测填写），不再反复追问。
-    if missing and (required_missing or not _wants_skip(ctx.message)):
+
+    if missing and (required_missing or not stop_optional_ctx(ctx)):
         labels = [str(f.get("label") or f.get("canonical") or "") for f in missing]
         current = labels[0] if labels else "信息"
-        # 2026-11-24「工作台交互太僵硬」：逐栏追问句变体轮换。轮次种子取草稿
-        # _context.version（每轮 stash 递增）——同栏同轮稳定、跨轮换说法，
-        # 不再每轮逐字复读「还差「X」，你说一下就行」。
+
+
+
         _ask_turn = _draft_context_version(args, orig_args)
         if record_type == "验收" and not matched_entry:
-            # 工序未知：只问这一件事，不给候选清单。用户自己说出工序名后，
-            # 由 strong_match/_acceptance_query 在下一轮触发「一起询问」。
+
+
             reply = agent_reply_variants.acceptance_procedure_ask(_ask_turn)
         else:
-            # 2026-12-01 必填就是必填：必填栏的追问不带「跳过」措辞。
+
             reply = agent_reply_variants.missing_field_ask(
                 current, _ask_turn, required=bool(missing[0].get("required")))
         result = _need_more(labels, reply)
         if matched_entry:
-            # 「一起询问」：把该工序全部要点一次性带出（纯文字、无复选框），
-            # 用户就全部要点一并回复；系统再据全部回复逐条归集生成结论。
+
+
             from app.services import acceptance_ask_together as _aat
             block = _aat.assemble_ask_block(matched_entry)
             result["reply"] = block + "\n\n" + (
                 f"另外「{current}」你要是顺手有，也一起说给我就行。")
             result["ask_block"] = block
             result["ask_mode"] = "together"
-            # 询问态随草稿跨轮保留（已镜像进 orig_args），第二轮据此触发归集
+
         return result
 
-    # 「一起询问」拦截：即使其它字段已齐（missing 为空，不进上方补全分支），
-    # 验收记录也必须先让用户对全部要点一并确认、归集生成验收内容与结论，
-    # 不能拿模型预填的验收内容静默创建（2026-11-05 用户实测反馈）。
-    # 用户明确「跳过，直接创建」时消费询问态、沿用已有值放行。
+
+
+
+
     if record_type == "验收" and matched_entry and not write_through:
-        if _wants_skip(ctx.message):
+        if stop_optional_ctx(ctx):
             orig_args.pop("_acceptance_ask_state", None)
             args.pop("_acceptance_ask_state", None)
         else:
@@ -2538,10 +2436,10 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             result["ask_mode"] = "together"
             return result
 
-    # 🔴 验收内容不得是「询问式」清单（2026-11-09 真机截图）：模型会把
-    # 「一起询问」的要点改写成「…是否一致／是否合格」预填进该栏，合同只判非空
-    # 就放行，最终确认卡上便出现一份问卷。优先按用户明确的整体结论重建，
-    # 没有明确结论时停下来问一句，绝不把问卷写进正式记录。
+
+
+
+
     if record_type == "验收":
         _acc_check = _acceptance_content_field()
         if _acc_check and _is_inquiry_style_content(_field_value(args, _acc_check)):
@@ -2559,7 +2457,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                 if concl_field:
                     args = _set_field_persist(
                         orig_args, args, concl_field, _aat_generate_conclusion(aggregated))
-                # 🔴 同步填自检结论（见上一处注释）
+
                 _af = record_field_spec.ask_fields("acceptance_record")
                 sc_field2 = next(
                     (f for f in _af if f.get("canonical") == "self_check_conclusion"), None)
@@ -2568,7 +2466,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                         orig_args, args, sc_field2,
                         _aat_generate_self_check_conclusion(aggregated))
             elif write_through:
-                # 授权留空：问卷式内容绝不能写进正式记录，清空该栏后按已确认内容放行。
+
                 args = _set_field_persist(orig_args, args, _acc_check, "")
             else:
                 return _need_more(
@@ -2577,8 +2475,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                     "（例如「4 项都符合」或「第 2 项不符合，原因是…」），我来逐条整理成验收内容和结论。",
                 )
 
-    # 旧聊天入口也必须经过同一份版本化合同。这里不让可选栏阻断旧有
-    # “跳过”体验，但必填、冲突、格式错误与新整理计划保持完全相同的门槛。
+
+
     from app.services.agent_form_requirements import resolve_event_form
     project_values = project_fields(ctx.project)
     resolved_form = resolve_event_form({"evidence": [], "system_project": project_values}, {
@@ -2594,11 +2492,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     }) if _form else None
     contract_snapshot: dict[str, Any] = {}
     if resolved_form:
-        # 显式写入授权只放行「缺项」（留空），冲突/格式错误仍必须拦，
-        # 否则会把互相矛盾或非法的值写进正式记录。
-        # 🔴 2026-11-27：显式写入授权 = 一次性放行所有必填缺项（留空、不臆测），
-        # 不再只靠 blocked 判断（天气等字段可能因 format/conflict 绕过 not-write-through
-        # 条件仍被拦）。用户明确说「整理到工作记录」时，缺的栏位留空即可，别再卡住。
+
+
+
+
+
         if write_through:
             for _k in ("missing_fields", "missing_labels", "invalid_fields", "conflicts"):
                 resolved_form[_k] = []
@@ -2625,8 +2523,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             if invalid or field:
                 item = invalid or field or {}
                 label = item.get("label") or item.get("canonical") or "必填项"
-                # 同上：具体错误照实说，字段表模板/候选一律不下发到对话。
-                # 2026-11-24：校验兜底句也走变体轮换（同栏同轮稳定）。
+
+
                 return _need_more(
                     [label],
                     item.get("message") or item.get("validation_error")
@@ -2634,7 +2532,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                         str(label), _draft_context_version(args)),
                 )
             return _need_more(["表式字段"], str(resolved_form.get("materialization_error") or "请补全该表式字段"))
-        # 合同归一后的值优先于模型参数，确保记录列、快照和后续文书看到同一份数据。
+
         for key, value in (resolved_form.get("values") or {}).items():
             if value not in (None, ""):
                 args[key] = value
@@ -2643,9 +2541,9 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             "form_contract_version": resolved_form.get("contract_version") or "",
             "confirmed_fields": {
                 **(dict(resolved_form.get("values") or {})),
-                # 🔴 2026-11-27：从对话规则提取的旁站细项，显式并入 confirmed_fields，
-                # 确保文书渲染层 resolve_record_form 能读到（resolve_event_form 的
-                # 字段表映射未必覆盖这些新细项 key）。只写提取到的非空值，不虚构。
+
+
+
                 **({k: v for k, v in extracted.items()
                     if v and k in ("worker_count", "material_info", "qa_onsite",
                                    "self_check", "slump", "test_blocks", "mechanical",
@@ -2655,10 +2553,10 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             "form_requirements": resolved_form,
         }
 
-    # 普通聊天入口也必须先停在“待最终确认”状态；路由层会在首次尝试时注入
-    # _require_confirmation。直接调用工具的旧接口/测试不带该标记，保持兼容。
-    # 2026-11-24「工作台交互太僵硬」：引导句变体轮换（「尚未写入正式工作记录」
-    # 的真实状态提示每变体都保留——假成功红线不破）。轮次种子同追问句。
+
+
+
+
     if (args.get("_require_confirmation") and not args.get("_execution_confirmed")
             and not write_through):
         return _need_more(
@@ -2671,11 +2569,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     try:
         worker_count = int(worker_count) if worker_count not in (None, "") else None
     except (TypeError, ValueError):
-        # 追问兜底回填的是原话（如「12人」「约 8 个」）→ 抽出数字再试一次，不丢信息
+
         digits = re.findall(r"\d+", str(worker_count or ""))
         worker_count = int(digits[0]) if digits else None
 
-    # 巡视时间（GD-B-214 3_05/3_06 必填）：支持「9:00 到 11:00」区间或开始/结束分开给
+
     inspection_start = inspection_end = None
     if record_type == "巡视":
         inspection_start, inspection_end = _parse_time_range(args.get("inspection_time"), record_date)
@@ -2684,30 +2582,30 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         inspection_start = start_single or inspection_start
         inspection_end = end_single or inspection_end
 
-    # 验收要点：用户本轮回复了编号/要点名 → 解析回要点全文（B 候选追问的闭环）
+
     if record_type == "验收":
         acc_field = _acceptance_content_field()
         if acc_field and not _field_value(args, acc_field):
             cands = _acceptance_cands_from_args(args)
-            probe = _field_value(args, acc_field)   # 兼容 canonical/key 槽位
+            probe = _field_value(args, acc_field)
             if not probe:
                 probe = ctx.message or ""
             resolved = _acceptance_resolve(probe, cands or None)
             if resolved:
                 args = _set_field_value(args, acc_field, str(resolved["points"]))
 
-    # 隐藏键清洗：候选/编号解析、一起询问态用，不落库、不进 content_json
+
     args.pop(_ACCEPT_CANDS_KEY, None)
     args.pop(_ACCEPT_CANDS_ORDER, None)
     args.pop("_acceptance_ask_state", None)
-    # 路由层内部标记，绝不落库、不进 content_json
+
     args.pop("_write_through", None)
     _agent_images = [str(u).strip() for u in (args.pop("_agent_images", None) or []) if str(u).strip()]
     inspection_photos = None
     witness_photos = None
     if _agent_images:
-        # 用户随消息发的现场照片：挂到记录的照片列表，详情/省统表即可渲染
-        # （验收/巡视/旁站/其他走 inspection_photos，见证走 witness_photos）。
+
+
         if record_type == "见证":
             witness_photos = list(_agent_images)
         else:
@@ -2726,10 +2624,10 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         treatment=str(args.get("treatment") or ""),
         worker_count=worker_count,
         record_date=record_date,
-        # 巡视时间（GD-B-214 巡视开始/结束时间栏）
+
         inspection_start_time=inspection_start,
         inspection_end_time=inspection_end,
-        # 类型专属字段（下游省统表渲染用）
+
         station_process=str(args.get("station_process") or "")[:256] or None,
         station_location=str(args.get("station_part") or args.get("station_location") or "")[:256] or None,
         station_content=str(args.get("station_content") or "")[:2000] or None,
@@ -2738,7 +2636,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         station_start_time=_parse_time(args.get("station_start_time"), record_date),
         station_end_time=_parse_time(args.get("station_end_time"), record_date),
         acceptance_result=str(args.get("acceptance_result") or "")[:32] or None,
-        # 用户随消息发的现场照片：详情/省统表渲染用（验收/巡视/旁站/其他走 inspection_photos）
+
         inspection_photos=inspection_photos,
         witness_photos=witness_photos,
         acceptance_participants=str(args.get("acceptance_participants") or "").strip() or None,
@@ -2750,7 +2648,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         witness_cert_no=str(args.get("witness_cert_no") or "")[:64],
         content_json={
             "source": "agent",
-            # 原话保留（含用户自己写的时间等），工作内容用清洗后的版本
+
             "voice_text": _content_raw,
             **({"watermark_tail": _wm_tail} if _wm_tail else {}),
             **contract_snapshot,
@@ -2759,11 +2657,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             **({"wind": str(args.get("wind"))[:16]} if args.get("wind") else {}),
             **({"subcontract_unit": str(args.get("subcontract_unit"))[:128]}
                if args.get("subcontract_unit") else {}),
-            # 巡视人/旁站监理人员：模型没给姓名就用创建人，避免文书该栏空白
+
             **({"inspector": _inspector_name(
                 [_wm_tail.get("person")], str(getattr(ctx.user, "real_name", "") or ""))}
                if record_type in ("巡视", "旁站") else {}),
-            # 旁站到岗情况/自查自检：草稿先给「是」，避免详情页「未填写 / -」
+
             **({"qa_onsite": "是", "self_check": "是"} if record_type == "旁站" else {}),
         },
     )
@@ -2780,25 +2678,25 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     reply = f"已记录：{record_type}｜{where}"
     if content:
         brief = re.sub(r"\s+", " ", str(content)).strip()
-        # 模型偶尔会把整串检查项/长文本塞进 content：此处限长，避免回执糊成一行
+
         if len(brief) > 40:
             brief = brief[:40] + "…"
         reply += f"\n内容：{brief}"
-    # 2026-11-24「工作台交互太僵硬」：成功尾句变体轮换，不再每次建单都复读
-    # 同一串「可在工作记录页查看/生成监理日志」口号。轮次种子取记录 id——
-    # 同一次会话内连续建单自然换说法，幂等可测。
+
+
+
     reply += "\n" + agent_reply_variants.created_tail(int(record.id or 0))
     if record_type == "待定":
-        # 2026-11-13 修正：旧文案承诺「可在工作记录页改成巡视/旁站/验收/见证」，
-        # 但那个改类型入口在小程序/Web 后台都没接出来（只有裸 API），属误导。
-        # 现用纯后端对话快捷指令「改成巡视」兜底，现网所有版本立刻可用。
-        # 2026-11-24：尾句同样变体轮换（快捷指令口径不变）。
+
+
+
+
         reply += "\n" + agent_reply_variants.tbd_tail(int(record.id or 0))
     if is_weida:
         reply += ("\n这是危大工程巡视：生成文书时选《危险性较大的分部分项工程监理巡视检查记录表》"
                   f"（GDAQ30306），检查项会按「{hazard_type or '危大类型'}」自动带出。")
-    # 2026-11-13：本轮消息带的照片已在上面挂到 inspection_photos/witness_photos，
-    # 再引导「在下方表单里添加」会让用户误以为照片没存上、需要重传一次。
+
+
     if _agent_images:
         reply += f"\n本轮 {len(_agent_images)} 张现场照片已挂到这条记录，无需重复上传。"
     else:
@@ -2820,7 +2718,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         }],
         actions=[],
         undo={"tool": "create_work_record", "entity": "work_record", "id": record.id},
-        # photo_count 供路由层判断本轮是否已带图（已带图则不再下发「补充现场照片」卡）
+
         data={"record_id": record.id, "photo_count": len(_agent_images)},
     )
 
@@ -2903,7 +2801,7 @@ async def _create_hazard(ctx: ToolContext, args: dict) -> dict:
 
 
 async def _create_hazard_rectification_doc(ctx: ToolContext, args: dict) -> dict:
-    """Create GDAQ30308 only through its owning Hazard business record."""
+
     try:
         hazard_id = int(args.get("hazard_id"))
     except (TypeError, ValueError):
@@ -2936,7 +2834,7 @@ async def _create_hazard_rectification_doc(ctx: ToolContext, args: dict) -> dict
 
 
 async def _create_hazard_reply_doc(ctx: ToolContext, args: dict) -> dict:
-    """Generate GDAQ30309 only after an actual rectification submission."""
+
     try:
         hazard_id = int(args.get("hazard_id"))
     except (TypeError, ValueError):
@@ -2975,15 +2873,11 @@ async def _recheck_hazard(ctx: ToolContext, args: dict) -> dict:
 
 
 async def _dispatch_task(ctx: ToolContext, args: dict) -> dict:
-    """总监/总代在聊天里对 AI 说「让某某去…」即派单（2026-11-18 方案②）。
 
-    与 task.py create_task 同口径复用（成员表判据 + task_receive 校验 +
-    通知推送），不走 ORM 裸写，保证业务规则不漂移。
-    """
     title = str(args.get("title") or "").strip()
     if not title:
         return _need_more(["任务标题"], "请说一下任务标题，例如「检查 3 号楼二层临边防护」。")
-    # 被指派人：姓名（模糊匹配本项目可派人）或 user_id
+
     from app.models.task_assignment import TaskAssignment, TaskCategory, TaskPriority
     from app.routers.task import CreateTaskRequest
     assignee_id: int | None = None
@@ -3059,12 +2953,12 @@ async def _dispatch_task(ctx: ToolContext, args: dict) -> dict:
 
 
 def _provform_name_index() -> list[tuple[str, str]]:
-    """表式名 → form_code 的候选索引（含 CHOICES 友好名、registry 官方名、表号）。"""
+
     from app.services.form_registry import FORM_BY_CODE
 
-    # 常用简称补充（registry/CHOICES 里没有的口语说法）：
-    # 「安全日志」→ anquan_jianli_rizhi（D06：prompt 指引用了这个简称，解析不出来
-    # 会静默退化成普通监理日志）。
+
+
+
     extra_aliases: dict[str, tuple[str, ...]] = {
         "anquan_jianli_rizhi": ("安全日志", "安全监理日记"),
         "jianli_riji": ("我的日记", "个人日记"),
@@ -3083,22 +2977,7 @@ def _provform_name_index() -> list[tuple[str, str]]:
 
 
 def resolve_provform_form_code(raw: str) -> str | None:
-    """把模型传来的表式说法解析成 form_code；解析不出返回 None。
 
-    🔴 2026-10-27 修：原实现是「按 PROVFORM_CHOICES 顺序做子串匹配 + break」，
-    会把**长名误配到短名**，静默建错文书（不是追问，是建错！）：
-        '安全监理日志'      → gd_b_220_rizhi（监理日志）  ✗ 应为 anquan_jianli_rizhi
-        '危险性较大的…巡视检查记录表' → gd_b_214_xunshi（巡视记录）✗ 应为 gdaq_30306_weida
-    因为 gd_b_220_rizhi 在清单里排在 anquan_jianli_rizhi 之前，
-    而「监理日志」是「安全监理日志」的子串 → 先命中就 break。
-    同时 registry 官方名/常用简称（监理通知单、巡视记录、旁站记录）**全部未识别**。
-
-    现在三级匹配，且**不再依赖清单顺序**：
-      1) 精确等于 code / CHOICES 名 / registry 名 / 表号；
-      2) 候选名是用户话的子串 → 取**最长**候选（「安全监理日志」6字 > 「监理日志」4字，长的赢）；
-      3) 用户话是候选名的子串 → 取**最短**候选（说「监理通知单」命中「监理通知单（质量类）」，
-         而说「监理日志」不会被「安全监理日志」抢走）。
-    """
     text = str(raw or "").strip()
     if not text:
         return None
@@ -3108,17 +2987,17 @@ def resolve_provform_form_code(raw: str) -> str | None:
 
     index = _provform_name_index()
 
-    # 1) 精确
+
     for alias, code in index:
         if alias == text:
             return code
 
-    # 2) 候选名 ⊂ 用户话：最长优先
+
     contained = [(len(alias), code) for alias, code in index if alias in text]
     if contained:
         return max(contained)[1]
 
-    # 3) 用户话 ⊂ 候选名：最短优先（最贴近用户所说的范围）
+
     containing = [(len(alias), code) for alias, code in index if text in alias]
     if containing:
         return min(containing)[1]
@@ -3126,17 +3005,12 @@ def resolve_provform_form_code(raw: str) -> str | None:
     return None
 
 
-# 星期中文名：与 form_renderer._WEEKDAY_CN、period_report_service.WEEKDAY_CN 口径一致
+
 _PROVFORM_WEEKDAY_CN = ("一", "二", "三", "四", "五", "六", "日")
 
 
 def _provform_canon_to_key(form_code: str) -> dict[str, str]:
-    """省统表 schema：canonical content key → schema 字段 key 的反向映射。
 
-    CONTENT_MAP 是「schema key → canonical」，这里反过来，供预填函数按语义
-    （date/weekday/weather）定位到该表实际用的 schema key（如 11_02）。
-    同一 canonical 只保留第一个字段。
-    """
     from app.services.provform_schema import canonical_key, get_schema
 
     schema = get_schema(form_code)
@@ -3152,25 +3026,7 @@ def _provform_canon_to_key(form_code: str) -> dict[str, str]:
 
 
 def prefill_provform_date_weekday(form_code: str, fields: dict) -> dict:
-    """省统表聊天建表：日期/星期是系统可推导字段，不该逼用户口述。
 
-    🔴 2026-10-27：安全监理日志（anquan_jianli_rizhi）等表把「日期」「星期」
-    列为必填，用户即使说全了施工内容/安全检查/处理措施等安全栏目，仍会被
-    validate_values 打回要求补日期、星期（实测）。这两项系统本可自填。
-    这里在 validate 之前，对 canonical=date / weekday 的空栏目预填：
-      - 日期：用户没给 → 填今天（东八区）；给了 → 尊重用户值；
-      - 星期：用户没给 → 按上面确定的日期算中文星期（用户给错日期也不覆盖星期逻辑）。
-
-    通用：按 canonical key（date / weekday）识别字段，不硬编码 11_02/11_03，
-    故凡把日期/星期规范映射为 canonical date/weekday 的省统表都受益（实测：
-    canonical=date 的 9 张表、canonical=weekday 的 2 张表 = 监理日志 + 安全监理日志）。
-    ⚠️ 巡视记录 gd_b_214_xunshi 的日期字段 canonical 是 start_time/end_time（含时分），
-    需用户口述具体时刻，**不**在本函数自动预填范围（否则会把「今天 00:00」错当巡视时间）。
-
-    **不**在此自动填的两项（各有原因）：
-      - 工程名称：属 PROJECT_SYSTEM_KEYS，由 build_content_from_fields 用项目上下文覆盖；
-      - 天气：另见 prefill_provform_weather —— 它需联网，单独拆出、尽力而为。
-    """
     from app.services.period_report_service import now_cn
 
     canon_to_key = _provform_canon_to_key(form_code)
@@ -3189,34 +3045,21 @@ def prefill_provform_date_weekday(form_code: str, fields: dict) -> dict:
         else:
             parsed = _parse_date(given)
             if parsed:
-                target_date = parsed   # 星期按用户实际给的日期算
+                target_date = parsed
     if weekday_key and not str(out.get(weekday_key) or "").strip():
         out[weekday_key] = _PROVFORM_WEEKDAY_CN[target_date.weekday()]
     return out
 
 
 async def prefill_provform_weather(ctx: ToolContext, form_code: str, fields: dict) -> dict:
-    """省统表聊天建表：天气尽力预填（联网，尽力而为，不阻塞建表）。
 
-    方案 A（用户 2026-10-27 选定）要求日期/星期/天气都系统预填，把安全监理日志
-    等表从「用户口述 8 个必填字段」降到「只口述真正的安全栏目」。
-
-    与日期/星期不同，天气要联网取实况，故单独拆出并遵循三条底线：
-      1) **只在项目配了经纬度时才尝试**（daily_weather 内部逻辑：无坐标直接返回
-         空 weather + source=待补填），没坐标的项目不产生无谓网络调用；
-      2) **取不到就留空**，绝不塞「预报值/默认值」冒充实况 —— 安全监理日志是
-         法定文书，天气错填有合规风险，宁可让用户补；
-      3) **联网失败/超时不抛**：daily_weather 自带 timeout=8s + 异常降级，这里再
-         包一层 try 兜底，任何异常都退回「不预填天气」，绝不让建表因天气挂掉。
-    用户已在话里说了天气（模型带进 fields[weather_key]）时，尊重用户值不覆盖。
-    """
     canon_to_key = _provform_canon_to_key(form_code)
     weather_key = canon_to_key.get("weather")
     out = dict(fields or {})
     if not weather_key or str(out.get(weather_key) or "").strip():
-        return out   # 无天气字段，或用户已给 → 不动
+        return out
 
-    # 日期沿用预填后的结果（可能来自用户口述，也可能是今天），保证天气与日期同一天
+
     from app.services.period_report_service import now_cn
 
     date_key = canon_to_key.get("date")
@@ -3231,10 +3074,10 @@ async def prefill_provform_weather(ctx: ToolContext, form_code: str, fields: dic
 
         ex = await daily_weather(ctx.project, target_date)
         weather = str((ex or {}).get("weather") or "").strip()
-        # 底线 2：只在拿到真实天气值时才填；空值（含降级/无坐标）保持空白让用户补
+
         if weather and str((ex or {}).get("weather_source")) != "待补填":
             out[weather_key] = weather
-    except Exception as exc:  # noqa: BLE001 - 底线 3：天气失败绝不阻断建表
+    except Exception as exc:
         logger.warning("省统表天气预填失败（不影响建表）：%s", exc)
     return out
 
@@ -3249,9 +3092,9 @@ async def _create_provform_doc(ctx: ToolContext, args: dict) -> dict:
     code_map = {code: name for code, name in PROVFORM_CHOICES}
     if not form_code:
         names = "、".join(name for _c, name in PROVFORM_CHOICES[:6])
-        # 🔴 类数必须动态取 len(PROVFORM_CHOICES)，不能硬编码：
-        # 此处原写「等 11 类」，但 30308 被移出清单后实际只有 10 类，
-        # 数字与清单脱钩 → 直接给用户报错数量。
+
+
+
         return _need_more(
             ["表式"],
             f"请说明要建哪张省统表（如：{names} 等 {len(PROVFORM_CHOICES)} 类）。",
@@ -3266,10 +3109,10 @@ async def _create_provform_doc(ctx: ToolContext, args: dict) -> dict:
     if not schema:
         return _ok("该表式暂不支持聊天创建，请到「工作记录 → +新建 → 省统表录入」操作。")
 
-    # 🔴 日期/星期是系统可推导字段，在校验前自动预填，别逼用户口述
-    # （见 prefill_provform_date_weekday docstring）。
+
+
     fields = prefill_provform_date_weekday(form_code, fields)
-    # 天气尽力预填（联网、取不到留空、失败不阻断建表，见其 docstring）。
+
     fields = await prefill_provform_weather(ctx, form_code, fields)
 
     check = provform_schema.validate_values(form_code, fields)
@@ -3280,8 +3123,8 @@ async def _create_provform_doc(ctx: ToolContext, args: dict) -> dict:
         detail = "；".join(
             f"{e.get('label') or e.get('key')}（{e.get('message')}）" for e in errs[:6]
         )
-        # 🔴 换脑子：抽不出必填项不再「该表还不能生成」硬报错，改为协作式追问——
-        # 告诉用户还差哪些栏，并邀请把现场/叙述文字直接发来由系统代填（WorkBuddy 式对话）。
+
+
         missing_summary = "、".join(labels[:8]) if labels else "必填项"
         return _need_more(
             labels or ["必填项"],
@@ -3330,23 +3173,23 @@ async def _create_provform_doc(ctx: ToolContext, args: dict) -> dict:
 
 
 async def _generate_document(ctx: ToolContext, args: dict) -> dict:
-    """把工作记录渲染成省统表文书；或按 日/周/月 聚合生成监理日志/周报/月报。"""
+
     period = str(args.get("period") or "").strip()
     period_map = {"day": "day", "日": "day", "日志": "day", "监理日志": "day",
                   "week": "week", "周": "week", "周报": "week",
                   "month": "month", "月": "month", "月报": "month"}
-    # form_code 在「聚合生成」与「单条记录生成」两个分支都要用，提到顶部统一定义。
-    # 🔴 归一成 code：模型常传中文表名（「安全监理日志」），而下游 FORM_BY_CODE 与
-    # generate_aggregate_doc 的 code == "anquan_jianli_rizhi" 判断都只认 code，
-    # 不归一会静默退化成普通监理日志（与 2026-10-27 建错文书同类问题）。
+
+
+
+
     form_code = str(args.get("form_code") or "").strip() or None
     if form_code:
         form_code = resolve_provform_form_code(form_code) or form_code
     if period in period_map or form_code == "jianli_riji":
         from app.services.period_report_service import generate_aggregate_doc, now_cn
-        # 🔴 个人监理日记：用户说「生成我的监理日记 / 今天的监理日记」时，
-        # form_code 已归一为 jianli_riji。日记=个人维度、按记录细写，
-        # 统一走 daily_diary_service 与夜间队列共用台账，避免再造第二份。
+
+
+
         if form_code == "jianli_riji":
             diary_date = str(args.get("date") or "").strip()
             try:
@@ -3386,8 +3229,8 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
                 undo={"tool": "generate_document", "entity": "document", "id": doc_id},
                 data=result,
             )
-        # 监理日志（项目级，period=day）只能由系统夜间自动生成：
-        # 先为每位有工作的成员生成个人日记，再汇集日记成一份项目日志。
+
+
         if period == "day" and (
             not form_code or form_code in ("gd_b_220_rizhi", "监理日志")
         ):
@@ -3396,7 +3239,7 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
                 "再汇总成全项目一份日志，不需要手动生成。"
                 "你现在可以查看「文书」里的历史日志；当天记录请继续在「工作记录」维护。"
             )
-        # extra_fields（天气/上级检查/其他事项等）透传到聚合文书，先归一到 canonical 键
+
         raw_extra = args.get("extra_fields")
         extra_fields = {}
         if isinstance(raw_extra, dict):
@@ -3404,10 +3247,10 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
             extra_fields = (
                 normalize_extra_fields({"extra_fields": raw_extra}, ef_form).get("extra_fields") or {}
             )
-        # 🔴 叙述性监理日报/日记：把用户原文作为起草素材透传给日报生成服务，
-        # 当天无结构化记录时也能落成带正文的监理日志，而不是空日志。
-        # 仅在「监理日志/日记类表单」且「原文为较长叙述（非短指令）」时生效，
-        # 避免污染正常「生成今天的监理日志」等指令或周/月报聚合路径。
+
+
+
+
         _code_for_narrative = form_code or "gd_b_220_rizhi"
         _is_rizhi = (
             "日志" in _code_for_narrative
@@ -3425,8 +3268,8 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
                 narrative=narrative,
             )
         except (ValueError, RuntimeError, OSError) as exc:
-            # OSError 覆盖 TemplateNotFoundError(FileNotFoundError)：模板缺失时给可读提示，
-            # 而不是让异常冒到 dispatch 被报成「执行…时出错：TemplateNotFoundError」。
+
+
             return _ok(f"聚合生成失败：{exc}。可到「省统表录入」核对记录后重试。")
         doc_id = result.get("doc_id")
         await _audit(ctx.db, ctx.user, "agent_write", {
@@ -3446,9 +3289,9 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
             data=result,
         )
 
-    # 单条记录 → 省统表文书
-    # 工作记录是个人台账（2026-11-27 口径）：不指定编号时只用本人最近的记录；
-    # 指定了别人的编号，只有持任务管理权限（总监复核场景）才放行。
+
+
+
     record_id = args.get("record_id")
     stmt = select(WorkRecord).where(WorkRecord.project_id == ctx.project_id)
     if record_id not in (None, ""):
@@ -3469,7 +3312,7 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
         doc, spec, content = await generate_form_from_record(
             ctx.db, ctx.user, ctx.project, record, form_code, None
         )
-    except Exception as exc:  # noqa: BLE001 - 渲染失败给可读提示
+    except Exception as exc:
         logger.warning("聊天生成文书失败: %s", type(exc).__name__)
         return _ok(f"生成失败：{getattr(exc, 'detail', None) or exc}。可到「工作记录」页选中记录后手动生成。")
     await _audit(ctx.db, ctx.user, "agent_write", {
@@ -3495,7 +3338,7 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
 async def _prepare_business_object_delete(
     db, object_type: str, object_id: int, actor_id: int
 ) -> None:
-    """Retire collaboration work and release archive FKs before deletion."""
+
     from app.services.collaboration import cancel_action_items
 
     await cancel_action_items(
@@ -3512,10 +3355,7 @@ async def _prepare_business_object_delete(
 
 
 async def undo_entity(ctx: ToolContext, entity: str, obj_id: int) -> dict:
-    """按卡片上的「撤销」按钮精确回滚一个对象（仅限本人创建、24 小时内）。
 
-    与 ``undo_last_action`` 共用同一套删除规则，避免两条路径漂移。
-    """
     entity = (entity or "").strip()
     label = {"work_record": "工作记录", "parallel_inspection": "平行检验记录", "hazard": "隐患记录", "document": "文书"}.get(entity, entity)
 
@@ -3589,7 +3429,7 @@ async def undo_entity(ctx: ToolContext, entity: str, obj_id: int) -> dict:
 
 
 async def _undo_last_action(ctx: ToolContext, args: dict) -> dict:
-    """撤销本用户最近一次经聊天创建的记录/隐患/文书（24 小时内）。"""
+
     audits = (await ctx.db.execute(
         select(SecurityAudit)
         .where(SecurityAudit.user_id == ctx.user.id, SecurityAudit.action == "agent_write")
@@ -3626,7 +3466,7 @@ async def _undo_last_action(ctx: ToolContext, args: dict) -> dict:
         obj = await ctx.db.get(WorkRecord, obj_id)
         if obj is None or obj.creator_id != ctx.user.id:
             return _ok(f"这条{label}已不存在或不属于你，无需撤销。")
-        # 无级联外键：先解绑引用，再删本体
+
         await ctx.db.execute(sql_text(
             "UPDATE task_assignments SET work_record_id = NULL WHERE work_record_id = :rid"
         ), {"rid": obj_id})
@@ -3682,12 +3522,12 @@ async def _undo_last_action(ctx: ToolContext, args: dict) -> dict:
     return _ok(f"已撤销刚才创建的{label}（#{obj_id}）。", data={"entity": entity, "id": obj_id})
 
 
-# ---------------------------------------------------------------------------
-# 读工具
-# ---------------------------------------------------------------------------
+
+
+
 
 async def _query_work_records(ctx: ToolContext, args: dict) -> dict:
-    # 工作记录是个人台账（2026-11-27 口径）：只查本人创建的，不跨人。
+
     stmt = select(WorkRecord).where(
         WorkRecord.project_id == ctx.project_id,
         WorkRecord.creator_id == ctx.user.id,
@@ -3760,12 +3600,12 @@ async def _query_documents(ctx: ToolContext, args: dict) -> dict:
     } for d in rows], actions=[{"type": "navigate", "label": "查看文书", "url": "/pages/documents/index"}])
 
 
-# 🔧 表式/项目业务文书判定（query_regulation 的检索过滤口径）：
-# 归到「其他资料」的验收记录/填写示例/操作指引同样是表式文件，按名称+正文特征剔除。
-# 2026-11-25 生产实测（user 1 消息 717-718）：用户问「查一下规范」，返回的却是
-# 本项目自己生成的《安全隐患整改通知单》全文（GDAQ30308，从隐患创建的项目文书
-# 存进知识库、被 RAG 索引收录）。这类「用户项目生成的业务文书」不是规范条文：
-# 补「整改通知/回复单/隐患整改/复工」等词，最后一道防线拦住。
+
+
+
+
+
+
 _FORM_LIKE_HINTS = (
     "验收记录", "检查记录", "旁站记录", "记录表", "表格模板", "表式",
     "填写示例", "操作指引", "台账", "本表一式", "工程项目名称",
@@ -3776,7 +3616,7 @@ _FORM_LIKE_HINTS = (
 
 
 def is_form_like_doc(hit: dict) -> bool:
-    """知识库命中是否属于表式/项目业务文书（不是规范条文）。"""
+
     blob = " ".join(str(hit.get(k) or "") for k in ("name", "filename", "snippet"))
     return any(hint in blob for hint in _FORM_LIKE_HINTS)
 
@@ -3786,20 +3626,20 @@ async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     if not keyword:
         return _need_more(["检索关键词"], "想查哪条规范？例如「模板支撑验收要求」。")
 
-    # 「XX 规范怎么要求」的权威来源是内置验收指引，不是知识库文件。
-    # 知识库收录的是省统表/安全监理用表/验收记录/填写示例/操作指引等表式资料，
-    # 把它们当「规范依据」必然答非所问（现场实测：问模板支撑验收，回了一堆表式字段）。
+
+
+
     from app.services import knowledge_service
     guide = None
     try:
         guide = knowledge_service.get_acceptance_guide(keyword)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("验收指引获取失败: %s", type(exc).__name__)
 
     FORM_CATEGORIES = {"省统表", "安全监理用表"}
     try:
         hits = knowledge_service.search_by_content(keyword) or []
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("规范检索失败: %s", type(exc).__name__)
         hits = []
     regulation_hits = [
@@ -3831,8 +3671,8 @@ async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
                 len(citations) + 1, "regulation", m,
                 sub="关联表式", target="/knowledge-base",
             ))
-    # 命中内置指引时不再追加知识库「规范依据」：库内并无真规范条文，
-    # 追加只会把表式字段/示例重新混进答案。
+
+
     if regulation_hits and not topic_hit:
         lines.append(f"与「{keyword}」相关的规范依据（{len(regulation_hits)} 条）：")
         for i, hit in enumerate(regulation_hits[:3], 1):
@@ -3861,7 +3701,7 @@ async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
 
 
 async def _review_plan_doc(ctx: ToolContext, args: dict) -> dict:
-    """依据「严重缺陷清单」审查专项施工方案（建办质〔2024〕63 号）。"""
+
     from app.services import severe_defect_review
 
     text = str(args.get("content") or args.get("plan_text") or ctx.message or "").strip()
@@ -3872,7 +3712,7 @@ async def _review_plan_doc(ctx: ToolContext, args: dict) -> dict:
     work_type = str(args.get("work_type") or "").strip()
     try:
         report = await severe_defect_review.review_plan(text, work_type=work_type)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.exception("方案审查失败")
         return _ok(f"方案审查暂时不可用（{type(exc).__name__}），请稍后重试。")
 
@@ -3912,7 +3752,7 @@ async def _query_weather(ctx: ToolContext, args: dict) -> dict:
     try:
         from app.services import weather as weather_service
         data = await weather_service.daily_weather(ctx.project, target)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("天气查询失败: %s", type(exc).__name__)
         return _ok("天气服务暂时不可用，可手动填写天气。")
     if not data.get("weather"):
@@ -3933,11 +3773,11 @@ async def _navigate(ctx: ToolContext, args: dict) -> dict:
                 break
     if not url:
         return _ok("要打开哪个页面？可以说「打开工作记录」「打开隐患识别」「打开文书」「打开台账」「打开省统表录入」。")
-    # 🔴 2026-11-25 生产真实卡点（user 32，无项目 inspector）：用户说「我要拍照
-    # 记录工序」→ 前端 pickImages 对无项目用户先 guideJoinProject 拦死（点不出
-    # 拍照选择）→ 用户改问对话 → navigate 回「已为你打开拍照识别」+一个可点
-    # 按钮，但拍完上传撞 require_project_id，3 轮全失败。无项目时对写业务类
-    # 页面直接引导加入项目，不再把用户导向必撞墙的入口。
+
+
+
+
+
     _NO_PROJECT_BLOCKED_PAGES = {
         "/pages/capture/index",
         "/pages/work/index",
@@ -3950,26 +3790,26 @@ async def _navigate(ctx: ToolContext, args: dict) -> dict:
             "拍照和记录工序要先加入一个项目（记录必须挂在项目下）。"
             "点左上角「加入项目」填邀请码，加入后就能拍照记录了。"
         )
-    # 🔴 2026-11-25 文案对齐真实行为：回执只插入一个可点的「打开」按钮，
-    # 并不会自动切页面（前端 agentReplyToMessage 把 actions 映射成
-    # navigate command，等用户点击才跳）。原文案「已为你打开」让用户以为
-    # 页面已切走、原地干等（user 32 现场：等不到拍照界面又重新描述需求，
-    # 进入「还没收到照片」死循环）。
+
+
+
+
+
     return _ok(f"点下面「{raw}」按钮即可进入{raw}页面。", actions=[{"type": "navigate", "label": raw, "url": url}])
 
 
-# ---------------------------------------------------------------------------
-# 追问暂存（pending draft）—— 解决「无状态追问」丢参
-# ---------------------------------------------------------------------------
-# 背景：need_more 之后，服务端原本靠「最近 6 轮文本历史」让模型重新拼参数。
-# 隐患：历史窗口滑出（中途夹闲聊）、模型每轮抽参不一致 → 反复追问、丢字段。
-# 做法：need_more 时把已收集参数落库（按 用户+工具 唯一），下一轮把新抽参数
-# 合并到草稿上再执行；成功即清空，超 TTL 视为过期。
-# 存储：``agent_drafts`` 表（见 models/agent_draft.py）。早期版本放在进程内存，
-# 因 reload/重启即丢、多进程不安全，已改为落库；重载不再影响用户已填内容。
+
+
+
+
+
+
+
+
+
 _PENDING_TTL = timedelta(hours=24)
 def _project_condition(model, project_id: int | None):
-    """项目隔离谓词：None 表示「无项目上下文」，只匹配历史 NULL 行。"""
+
     if project_id is None:
         return model.project_id.is_(None)
     return model.project_id == int(project_id)
@@ -3982,15 +3822,7 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
                                       *,
                                       project_id: int | None = None,
                                       ) -> list[dict[str, str]]:
-    """Persist a display turn and keep a bounded raw trail for model context.
 
-    ``images``（可选）是随消息上传后的服务端媒体地址（相对路径即可），
-    只进展示历史（content_json），不进模型上下文——模型读的是素材文字转述，
-    不需要图片 URL。
-
-    ``project_id`` 是项目隔离键：读取方（列表/详情/注入）必须按同一项目过滤，
-    否则用户切换项目后会看到上一个项目的聊天与上下文。
-    """
     if not user_id or not conversation_id:
         return []
     display_images = [
@@ -4004,8 +3836,8 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
     )
     row = (await db.execute(stmt)).scalars().first()
     if row is None and project_id is not None:
-        # 升级前的老会话 project_id 为 NULL：没有项目归属。首次在当前项目续聊时
-        # 把整条会话（原话 + 展示历史）认领到当前项目，避免老用户被 409 挡住。
+
+
         legacy = (await db.execute(select(AgentConversationMemory).where(
             AgentConversationMemory.user_id == int(user_id),
             AgentConversationMemory.conversation_id == conversation_id,
@@ -4034,7 +3866,7 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
         db.add(row)
     row.messages_json = json.dumps(history, ensure_ascii=False)
     row.updated_at = datetime.now()
-    # 会话事件日志：turn/start + user/message（append-only 真源）
+
     try:
         from app.services import agent_session_events as _session_events
 
@@ -4053,7 +3885,7 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
             data={"text": str(message or "").strip(), "source": "user"},
             turn=_turn, source_kind="user", surface_op="append",
         )
-    except Exception:  # noqa: BLE001 —— 事件日志失败不影响主流程
+    except Exception:
         logger.warning("append user session event failed", exc_info=True)
     db.add(AgentConversationMessage(
         user_id=int(user_id), conversation_id=conversation_id,
@@ -4069,11 +3901,11 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
     current = str(message or "").strip()
     if current and history and history[-1].get("text") == current:
         history = history[:-1]
-    # 🔴 2026-11-23 上下文修复（Phase 0 配套）：此前返回值只含 AgentConversationMemory
-    # 的 user 原话 trail——assistant 轮全丢，调用方 render_conversation_history 渲染
-    # 出的引用块里模型看不到自己说过什么（「听不懂/答非所问」主根因）。返回前把
-    # 展示历史（AgentConversationMessage 全表，含 assistant 轮）读出来一起返回：
-    # 结构 [{role, text}]，调用方 render_conversation_history 按新契约处理。
+
+
+
+
+
     try:
         display_rows = (await db.execute(select(AgentConversationMessage).where(
             AgentConversationMessage.user_id == int(user_id),
@@ -4085,11 +3917,11 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
             for row in display_rows
             if _conversation_content(row).get("text")
         ]
-    except Exception:  # noqa: BLE001 —— 展示历史读取失败不阻断聊天主流程
+    except Exception:
         display = []
     if display:
-        # 展示历史存在（新链路）：返回含 assistant 轮的完整对话；
-        # 恰好本轮 user 消息已由上面落库，剔除末尾避免调用方重复拼接。
+
+
         if display and display[-1].get("role") == "user" and display[-1].get("text") == current:
             display = display[:-1]
         return display
@@ -4101,7 +3933,7 @@ async def append_conversation_response(db: AsyncSession, user_id: Any,
                                        response: dict[str, Any],
                                        *,
                                        project_id: int | None = None) -> None:
-    """Persist the exact structured assistant result shown to the user."""
+
     if not user_id or not conversation_id:
         return
     now = datetime.now()
@@ -4144,7 +3976,7 @@ async def append_conversation_response(db: AsyncSession, user_id: Any,
             conversation_id=conversation_id, type_="turn/end",
             data={"reason": "completed"}, turn=_turn, source_kind="system",
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("append assistant session event failed", exc_info=True)
     await db.commit()
 
@@ -4167,7 +3999,7 @@ async def list_conversation_summaries(db: AsyncSession, user_id: Any,
                                       *,
                                       project_id: int | None = None,
                                       ) -> list[dict[str, Any]]:
-    """List only the current user's conversations in one project, newest first."""
+
     if not user_id:
         return []
     capped_limit = max(1, min(int(limit or 30), 100))
@@ -4208,8 +4040,8 @@ async def list_conversation_summaries(db: AsyncSession, user_id: Any,
             "updated_at": latest.created_at.isoformat(timespec="seconds"),
             "updatedAt": latest.created_at.strftime("%m/%d %H:%M"),
         })
-    # Older deployments only kept the bounded model-context trail. Surface
-    # those conversations too, still scoped to the exact same account.
+
+
     known_ids = {item["conversation_id"] for item in summaries}
     memory_rows = (await db.execute(select(AgentConversationMemory).where(
         AgentConversationMemory.user_id == int(user_id),
@@ -4244,7 +4076,7 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
                                   *,
                                   project_id: int | None = None,
                                   ) -> dict[str, Any] | None:
-    """Return a conversation only when it belongs to ``user_id`` and the project."""
+
     if not user_id or not conversation_id:
         return None
     rows = (await db.execute(select(AgentConversationMessage).where(
@@ -4254,7 +4086,7 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
     ).order_by(AgentConversationMessage.id.asc()))).scalars().all()
     messages = [_conversation_content(row) for row in rows]
     if not messages:
-        # Compatibility for conversations recorded before display history existed.
+
         memory = (await db.execute(select(AgentConversationMemory).where(
             AgentConversationMemory.user_id == int(user_id),
             _project_condition(AgentConversationMemory, project_id),
@@ -4287,7 +4119,7 @@ async def delete_conversation(db: AsyncSession, user_id: Any,
                               conversation_id: str,
                               *,
                               project_id: int | None = None) -> bool:
-    """Delete display history and model context for one owned conversation."""
+
     if not user_id or not conversation_id:
         return False
     result = await db.execute(delete(AgentConversationMessage).where(
@@ -4305,12 +4137,12 @@ async def delete_conversation(db: AsyncSession, user_id: Any,
 
 
 def merge_args(pending_args: dict | None, new_args: dict | None) -> dict:
-    """草稿参数打底，本轮新值非空则覆盖（模型新抽的优先）。"""
+
     merged: dict[str, Any] = dict(pending_args or {})
     for key, value in (new_args or {}).items():
         if str(value if value is not None else "").strip():
             merged[key] = value
-    # extra_fields 是嵌套对象：必须合并而不是整体覆盖，否则新一轮会丢掉上一轮追问到的字段
+
     old_extra = (pending_args or {}).get(_EXTRA_ARG)
     new_extra = (new_args or {}).get(_EXTRA_ARG)
     if isinstance(old_extra, dict) or isinstance(new_extra, dict):
@@ -4319,7 +4151,7 @@ def merge_args(pending_args: dict | None, new_args: dict | None) -> dict:
 
 
 def _draft_clean_args(args: dict | None) -> dict:
-    """空值不入草稿（模型常把没抽到的参数写成空串，落进去会覆盖后续真实值）。"""
+
     return {k: v for k, v in (args or {}).items()
             if str(v if v is not None else "").strip()}
 
@@ -4341,12 +4173,7 @@ async def _draft_row(db: AsyncSession, user_id: Any, tool: str,
 
 async def _drop_stale_legacy_drafts(db: AsyncSession, user_id: Any, tool: str,
                                     project_id: int | None) -> None:
-    """删除属于其他项目的旧版草稿，避免切换项目后把 A 项目字段带进 B 项目。
 
-    旧版 ``agent_drafts`` 的唯一索引是 (user_id, tool)，不按项目区分；新草稿
-    写入前清掉不匹配项目的行，既保证隔离也避免唯一键冲突。草稿本身是
-    24 小时临时态，用户切换项目后重新补字段是可接受的。
-    """
     conditions = [AgentDraft.user_id == int(user_id), AgentDraft.tool == tool]
     if project_id is None:
         conditions.append(AgentDraft.project_id.is_not(None))
@@ -4365,7 +4192,7 @@ async def stash_pending(db: AsyncSession, user_id: Any, tool: str,
                         fact_args: dict | None = None,
                         conversation_id: str | None = None,
                         project_id: int | None = None) -> None:
-    """need_more 时暂存「已收集参数 + 仍缺字段」，按会话与工具隔离。"""
+
     if not user_id or not tool:
         return
     row = await _draft_row(db, user_id, tool, conversation_id, project_id)
@@ -4391,9 +4218,9 @@ async def stash_pending(db: AsyncSession, user_id: Any, tool: str,
     if not isinstance(old_context, dict):
         old_context = {}
     old_facts = old_context.get("facts") if isinstance(old_context.get("facts"), list) else []
-    # Merge model extraction first, then the deterministic user-language pass.
-    # The latter is intentionally last so a model omission cannot overwrite a
-    # date or location that the user stated explicitly.
+
+
+
     model_facts = extract_user_facts(
         _draft_clean_args(fact_args) if fact_args is not None else clean_args,
         message_ref=message,
@@ -4418,10 +4245,7 @@ async def get_pending(db: AsyncSession, user_id: Any,
                       conversation_id: str | None = None,
                       *,
                       project_id: int | None = None) -> tuple[str, dict] | None:
-    """取未过期草稿：(工具名, {args, missing})；tool 给定时只匹配该工具。过期即删。
 
-    草稿也按项目隔离：切到其他项目后，旧项目未填完的草稿不会进入当前上下文。
-    """
     if not user_id:
         return None
     model = AgentConversationDraft if conversation_id else AgentDraft
@@ -4463,7 +4287,7 @@ async def clear_pending(db: AsyncSession, user_id: Any, tool: str | None = None,
                         conversation_id: str | None = None,
                         *,
                         project_id: int | None = None) -> None:
-    """清空草稿：成功落库后、或用户切换了意图时调用。"""
+
     if not user_id:
         return
     models = [AgentConversationDraft] if conversation_id else [AgentConversationDraft, AgentDraft]
@@ -4482,7 +4306,7 @@ async def clear_pending(db: AsyncSession, user_id: Any, tool: str | None = None,
         await db.commit()
 
 
-# 草稿对应的中文名（前端「待补全」展示用；未知工具回退原名）
+
 _TOOL_LABELS = {
     "create_work_record": "工作记录",
     "create_hazard": "安全隐患",
@@ -4498,10 +4322,7 @@ def tool_label(tool: str) -> str:
 
 
 def _draft_form_code(tool: str, args: dict) -> str | None:
-    """草稿 → 省统表 form_code（供小程序「用表单填写」直接跳分步表单）。
 
-    推断不出来就返回 None，前端按原逻辑回聊天里补全，功能不退化。
-    """
     if tool == "create_hazard":
         return "gdaq_30308_yinhuan"
     if tool == "create_work_record":
@@ -4517,7 +4338,7 @@ async def list_pending(db: AsyncSession, user_id: Any,
                        conversation_id: str | None = None,
                        *,
                        project_id: int | None = None) -> list[dict]:
-    """返回该用户当前项目下所有未过期草稿（按 updated_at desc）。过期就地删除。"""
+
     if not user_id:
         return []
     models = [AgentConversationDraft] if conversation_id else [AgentConversationDraft, AgentDraft]
@@ -4570,9 +4391,9 @@ async def list_pending(db: AsyncSession, user_id: Any,
     return out
 
 
-# ---------------------------------------------------------------------------
-# 注册表
-# ---------------------------------------------------------------------------
+
+
+
 
 async def _attachment_row(ctx: ToolContext, args: dict):
     from app.services import agent_attachment_service as attachments
@@ -4651,7 +4472,7 @@ async def _attachment_search(ctx: ToolContext, args: dict) -> dict:
 
 
 async def _session_search(ctx: ToolContext, args: dict) -> dict:
-    """回读当前会话事件：只查本会话，不跨会话。"""
+
     from app.services import agent_session_events as _session_events
 
     conversation_id = (ctx.conversation_id or "").strip()
@@ -4670,7 +4491,7 @@ async def _session_search(ctx: ToolContext, args: dict) -> dict:
 
 
 async def _session_get(ctx: ToolContext, args: dict) -> dict:
-    """按 seq 精确回读一个事件，仍限定当前会话。"""
+
     from app.services import agent_session_events as _session_events
 
     conversation_id = (ctx.conversation_id or "").strip()
@@ -4815,8 +4636,8 @@ TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         "create_provform_doc",
-        # 🔴 表式清单用 f-string 从 PROVFORM_CHOICES 动态生成，不再手写 —— 原来手写
-        # 一串表名，清单增删后文案就漂移（曾长期写「11 类」而实际只有 10 类）。
+
+
         f"凭空新建一张省统表空表，内容由用户**当场口述**的字段决定"
         f"（{'、'.join(n for _c, n in PROVFORM_CHOICES)}）。"
         "🔴 与 generate_document 的分工：本工具用于「没有现成记录/时间范围可依据、"
@@ -4929,7 +4750,7 @@ TOOL_BY_NAME: dict[str, ToolSpec] = {t.name: t for t in TOOLS}
 
 
 def catalog_for_prompt() -> str:
-    """把工具目录压成提示词文本（精简，省 token）。"""
+
     blocks = []
     for t in TOOLS:
         params = "、".join(f"{k}={v}" for k, v in t.params.items()) or "（无参数）"
@@ -4941,7 +4762,7 @@ def catalog_for_prompt() -> str:
 
 
 async def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
-    """按工具名分发执行，统一做权限校验（返回结构一律为 ToolResult）。"""
+
     spec = TOOL_BY_NAME.get(name)
     if spec is None:
         return _ok("我不太确定要执行哪个操作，你可以换个说法，或到对应页面手动操作。")
@@ -4949,6 +4770,6 @@ async def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
         return _ok(f"你没有「{spec.permission}」权限，无法执行该操作，请联系项目负责人开通。")
     try:
         return await spec.handler(ctx, args or {})
-    except Exception as exc:  # noqa: BLE001 - 工具内部异常不外泄堆栈
+    except Exception as exc:
         logger.exception("agent 工具 %s 执行失败", name)
         return _ok(f"执行「{spec.desc.split('（')[0]}」时出错：{getattr(exc, 'detail', None) or type(exc).__name__}。")
