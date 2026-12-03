@@ -1,7 +1,7 @@
 {
   "phase": "phase2",
   "design_doc": "docs/agent-runtime-fusion-design.md",
-  "updated_at": "2026-12-03T13:50:00+08:00",
+  "updated_at": "2026-12-03T13:55:00+08:00",
   "steps": [
     {
       "id": 1,
@@ -61,7 +61,7 @@
     }
   ],
   "next": 8,
-  "pending_push": true,
+  "pending_push": false,
   "notes": [
     "step7 完成；前端仍走旧流（step8）",
     "runtime 流式暂未发工具 progress 事件",
