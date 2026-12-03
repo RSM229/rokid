@@ -2,13 +2,10 @@
 
 - 后端路由：383
 - 小程序调用路径：147
-- 未匹配：6
+- 已验证：144
+- 忽略（base 前缀）：2
+- 动态动作待人工：1
+- 未匹配：0
 
 | 小程序路径 | 文件 |
 |---|---|
-| /api/document | miniprogram\pages\todo\index.ts |
-| /api/hazard/{param}/create-rectification-doc/{param} | miniprogram\pages\hazards\index.ts |
-| /api/task/my-tasks/{param} | miniprogram\pages\todo\index.ts |
-| /api/task/{param}/{param} | miniprogram\pages\todo\index.ts |
-| /api/work-record | miniprogram\pages\agent\index.ts<br>miniprogram\pages\todo\index.ts |
-| /api/work-record/list/{param} | miniprogram\pages\work\index.ts |

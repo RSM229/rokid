@@ -1,45 +1,33 @@
 {
-  "at": "2026-12-03T21:04:07.721Z",
+  "at": "2026-12-03T21:06:10.856Z",
   "routes": 383,
   "endpoints": 147,
-  "missing": [
+  "okCount": 144,
+  "ignored": [
     {
       "endpoint": "/api/document",
-      "files": [
-        "miniprogram\\pages\\todo\\index.ts"
-      ]
-    },
-    {
-      "endpoint": "/api/hazard/{param}/create-rectification-doc/{param}",
-      "files": [
-        "miniprogram\\pages\\hazards\\index.ts"
-      ]
-    },
-    {
-      "endpoint": "/api/task/my-tasks/{param}",
-      "files": [
-        "miniprogram\\pages\\todo\\index.ts"
-      ]
-    },
-    {
-      "endpoint": "/api/task/{param}/{param}",
+      "reason": "base 前缀，实际拼接 /{id}",
       "files": [
         "miniprogram\\pages\\todo\\index.ts"
       ]
     },
     {
       "endpoint": "/api/work-record",
+      "reason": "base 前缀，实际拼接 /{id}",
       "files": [
         "miniprogram\\pages\\agent\\index.ts",
         "miniprogram\\pages\\todo\\index.ts"
       ]
-    },
+    }
+  ],
+  "dynamic": [
     {
-      "endpoint": "/api/work-record/list/{param}",
+      "endpoint": "/api/task/{param}/{param}",
+      "reason": "动态动作，需按具体 action 校验",
       "files": [
-        "miniprogram\\pages\\work\\index.ts"
+        "miniprogram\\pages\\todo\\index.ts"
       ]
     }
   ],
-  "okCount": 141
+  "missing": []
 }

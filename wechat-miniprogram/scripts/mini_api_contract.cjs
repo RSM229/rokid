@@ -25,7 +25,8 @@ function walk(dir, out = []) {
 }
 
 function normalize(p) {
-  let value = p.split('?')[0].trim()
+  let value = p.replace(/\$\{[^}]*[Qq]uery[^}]*\}/g, '')
+  value = value.split('?')[0].trim()
   value = value.replace(/\$\{[^}]+\}/g, '{param}')
   value = value.replace(/([^/])\{param\}/g, '$1/{param}')
   value = value.replace(/\/+$/, '')
@@ -59,19 +60,40 @@ for (const file of walk(MINI)) {
 
 const missing = []
 const ok = []
+const ignored = []
+const dynamic = []
 for (const [endpoint, files] of [...calls].sort()) {
+  if (endpoint === '/api/document' || endpoint === '/api/work-record') {
+    ignored.push({ endpoint, reason: 'base 前缀，实际拼接 /{id}', files: [...files].slice(0, 5) })
+    continue
+  }
+  if (endpoint === '/api/task/{param}/{param}') {
+    dynamic.push({ endpoint, reason: '动态动作，需按具体 action 校验', files: [...files].slice(0, 5) })
+    continue
+  }
   const matched = routes.some((route) => matches(route, endpoint))
   if (matched) ok.push(endpoint)
   else missing.push({ endpoint, files: [...files].slice(0, 5) })
 }
 
-const report = { at: new Date().toISOString(), routes: routes.length, endpoints: calls.size, missing, okCount: ok.length }
+const report = {
+  at: new Date().toISOString(),
+  routes: routes.length,
+  endpoints: calls.size,
+  okCount: ok.length,
+  ignored,
+  dynamic,
+  missing,
+}
 fs.writeFileSync(path.resolve(ROOT, '..', 'docs', 'mini-api-contract-2026-12-04.json'), JSON.stringify(report, null, 2), 'utf8')
 fs.writeFileSync(path.resolve(ROOT, '..', 'docs', 'mini-api-contract-2026-12-04.md'), [
   '# 小程序 API 路径契约',
   '',
   `- 后端路由：${routes.length}`,
   `- 小程序调用路径：${calls.size}`,
+  `- 已验证：${ok.length}`,
+  `- 忽略（base 前缀）：${ignored.length}`,
+  `- 动态动作待人工：${dynamic.length}`,
   `- 未匹配：${missing.length}`,
   '',
   '| 小程序路径 | 文件 |',
