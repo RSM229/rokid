@@ -187,9 +187,34 @@ async def run_smoke_checks() -> dict[str, Any]:
     }
 
 
+async def _system_actor_id(db) -> int:
+    """惰性创建系统账号，供自动升级事件满足 actor 外键；不可登录。"""
+    from app.models.user import User, UserRole
+
+    row = (await db.execute(
+        select(User).where(User.username == "__system__")
+    )).scalars().first()
+    if row is not None:
+        return int(row.id)
+    system = User(
+        username="__system__",
+        password_hash="!",
+        real_name="系统",
+        org_id=None,
+        org_role=None,
+        role=UserRole.INSPECTOR.value,
+        project_id=None,
+        is_active=False,
+        audit_status="approved",
+    )
+    db.add(system)
+    await db.flush()
+    return int(system.id)
+
+
 async def auto_escalate_overdue() -> dict[str, Any]:
     """扫描逾期协作项，自动升级并通知发起人/项目管理者（6 小时冷却）。"""
-    from app.models.collaboration import CollaborationItem
+    from app.models.collaboration import CollaborationEvent, CollaborationItem
     from app.services.notification import push_realtime
     from app.services.permissions import project_members_with_permission
 
@@ -199,6 +224,7 @@ async def auto_escalate_overdue() -> dict[str, Any]:
     scanned = 0
     manager_cache: dict[int, list[int]] = {}
     async with async_session() as db:
+        system_actor_id = await _system_actor_id(db)
         rows = (await db.execute(
             select(CollaborationItem).where(
                 CollaborationItem.mode == "action",
@@ -235,6 +261,12 @@ async def auto_escalate_overdue() -> dict[str, Any]:
                 "last_auto_escalated_at": now.isoformat(),
                 "auto_escalation_count": int(metadata.get("auto_escalation_count") or 0) + 1,
             }
+            db.add(CollaborationEvent(
+                item_id=item.id,
+                actor_id=system_actor_id,
+                action="escalated",
+                detail=f"逾期 {max(0, (now_naive - due).days)} 天，自动升级",
+            ))
             recipients = list(dict.fromkeys([int(item.sender_id), *manager_ids]))
             for recipient_id in recipients:
                 try:
