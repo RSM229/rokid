@@ -222,6 +222,16 @@ def _sounds_like_success(text: str) -> bool:
     return any(m in t for m in _FAKE_SUCCESS_MARKERS)
 
 
+class AgentRuntimeRequest(BaseModel):
+    message: str = ""
+    request_id: Optional[str] = None
+    conversation_id: Optional[str] = None
+    attachment_ids: list[int] = Field(default_factory=list)
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    mode: Optional[str] = None
+
+
 class AgentChatRequest(BaseModel):
     message: str
     request_id: Optional[str] = None
@@ -3612,6 +3622,69 @@ async def _agent_chat_impl(
             "cards": [], "actions": [], "need_more": [], "undo": None,
             "form": None, "model": model_id, "request_plan": incoming_plan,
             "citations": citations}
+
+
+@router.post("/runtime/chat")
+async def agent_runtime_chat(
+    req: AgentRuntimeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Agent Runtime v2：模型原生工具循环；附件只给句柄。"""
+    from app.services import agent_runtime_v2
+
+    conversation_id = (req.conversation_id or "").strip()[:64]
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="conversation_id 不能为空")
+    try:
+        scope = await agent_scope.resolve_agent_scope(db, user, conversation_id)
+    except agent_scope.ConversationProjectMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    project = await db.get(Project, scope.project_id) if scope.project_id else None
+    result = await agent_runtime_v2.run(
+        db, user=user, project=project, project_id=scope.project_id,
+        conversation_id=conversation_id, message=(req.message or "").strip(),
+        attachment_ids=req.attachment_ids, provider=req.provider, model=req.model,
+    )
+    await db.commit()
+    return result
+
+
+@router.post("/proposals/{proposal_id}/confirm")
+async def confirm_agent_proposal(
+    proposal_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """确认 Agent 写操作提案；目前用于隐患提案，工作记录走 review-plan 执行。"""
+    from app.models.agent_proposal import AgentProposal
+
+    proposal = await db.get(AgentProposal, int(proposal_id))
+    if proposal is None or int(proposal.user_id) != int(user.id):
+        raise HTTPException(status_code=404, detail="提案不存在")
+    if proposal.status == "executed":
+        return {"ok": True, "already": True, "result": proposal.execution_result_json}
+    project_id = proposal.project_id
+    project = await db.get(Project, project_id) if project_id else None
+    ctx = agent_tools.ToolContext(
+        db=db, user=user, project_id=project_id, project=project,
+        message="", conversation_id=proposal.conversation_id,
+    )
+    if proposal.kind == "hazard":
+        payload = proposal.payload_json or {}
+        result = await agent_tools.dispatch(ctx, "create_hazard", {
+            "description": payload.get("description") or "",
+            "section": payload.get("section") or "",
+            "location": payload.get("location") or "",
+            "_execution_confirmed": True,
+        })
+    else:
+        raise HTTPException(status_code=400, detail="不支持的提案类型")
+    proposal.status = "executed"
+    proposal.confirmed_at = datetime.now()
+    proposal.execution_result_json = result
+    await db.commit()
+    return {"ok": True, "result": result}
 
 
 @router.post("/chat")

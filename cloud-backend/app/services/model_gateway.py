@@ -297,6 +297,74 @@ async def chat_completion(
             await http_client.aclose()
 
 
+async def chat_completion_message(
+    messages: list[dict],
+    *,
+    temperature: float = 0.7,
+    max_tokens: int = 2048,
+    response_format: dict | None = None,
+    client: httpx.AsyncClient | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    thinking: bool | None = None,
+    tools: list[dict] | None = None,
+    tool_choice: str | dict | None = None,
+) -> tuple[dict, ModelConfig]:
+    """返回完整 assistant message（含 tool_calls），供 agent runtime 使用。
+
+    与 chat_completion 的差异：content 允许为空；不丢弃 tool_calls；
+    参数 JSON 解析交给运行时，网关只负责传输。
+    """
+    config = await get_runtime_model_config("llm")
+    override = _provider_override(provider)
+    if override is not None:
+        config = override
+    _apply_model_override(config, override, provider, model)
+    _require_available(config)
+    payload: dict = {
+        "model": config.model_id,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    if response_format:
+        payload["response_format"] = response_format
+    if thinking is not None:
+        payload["enable_thinking"] = bool(thinking)
+    if tools:
+        payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+    owns_client = client is None
+    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(180.0))
+    try:
+        response = await http_client.post(
+            _join_api_path(config.base_url, "chat/completions"),
+            headers={**_headers(config), "Content-Type": "application/json"},
+            json=payload,
+        )
+        if response.status_code >= 400:
+            raise ModelGatewayError(_provider_http_error(response))
+        body = response.json()
+        choices = body.get("choices") if isinstance(body, dict) else None
+        message = choices[0].get("message") if isinstance(choices, list) and choices else None
+        if not isinstance(message, dict):
+            raise ModelGatewayError("文本模型返回格式错误")
+        return message, config
+    except ModelGatewayError:
+        raise
+    except httpx.TimeoutException as exc:
+        logger.warning("LLM 供应商调用超时: %s", type(exc).__name__)
+        raise ModelGatewayError("文本模型调用超时，请稍后重试。") from exc
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+        logger.warning("LLM 供应商调用失败: %s", type(exc).__name__)
+        raise ModelGatewayError("文本模型网络调用失败，请稍后重试。") from exc
+    finally:
+        if owns_client:
+            await http_client.aclose()
+
+
 async def stream_chat_completion(
     messages: list[dict],
     *,

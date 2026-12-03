@@ -399,6 +399,8 @@ interface AgentChatResponse {
   model?: string
   degraded?: boolean
   request_plan?: AgentRequestPlan
+  review_plan?: any
+  proposal?: any
   /** 长期偏好沉淀建议：模型判定或重复表达检测命中时返回，前端出「记住/不用」卡片 */
   preference_suggestion?: {
     rule: string
@@ -1833,6 +1835,88 @@ Page(themed({
 
   /** 多附件识别：先读水印，再交视觉模型逐张识别，文件交文档解析 */
   async sendAttachments(items: Attachment[], note: string) {
+    return this.sendRuntimeAttachments(items, note)
+  },
+
+  /** v2：所有附件统一存句柄，由 agent 自己选择读取工具 */
+  async sendRuntimeAttachments(items: Attachment[], note: string) {
+    const images = items.filter(i => i.kind === 'image')
+    const files = items.filter(i => i.kind === 'file')
+    const summary = [images.length ? `${images.length} 张图片` : '', files.length ? `${files.length} 个文件` : '']
+      .filter(Boolean).join(' + ')
+    const requestId = newOperationId('agent-runtime')
+    const userMsg: Message = {
+      role: 'user',
+      text: note || `请处理这${summary}`,
+      images: images.map(i => i.path),
+      timeText: formatMessageTime(),
+    }
+    const messages = [...this.data.messages, userMsg] as Message[]
+    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true })
+    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先看看附件里有什么', {
+      image_count: images.length, file_count: files.length,
+    })
+    try {
+      const conversationId = conversationIdFor(this.currentSessionId)
+      const ids: number[] = []
+      const names: string[] = []
+      for (const item of items) {
+        void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
+          `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
+        const uploaded = await uploadAttachment<{ id: number; filename?: string }>(item.path, conversationId)
+        ids.push(uploaded.id)
+        names.push(uploaded.filename || item.name || '附件')
+      }
+      this.setData({ loading: true })
+      const result = await request<AgentChatResponse>('/agent/runtime/chat', {
+        method: 'POST',
+        data: {
+          message: note || `请根据这些附件整理工作记录：${names.join('、')}`,
+          request_id: requestId,
+          conversation_id: conversationId,
+          attachment_ids: ids,
+          mode: this.data.mode,
+        },
+        timeout: 300000,
+      })
+      const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
+      const actions: { label: string; command: string }[] = (result.actions || [])
+        .filter(a => a.url).map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+      if (result.proposal?.id) {
+        actions.push({ label: '确认创建隐患', command: `confirm-proposal:${result.proposal.id}` })
+      }
+      const assistant: Message = {
+        role: 'assistant', text: result.reply || '附件已读完', cards, actions,
+        timeText: formatMessageTime(),
+      }
+      if (result.review_plan) {
+        const plan = reviewPlanFromServer(result.review_plan)
+        const issues = reviewIssues(plan)
+        assistant.reviewPlan = plan
+        assistant.reviewEvents = this.inlineReviewEvents(plan)
+        assistant.reviewUnassignedEvidence = this.inlineReviewUnassignedEvidence(plan)
+        assistant.reviewMergeSelection = []
+        assistant.reviewEventOptions = this.inlineReviewEventOptions(plan)
+        assistant.reviewIssues = issues
+        assistant.reviewCanConfirm = issues.length === 0
+        assistant.reviewResult = ''
+        assistant.reviewProgress = this.reviewProgress(plan)
+      }
+      this.setData({ messages: [...messages, assistant] })
+      await this.finishAgentProgress(requestId, result.review_plan || result.proposal ? 'waiting' : 'completed',
+        result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
+    } catch (error) {
+      this.setData({ messages: [...messages, {
+        role: 'assistant', text: `附件处理失败：${(error as Error).message}`,
+        timeText: formatMessageTime(),
+      }] })
+    } finally {
+      this.setData({ loading: false })
+      void this.loadPendingDrafts()
+    }
+  },
+
+  async sendAttachmentsLegacy(items: Attachment[], note: string) {
     const images = items.filter(i => i.kind === 'image')
     const files = items.filter(i => i.kind === 'file')
     const parts: string[] = []
@@ -4752,6 +4836,16 @@ Page(themed({
     // 智能体回执：导航到系统页面 / 撤销刚创建的对象
     if (command.startsWith('navigate:')) {
       this.openAgentPage(command.slice('navigate:'.length))
+      return
+    }
+    if (command.startsWith('confirm-proposal:')) {
+      const id = Number(command.split(':')[1] || 0)
+      if (id) {
+        wx.showLoading({ title: '确认中...', mask: true })
+        request<any>(`/agent/proposals/${id}/confirm`, { method: 'POST', data: {}, timeout: 120000 })
+          .then(() => { wx.hideLoading(); wx.showToast({ title: '已创建', icon: 'success' }) })
+          .catch((error) => { wx.hideLoading(); wx.showToast({ title: `确认失败：${(error as Error).message}`, icon: 'none' }) })
+      }
       return
     }
     if (command.startsWith('agent-undo:')) {

@@ -900,11 +900,11 @@ async def upload_agent_attachment(
     """保存会话附件原始字节，返回句柄；内容由 agent 用工具按需读取。"""
     from app.services import agent_attachment_service as attachments
 
-    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+    data = await file.read(attachments.MAX_BYTES + 1)
     if not data:
         raise HTTPException(status_code=400, detail="附件为空")
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise HTTPException(status_code=413, detail="附件超过 10MB")
+    if len(data) > attachments.MAX_BYTES:
+        raise HTTPException(status_code=413, detail="附件超过 25MB")
     try:
         row = await attachments.store_attachment(
             db,

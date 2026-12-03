@@ -155,6 +155,8 @@ class ToolSpec:
     risk: str  # read | write | destructive
     handler: Handler
     examples: tuple[str, ...] = field(default_factory=tuple)
+    # 复杂参数（数组/嵌套对象）直接给 JSON Schema；简单工具仍用 params 自动生成。
+    input_schema: dict[str, Any] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -4636,6 +4638,23 @@ async def _attachment_read_table(ctx: ToolContext, args: dict) -> dict:
     )
 
 
+async def _attachment_view_image(ctx: ToolContext, args: dict) -> dict:
+    row, error = await _attachment_row(ctx, args)
+    if error:
+        return error
+    from app.services import agent_attachment_service as attachments
+
+    try:
+        result = await attachments.view_image(row)
+    except ValueError as exc:
+        return _ok(str(exc))
+    return _ok(
+        f"【{row.filename}｜水印】\n{json.dumps(result.get('watermark') or {}, ensure_ascii=False)[:1500]}\n"
+        f"【画面观察】\n{result.get('observation') or '无'}",
+        data=result,
+    )
+
+
 async def _attachment_search(ctx: ToolContext, args: dict) -> dict:
     row, error = await _attachment_row(ctx, args)
     if error:
@@ -4647,6 +4666,143 @@ async def _attachment_search(ctx: ToolContext, args: dict) -> dict:
         f"【{row.filename}｜检索“{result['query']}”】\n"
         + ("\n---\n".join(result["hits"]) if result["hits"] else "没有命中"),
         data=result,
+    )
+
+
+async def _ask_user(ctx: ToolContext, args: dict) -> dict:
+    question = str(args.get("question") or "").strip()
+    return _ok(question or "请再说得具体一点。", ask_user=True)
+
+
+async def _final(ctx: ToolContext, args: dict) -> dict:
+    text = str(args.get("text") or "").strip()
+    return _ok(text or "好的。", final=True)
+
+
+async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
+    """把模型读出来的多条候选落成待确认整理计划；不直接写工作记录。"""
+    from app.models.agent_draft import AgentReviewPlan
+    from app.services import agent_review_plan
+
+    raw = args.get("candidates")
+    if not isinstance(raw, list) or not raw:
+        return _ok("没有可整理的候选记录。")
+    events: list[dict[str, Any]] = []
+    for index, item in enumerate(raw[:50], 1):
+        if not isinstance(item, dict):
+            continue
+        record_type = _norm_record_type(str(item.get("record_type") or "待定"))
+        content = str(item.get("content") or item.get("work_content") or "").strip()
+        date_value = str(item.get("date") or item.get("record_date") or "").strip()
+        section = str(item.get("section") or "").strip()
+        location = str(item.get("location") or "").strip()
+        if not (content or section or location):
+            continue
+        events.append({
+            "id": f"e{index}",
+            "title": (content or section or record_type)[:80],
+            "location": location,
+            "section": section,
+            "content": content,
+            "date": date_value,
+            "date_confirmed": bool(date_value),
+            "date_source": str(item.get("date_source") or "agent"),
+            "evidence_ids": [],
+            "forms": [],
+            "record_type": record_type,
+            "record_type_confirmed": record_type != "待定",
+            "record_type_confidence": 0.9 if record_type != "待定" else 0.4,
+            "fields": {},
+            "entity_fields": {
+                "section": section,
+                "location": location,
+                "content": content,
+                "problems": str(item.get("problems") or ""),
+                "treatment": str(item.get("treatment") or ""),
+            },
+            "import_simple": True,
+            "item_status": "ready" if record_type != "待定" else "needs_type",
+            "unresolved_conflicts": [],
+        })
+    if not events:
+        return _ok("候选里没有可用的工作内容。")
+    plan = {
+        "schema_version": 1,
+        "request_text": str(ctx.message or "从附件整理工作记录"),
+        "evidence": [],
+        "events": events,
+        "unassigned_ids": [],
+        "form_contracts": {},
+    }
+    try:
+        agent_review_plan.validate_plan(plan)
+    except ValueError as exc:
+        return _ok(f"整理计划校验失败：{exc}")
+    conversation_id = str(ctx.conversation_id or "")
+    existing = (await ctx.db.execute(select(AgentReviewPlan).where(
+        AgentReviewPlan.user_id == int(ctx.user.id),
+        AgentReviewPlan.project_id == ctx.project_id,
+        AgentReviewPlan.conversation_id == conversation_id,
+    ))).scalars().first()
+    if existing and existing.status != "executed":
+        existing.revision += 1
+        existing.status = "draft"
+        existing.plan_json = json.dumps(plan, ensure_ascii=False)
+        existing.confirmed_revision = None
+        existing.executed_revision = None
+        existing.execution_result_json = None
+        existing.updated_at = datetime.now()
+        row = existing
+    elif existing:
+        existing.revision += 1
+        existing.status = "draft"
+        existing.plan_json = json.dumps(plan, ensure_ascii=False)
+        existing.confirmed_revision = None
+        existing.executed_revision = None
+        existing.execution_result_json = None
+        existing.updated_at = datetime.now()
+        row = existing
+    else:
+        row = AgentReviewPlan(
+            user_id=int(ctx.user.id), project_id=ctx.project_id,
+            conversation_id=conversation_id, revision=1, status="draft",
+            plan_json=json.dumps(plan, ensure_ascii=False),
+        )
+        ctx.db.add(row)
+    await ctx.db.flush()
+    payload = {
+        "id": row.id, "conversation_id": conversation_id, "revision": row.revision,
+        "status": row.status, "confirmed_revision": None, "executed_revision": None,
+        "execution_result": None, "plan": plan,
+        "issues": agent_review_plan.review_issues(plan),
+    }
+    return _ok(
+        f"已整理 {len(events)} 条候选，请核对后确认。",
+        review_plan=payload,
+    )
+
+
+async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
+    from app.models.agent_proposal import AgentProposal
+
+    description = str(args.get("description") or "").strip()
+    if not description:
+        return _ok("缺少隐患描述。")
+    row = AgentProposal(
+        user_id=int(ctx.user.id), project_id=ctx.project_id,
+        conversation_id=str(ctx.conversation_id or ""), request_id="",
+        kind="hazard", status="draft",
+        payload_json={
+            "description": description,
+            "section": str(args.get("section") or ""),
+            "location": str(args.get("location") or ""),
+        },
+    )
+    ctx.db.add(row)
+    await ctx.db.flush()
+    return _ok(
+        f"发现隐患候选：{description}。确认后才会创建隐患记录。",
+        proposal={"id": row.id, "kind": "hazard", "payload": row.payload_json},
     )
 
 
@@ -4695,6 +4851,56 @@ async def _session_get(ctx: ToolContext, args: dict) -> dict:
 
 TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
+        "ask_user",
+        "信息不足或需要用户确认时，向用户问一个最关键的问题；不要连续追问多个字段。",
+        {"*question": "问题", "options": "可选选项，用 / 分隔"},
+        None, "read", _ask_user,
+        ("你想记成巡视还是旁站？",),
+    ),
+    ToolSpec(
+        "final",
+        "本轮不需要写操作时，用这句话给用户最终答复。",
+        {"*text": "答复正文"},
+        None, "read", _final,
+        ("已看完附件，没有需要入库的记录。",),
+    ),
+    ToolSpec(
+        "proposal_create_work_records",
+        "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。每条候选必须有 record_type/date/section/content 中的内容。",
+        {},
+        "work_record", "write", _proposal_create_work_records,
+        ("把这份日报整理成工作记录",),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "record_type": {"type": "string", "description": "巡视/旁站/验收/见证/平行检验/待定"},
+                            "date": {"type": "string", "description": "YYYY-MM-DD"},
+                            "section": {"type": "string"},
+                            "location": {"type": "string"},
+                            "content": {"type": "string"},
+                            "problems": {"type": "string"},
+                            "treatment": {"type": "string"},
+                        },
+                        "required": ["record_type", "content"],
+                    },
+                }
+            },
+            "required": ["candidates"],
+        },
+    ),
+    ToolSpec(
+        "proposal_create_hazard",
+        "把已经确认存在风险的现场情况整理成隐患提案；只能提案，不能直接写库。",
+        {"*description": "隐患描述", "section": "部位", "location": "地点"},
+        "hazard_ai", "write", _proposal_create_hazard,
+        ("这个边坡没有支护，记一条隐患",),
+    ),
+    ToolSpec(
         "attachment_describe",
         "查看当前会话附件的基本信息（文件名、大小、摘要、sheet/页数等）。用户上传了文件或你不确定格式时先调它。",
         {"*id": "附件编号（来自【附件句柄】）"},
@@ -4714,6 +4920,13 @@ TOOLS: tuple[ToolSpec, ...] = (
         {"*id": "附件编号", "sheet": "工作表名（可选）", "start_row": "起始行（默认 1）", "end_row": "结束行（默认 40）"},
         None, "read", _attachment_read_table,
         ("看看这个表第 1 到 40 行",),
+    ),
+    ToolSpec(
+        "attachment_view_image",
+        "查看当前会话的图片附件：返回水印 OCR 与画面观察。只有用户明确要求看图片/判断现场时才调用。",
+        {"*id": "附件编号", "detail": "观察粒度：auto/high（可选）"},
+        None, "read", _attachment_view_image,
+        ("看看这张照片拍的是什么",),
     ),
     ToolSpec(
         "attachment_search",
@@ -4952,3 +5165,29 @@ async def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
     except Exception as exc:  # noqa: BLE001 - 工具内部异常不外泄堆栈
         logger.exception("agent 工具 %s 执行失败", name)
         return _ok(f"执行「{spec.desc.split('（')[0]}」时出错：{getattr(exc, 'detail', None) or type(exc).__name__}。")
+
+
+def openai_tool_schema(spec: ToolSpec) -> dict[str, Any]:
+    """把 ToolSpec 转成 OpenAI 兼容 function schema；复杂工具用 input_schema。"""
+    if spec.input_schema:
+        params = spec.input_schema
+    else:
+        properties: dict[str, Any] = {}
+        required: list[str] = []
+        for raw_name, description in (spec.params or {}).items():
+            name = str(raw_name or "").strip()
+            if not name:
+                continue
+            if name.startswith("*"):
+                name = name[1:]
+                required.append(name)
+            properties[name] = {"type": "string", "description": str(description or "")}
+        params = {"type": "object", "properties": properties, "required": required}
+    return {
+        "type": "function",
+        "function": {
+            "name": spec.name,
+            "description": spec.desc,
+            "parameters": params,
+        },
+    }

@@ -151,6 +151,7 @@ async def init_db():
     from app.models import diary_generation  # noqa: F401  # 个人日记/项目日志夜间单队列台账
     from app.models import agent_session_event  # noqa: F401  # 会话事件日志（当前会话上下文真源）
     from app.models import agent_attachment  # noqa: F401  # 会话附件（不可变原始字节）
+    from app.models import agent_proposal  # noqa: F401  # Agent 写操作提案
     from app.models import invite_code  # noqa: F401  # 邀请码（含 project_id 升级）
     from app.models import role_permission  # noqa: F401  # Step 3：角色与权限矩阵
     from app.models import security_question  # noqa: F401  # 密保问题（忘记密码自助重置）
