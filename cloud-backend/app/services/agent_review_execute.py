@@ -256,6 +256,29 @@ async def execute_confirmed_plan(
     for media in media_rows:
         if media.business_id is not None:
             raise HTTPException(409, f"图片 {media.id} 已关联业务记录，不能重复建档")
+    from app.models.agent_attachment import AgentAttachment
+
+    evidence_attachment_ids = [
+        int(item.get("attachment_id") or 0)
+        for item in plan.get("evidence", [])
+        if item.get("source_type") == "attachment" and int(item.get("attachment_id") or 0)
+    ]
+    attachment_urls_by_id: dict[int, str] = {}
+    if evidence_attachment_ids:
+        attachment_rows = (await db.execute(select(AgentAttachment).where(
+            AgentAttachment.id.in_(evidence_attachment_ids),
+            AgentAttachment.user_id == int(user.id),
+            AgentAttachment.project_id == project_id,
+        ))).scalars().all()
+        for attachment in attachment_rows:
+            path = str(attachment.storage_path or "").replace("\\", "/")
+            marker = path.find("uploads/")
+            if marker >= 0:
+                path = "/" + path[marker:]
+            elif path and not path.startswith("/"):
+                path = "/" + path
+            if path:
+                attachment_urls_by_id[int(attachment.id)] = path
     project = await db.get(Project, project_id)
     if not project:
         raise HTTPException(404, "当前项目不存在")
@@ -265,6 +288,16 @@ async def execute_confirmed_plan(
         record_type = event.get("record_type") or "待定"
         event_media_ids = [media_by_evidence[item] for item in event["evidence_ids"] if item in media_by_evidence]
         urls = [media_by_id[mid].processed_path or media_by_id[mid].original_path for mid in event_media_ids]
+        urls.extend(
+            attachment_urls_by_id[attachment_id]
+            for attachment_id in (
+                int(evidence.get("attachment_id") or 0)
+                for evidence in plan.get("evidence", [])
+                if evidence.get("id") in (event.get("evidence_ids") or [])
+            )
+            if attachment_id in attachment_urls_by_id
+        )
+        urls = list(dict.fromkeys(url for url in urls if url))
         if event.get("import_simple"):
             # 文档导入的历史记录：先按草稿归档基础字段，不强制补齐省统表必填栏；
             # 用户之后可在工作记录里补全并生成正式表单。
@@ -273,6 +306,11 @@ async def execute_confirmed_plan(
                 creator_id=user.id, media_ids=event_media_ids,
             )
             await db.flush()
+            if urls:
+                if record_type == "见证":
+                    imported.witness_photos = urls
+                else:
+                    imported.inspection_photos = urls
             for media_id in event_media_ids:
                 media = media_by_id[media_id]
                 media.business_type = "work_record"

@@ -186,6 +186,20 @@ record_field_template(record_type)
 - `photo` 文本“已拍摄存档”不等于真实图片；表式需要图片路径/附件。
 - 结论：字段链路已打通到表式门禁；真实照片场景仍需验证，纯文本验收记录不能生成文书。
 
+### 7.4 验收端到端闭环（record 514）
+
+- 真实照片附件（attachment 30）→ runtime 读图/模板/字段/evidence
+- execute → record 514，`inspection_photos` 写入附件路径
+- 生成 doc 476（`YS-00514`，acceptance_record）
+- chief 线下签认 `acceptor` → 200
+- 提交 514 → 200；审批 → 200；归档 → 200
+- inspector 尝试签认 → 403“当前项目岗位无权签认该类记录”（权限边界正确）
+
+修复：执行端把 `AgentAttachment` 图片按证据写入 `inspection_photos/witness_photos`，否则表式照片永远缺。
+
+结论：**验收（带照片）端到端闭环已验证**；旁站/巡视/见证的签认-提交链路仍需分别验证。
+
+
 
 
 
