@@ -1932,6 +1932,7 @@ async def start_rectification(
         title=f"整改：{record.record_type}记录",
         description=req.requirement.strip()[:200],
         source_prefix="workflow", retire_missing=True,
+        metadata={"deadline": req.deadline or ""},
     )
     await db.commit()
     return {"detail": "已发起整改", "record_id": record.id, "rectification": rectification}

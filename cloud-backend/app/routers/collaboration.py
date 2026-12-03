@@ -47,6 +47,10 @@ class DeclineRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+class EscalateRequest(BaseModel):
+    reason: str = Field(default="", max_length=2000)
+
+
 class TransferRequest(BaseModel):
     recipient_id: int
     cc_recipient_ids: list[int] = Field(default_factory=list, max_length=50)
@@ -70,6 +74,7 @@ ACTION_LABELS = {
     "reminded": "催办",
     "accepted": "承接",
     "declined": "拒绝",
+    "escalated": "升级",
 }
 
 STATUS_LABELS = {
@@ -352,6 +357,10 @@ async def _serialize(db: AsyncSession, item: CollaborationItem, viewer_id: int |
             viewer_id == item.recipient_id and item.mode == "action"
             and item.status == "pending"
         ),
+        "can_escalate": bool(
+            viewer_id in {item.sender_id, item.recipient_id}
+            and item.status in {"pending", "tracking"}
+        ),
         "remind_available_at": remind_available_at,
         "created_at": item.created_at.isoformat() if item.created_at else None,
         "completed_at": item.completed_at.isoformat() if item.completed_at else None,
@@ -515,6 +524,47 @@ async def project_members(
         )
     ).all()
     return [{"id": row.id, "real_name": row.real_name, "role": row.role} for row in rows]
+
+
+@router.get("/overdue")
+async def overdue_items(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """项目内已逾期未处理的协作项（task_manage/document_approve 可看）。"""
+    project_id = require_project_id(user)
+    await _require_project_member(db, user, project_id)
+    if not user.has_permission("task_manage") and not user.has_permission("document_approve"):
+        raise HTTPException(403, "查看逾期事项需要 task_manage 或 document_approve 能力")
+    rows = (await db.execute(
+        select(CollaborationItem).where(
+            CollaborationItem.project_id == project_id,
+            CollaborationItem.mode == "action",
+            CollaborationItem.status.in_(["pending", "tracking"]),
+        ).order_by(CollaborationItem.id.desc()).limit(300)
+    )).scalars().all()
+    now = datetime.now()
+    result = []
+    for item in rows:
+        deadline = str((item.metadata_json or {}).get("deadline") or "").strip()
+        if not deadline:
+            continue
+        try:
+            due = datetime.fromisoformat(deadline.replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            continue
+        if due > now:
+            continue
+        result.append({
+            "id": item.id,
+            "title": item.title,
+            "recipient_id": item.recipient_id,
+            "deadline": deadline,
+            "overdue_days": max(0, (now - due).days),
+            "status": item.status,
+            "action_type": item.action_type,
+        })
+    return {"count": len(result), "items": result}
 
 
 @router.post("")
@@ -940,6 +990,56 @@ async def cancel_item(
     )
     await db.commit()
     return {"detail": "事项已撤回", "status": item.status, "idempotent": False}
+
+
+@router.post("/{item_id}/escalate")
+async def escalate_item(
+    item_id: int,
+    req: EscalateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """升级：把逾期/卡住的事项通知项目管理者，并记录升级原因。"""
+    project_id = require_project_id(user)
+    await _require_project_member(db, user, project_id)
+    item = await _locked_item(db, item_id, project_id)
+    if not item:
+        raise HTTPException(404, "协作事项不存在")
+    allowed = user.id in {item.sender_id, item.recipient_id} or user.has_permission(
+        "task_manage"
+    ) or user.has_permission("document_approve")
+    if not allowed:
+        raise HTTPException(403, "无权升级该事项")
+    if item.status not in {"pending", "tracking"}:
+        raise HTTPException(409, "该事项已经处理，不能升级")
+    now = datetime.now()
+    reason = req.reason.strip()
+    metadata = item.metadata_json or {}
+    item.metadata_json = {
+        **metadata,
+        "escalated_at": now.isoformat(),
+        "escalated_by_id": user.id,
+        "escalated_by_name": user.real_name or "",
+        "escalation_reason": reason,
+        "escalation_count": int(metadata.get("escalation_count") or 0) + 1,
+    }
+    db.add(CollaborationEvent(
+        item_id=item.id, actor_id=user.id, action="escalated",
+        detail=reason or "升级处理",
+    ))
+    from app.services.permissions import project_members_with_permission
+
+    managers = await project_members_with_permission(db, project_id, "task_manage")
+    manager_ids = [int(member_user.id) for _, member_user in managers if int(member_user.id) != int(user.id)]
+    await _notify(
+        db, [item.sender_id, *manager_ids],
+        title="协作事项已升级",
+        body=f"{user.real_name or '成员'} 升级了「{item.title}」" + (f"：{reason}" if reason else ""),
+        event_type="collaboration_escalated", item=item, actor_id=user.id,
+    )
+    await db.commit()
+    return {"detail": "事项已升级并通知项目管理者", "status": item.status,
+            "escalation_count": item.metadata_json["escalation_count"]}
 
 
 @router.post("/{item_id}/remind")
