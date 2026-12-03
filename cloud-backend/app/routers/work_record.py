@@ -1812,6 +1812,45 @@ def _detail_acceptance_points_text(record: WorkRecord) -> str:
     return "\n".join(items) + "（按工作内容匹配，待确认）"
 
 
+@router.get("/{record_id}/collaboration-suggestions")
+async def work_record_collaboration_suggestions(
+    record_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """按记录类型给出建议复核/签认/审批人；只建议，不强制，最终仍校验能力。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    from app.services.permissions import project_members_with_permission
+
+    required = _required_record_permission(record.record_type)
+    approvers = await project_members_with_permission(db, project_id, "document_approve")
+    if required:
+        capable = [
+            (member, member_user) for member, member_user in approvers
+            if member_user.has_permission(required)
+        ]
+        if capable:
+            approvers = capable
+    signers = await project_members_with_permission(db, project_id, "signature_manage")
+    reviewers = await project_members_with_permission(db, project_id, "task_manage")
+
+    def pack(rows):
+        return [
+            {"id": int(member_user.id), "name": member_user.real_name or ""}
+            for _, member_user in rows
+        ]
+
+    return {
+        "record_id": record.id,
+        "record_type": record.record_type,
+        "required_capability": required,
+        "approvers": pack(approvers),
+        "signers": pack(signers),
+        "reviewers": pack(reviewers),
+    }
+
+
 @router.get("/{record_id}")
 async def get_work_record(
     record_id: int,

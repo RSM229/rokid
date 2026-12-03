@@ -330,7 +330,8 @@ async def _serialize(db: AsyncSession, item: CollaborationItem, viewer_id: int |
         ),
         "can_transfer": bool(
             viewer_id == item.recipient_id and item.mode == "action"
-            and item.action_type == "process" and item.status == "pending"
+            and (item.action_type in {"process", "approve"} or item.action_type.startswith("signoff:"))
+            and item.status == "pending"
         ),
         "can_remind": can_remind,
         "remind_available_at": remind_available_at,
@@ -890,8 +891,10 @@ async def transfer_item(
     item = await _locked_item(db, item_id, project_id)
     if not item or item.recipient_id != user.id:
         raise HTTPException(404, "协作事项不存在或无权转派")
-    if item.mode != "action" or item.action_type != "process":
-        raise HTTPException(409, "仅待处理的人工事项可以转派")
+    if item.mode != "action" or not (
+        item.action_type in {"process", "approve"} or item.action_type.startswith("signoff:")
+    ):
+        raise HTTPException(409, "仅待处理/审批/签认的人工事项可以转派")
     if req.recipient_id == user.id:
         raise HTTPException(400, "转派对象不能是自己")
     cc_ids = list(dict.fromkeys(int(value) for value in req.cc_recipient_ids))
@@ -965,7 +968,7 @@ async def transfer_item(
         mode="action",
         object_type=item.object_type,
         object_id=item.object_id,
-        action_type="process",
+        action_type=item.action_type,
         status="pending",
         title=item.title,
         description=item.description,
