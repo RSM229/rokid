@@ -5,12 +5,14 @@ import hashlib
 import io
 import json
 import mimetypes
+import re
 from pathlib import Path
 import shutil
 import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1229,3 +1231,92 @@ async def get_media(
         "weather": record.weather,
         "metadata": record.metadata_json,
     }
+
+
+# ---- 视频分段上传 / 合并 / 下载（小程序长视频） ----
+VIDEO_SEGMENT_ROOT = settings.upload_dir / "video_segments"
+
+
+def _segment_dir(user: User, recording_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", recording_id or ""):
+        raise HTTPException(status_code=400, detail="录音编号无效")
+    project_id = project_scope_id(user)
+    if not project_id:
+        raise HTTPException(status_code=400, detail="当前账号未绑定项目")
+    return VIDEO_SEGMENT_ROOT / str(project_id) / recording_id
+
+
+@router.post("/videos/segments/{recording_id}/{index:int}")
+async def upload_video_segment(
+    recording_id: str,
+    index: int,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    data = await file.read(settings.max_video_bytes + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="分段视频为空")
+    if len(data) > settings.max_video_bytes:
+        raise HTTPException(status_code=413, detail="分段视频超过大小限制")
+    _assert_video(data)
+    directory = _segment_dir(user, recording_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{int(index):03d}.mp4"
+    path.write_bytes(data)
+    return {"ok": True, "index": int(index), "size": len(data)}
+
+
+@router.post("/videos/segments/{recording_id}/merge")
+async def merge_video_segments(
+    recording_id: str,
+    user: User = Depends(get_current_user),
+):
+    directory = _segment_dir(user, recording_id)
+    segments = sorted(
+        (p for p in directory.glob("*.mp4") if p.stem.isdigit()),
+        key=lambda p: int(p.stem),
+    ) if directory.exists() else []
+    if not segments:
+        raise HTTPException(status_code=404, detail="没有可合并的分段视频")
+    list_path = directory / "concat.txt"
+    list_path.write_text(
+        "\n".join(f"file '{path.resolve().as_posix()}'" for path in segments) + "\n",
+        encoding="utf-8",
+    )
+    output = directory / "merged.mp4"
+
+    async def _run(extra: list[str]) -> tuple[int, bytes]:
+        if output.exists():
+            output.unlink()
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_path),
+            *extra, str(output),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        return proc.returncode or 0, stderr
+
+    code, err = await _run(["-c", "copy"])
+    if code != 0:
+        code, err = await _run(["-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart"])
+    if code != 0 or not output.exists():
+        raise HTTPException(status_code=500, detail=f"视频合并失败：{err.decode('utf-8', 'ignore')[-300:]}")
+    project_id = project_scope_id(user)
+    return {
+        "ok": True,
+        "url": f"/uploads/video_segments/{project_id}/{recording_id}/merged.mp4",
+        "size": output.stat().st_size,
+        "segments": len(segments),
+    }
+
+
+@router.get("/videos/segments/{recording_id}/download")
+async def download_merged_video(
+    recording_id: str,
+    user: User = Depends(get_current_user),
+):
+    directory = _segment_dir(user, recording_id)
+    path = directory / "merged.mp4"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="合并视频不存在，请先合并")
+    return FileResponse(path, media_type="video/mp4", filename=f"{recording_id}.mp4")

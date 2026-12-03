@@ -1,6 +1,6 @@
 {
-  "at": "2026-12-03T20:54:56.284Z",
-  "routes": 380,
+  "at": "2026-12-03T21:04:07.721Z",
+  "routes": 383,
   "endpoints": 147,
   "missing": [
     {
@@ -13,12 +13,6 @@
       "endpoint": "/api/hazard/{param}/create-rectification-doc/{param}",
       "files": [
         "miniprogram\\pages\\hazards\\index.ts"
-      ]
-    },
-    {
-      "endpoint": "/api/media/videos/segments/{param}/merge",
-      "files": [
-        "miniprogram\\pages\\capture\\video.ts"
       ]
     },
     {
@@ -47,5 +41,5 @@
       ]
     }
   ],
-  "okCount": 140
+  "okCount": 141
 }
