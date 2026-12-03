@@ -516,6 +516,8 @@ async def run(
     tool_calls_total = 0
     signatures: set[str] = set()
     step = 0
+    # DSH next-step 收件箱：工具结果可带 contexts，下一步模型前注入。
+    inbox: list[str] = []
 
     try:
         while True:
@@ -534,6 +536,18 @@ async def run(
                     turn=turn, reply="这次工具调用太多或耗时过长，先停在这里。可以把任务拆小一点再继续。",
                     cards=[], actions=[], model=model or "",
                 )
+            if inbox:
+                messages.append({
+                    "role": "system",
+                    "content": "【上一步工具带回的上下文】\n" + "\n\n".join(inbox),
+                })
+                await agent_session_events.append_event(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id, type_="inbox/splice",
+                    data={"turn": turn, "step": step, "count": len(inbox)},
+                    turn=turn, source_kind="system",
+                )
+                inbox.clear()
             schemas = _available_schemas(
                 user, step=step, has_attachments=bool(attachment_ids),
             )
@@ -618,8 +632,13 @@ async def run(
                     data={"tool": tool_name, "result": result},
                     turn=turn, source_kind="tool", surface_op="append",
                 )
-                if result.get("review_plan") or result.get("proposal") or result.get("ask_user"):
+                if result.get("review_plan") or result.get("proposal") or result.get("ask_user") \
+                        or result.get("final") or result.get("concluded"):
                     terminal = result
+                for context in result.get("contexts") or []:
+                    text = str(context or "").strip()
+                    if text:
+                        inbox.append(text[:4000])
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call.get("id") or "",
@@ -633,6 +652,18 @@ async def run(
                     result=terminal, model=model or "",
                 )
             continue
+    except asyncio.CancelledError:
+        # 取消时补一条 turn/end，保证回放能看到中断原因；已产生的 tool/result 已落库。
+        try:
+            await agent_session_events.append_event(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, type_="turn/end",
+                data={"reason": "cancelled"}, turn=turn, source_kind="system",
+            )
+            await db.commit()
+        except Exception:  # noqa: BLE001
+            logger.warning("cancel turn/end 落库失败", exc_info=True)
+        raise
     except Exception as exc:  # noqa: BLE001
         logger.exception("agent runtime v2 failed")
         return await _finish(

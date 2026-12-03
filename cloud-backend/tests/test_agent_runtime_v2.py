@@ -130,6 +130,111 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertIn("不要假设", agent_tools.TOOL_BY_NAME["attachment_read_table"].desc)
         self.assertIn("只有用户明确要求", agent_tools.TOOL_BY_NAME["attachment_view_image"].desc)
 
+    def test_final_tool_call_terminates_turn(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_final", "type": "function",
+                        "function": {"name": "final", "arguments": '{"text":"已完成"}'},
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C6", message="收尾", attachment_ids=[],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(result["reply"], "已完成")
+        self._run(inner)
+
+    def test_concluded_result_ends_turn(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_read", "type": "function",
+                        "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            async def fake_dispatch(ctx, name, args):
+                return {"ok": True, "reply": "材料已处理完", "concluded": True}
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_dispatch = agent_runtime_v2.agent_tools.dispatch
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2.agent_tools.dispatch = fake_dispatch
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C7", message="读完就结束", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2.agent_tools.dispatch = original_dispatch
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(result["reply"], "材料已处理完")
+        self._run(inner)
+
+    def test_tool_contexts_enter_next_step_inbox(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+            seen_messages = []
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                seen_messages.append(list(messages))
+                if calls["n"] == 1:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [{
+                            "id": "call_ctx", "type": "function",
+                            "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                        }],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "好的", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            async def fake_dispatch(ctx, name, args):
+                return {"ok": True, "reply": "读取完成", "contexts": ["OCR: 3号楼二层"]}
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_dispatch = agent_runtime_v2.agent_tools.dispatch
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2.agent_tools.dispatch = fake_dispatch
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C8", message="读附件", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2.agent_tools.dispatch = original_dispatch
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(result["reply"], "好的")
+            self.assertTrue(any(
+                message.get("role") == "system"
+                and "OCR: 3号楼二层" in str(message.get("content") or "")
+                for message in seen_messages[1]
+            ))
+        self._run(inner)
+
     def test_runtime_loop_executes_tool_then_returns_proposal(self):
         async def inner(db):
             user = SimpleNamespace(id=7, has_permission=lambda permission: True)

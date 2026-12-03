@@ -34,7 +34,7 @@
 | L1 | Codex `run_turn()` `codex-rs/core/src/session/turn.rs:151`；外层 `loop` `:273` | `agent_runtime_v2.run()` `app/services/agent_runtime_v2.py:415`；`while True:` `:472` | 已实现状态循环：无 tool call / ask / final 才结束；固定步数语义终止已删除 | 长任务不再被 8 步截断；step 事件可回放 | 已采纳（step1） |
 | L2 | DSH `ReactLoopAgent.kick/turn/step` `packages/core/agent-loop/src/agent.ts:270,314,422` | 同上 | 已有 turn/step 与 step 事件，但没有 kick/收件箱分层 | 工具调用可按 step 审计，kick 语义缺失 | 部分采纳（step1） |
 | L3 | Codex 终止：无 tool call / token 超限 / 取消（`turn.rs:151` 注释、`:1155` compact） | `MAX_TOOL_CALLS=32` `agent_runtime_v2.py:27`、`MAX_WALL_SECONDS=300` `:28` | 步数/时长仅作安全兜底；语义终止由模型无工具调用、ask、final 决定 | 30 条日报不会被第 8 步切断 | 已采纳（step1） |
-| L4 | DSH `turnEnds` + `next-step` 收件箱 + `result.concluded` `agent.ts:567-576`、`:409` | `_execute_calls()` 后继续 while `agent_runtime_v2.py:414` | 仍未实现“工具宣布 concluded”与收件箱状态 | 工具给出最终结果后仍多调一轮模型 | 采纳 DSH concluded/inbox（待 step4） |
+| L4 | DSH `turnEnds` + `next-step` 收件箱 + `result.concluded` `agent.ts:567-576`、`:409` | `_execute_calls()` `agent_runtime_v2.py:414`；`terminal` 判定含 `concluded/final` `:636`；`inbox/splice` `:520` | 已实现工具 concluded 终止与 next-step 收件箱 | 工具给出最终结果不再多调模型 | 已采纳（step4） |
 
 ### 1.2 工具 schema 与可见性
 
@@ -61,7 +61,7 @@
 | X1 | Codex `supports_parallel` + 读写锁 `parallel.rs:113,153` | `_execute_calls()` 读工具并行、写工具独占 `agent_runtime_v2.py:414` | 已实现读并行/写独占 | 多附件/多 sheet 读取变快 | 已采纳（step4） |
 | X2 | DSH `executionMode()` fail-closed `pipeline.ts:169-173` | 无并发元数据 | 没有 `isConcurrencySafe` | 无法安全并行 | 采纳 DSH |
 | X3 | Codex `AskForApproval` 策略 `tools/handlers/mod.rs:215`；DSH `tools/pre-execute` + `serviceAsk` `pipeline.ts:271-275` | proposal 是唯一写入门；没有 allow/ask 策略抽象 | 所有写都走 proposal，缺少按工具/权限分级 | 简单低风险写入也要确认；高风险写入没有策略层 | 采纳审批策略，proposal 作为 ask 结果 |
-| X4 | Codex `CancellationToken`；DSH `ToolCallRecovery` 补记结果（agent.ts 恢复段） | 无取消；异常直接 `_finish` | 取消/中途失败可能丢未提交工具结果 | 回放缺失、用户重试重复执行 | 采纳取消 + 恢复 |
+| X4 | Codex `CancellationToken`；DSH `ToolCallRecovery` 补记结果（agent.ts 恢复段） | `except asyncio.CancelledError` 补 `turn/end(cancelled)` `agent_runtime_v2.py:655`；恢复仍缺 | 取消可回放；异常恢复未做 | 回放保留中断原因；重试仍可能重复执行 | 部分采纳（step4） |
 | X5 | Codex `FunctionCallError::Fatal` 终止；其他回灌 `parallel.rs:73` | 所有异常统一 `_finish` 文本 | 致命/可恢复未分类 | 该终止的继续、该继续的终止 | 采纳错误分类 |
 
 ### 1.5 系统提示、会话、压缩
@@ -93,6 +93,8 @@
 ## 2. 采纳的设计决策
 
 ### D1. 用状态驱动循环替代固定步数
+
+> 阶段二 step1/step4：状态循环已落地；`concluded`/`inbox` 在 step4 补入。
 
 来源：
 - Codex `codex-rs/core/src/session/turn.rs:151`（模型只回 function calls 或 assistant message）
@@ -148,6 +150,8 @@ turn:
 - system prompt 只保留身份、来源层级、写入边界、prompt injection 防护。
 
 ### D4. 工具执行：并行/独占、审批、错误、恢复
+
+> 阶段二 step4：concluded/inbox、读并行/写独占、错误 envelope、取消 turn/end 已落地；Fatal 分类与恢复待补。
 
 来源：
 - Codex `parallel.rs:73,113`；`handlers/mod.rs:215`
@@ -245,7 +249,7 @@ turn:
 | 1 循环与终止 | 已完成 | 0ef17f5 | `while True` + `step/start/end` + 安全上限；单测通过 |
 | 2 工具可见性 | 已完成 | 0ef17f5 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
 | 3 工具定义 | 已完成 | d50c1a9 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
-| 4 执行管道 | 部分 | 0ef17f5 | 读并行/写独占、错误 envelope；concluded/inbox/取消未做 |
+| 4 执行管道 | 部分 | 本轮提交 | concluded/inbox、取消 turn/end 已落地；Fatal 分类、恢复待补 |
 | 5 流式 tool_call | 待开始 | - | - |
 | 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |
 | 7 纯文本统一入口 | 待开始 | - | - |
