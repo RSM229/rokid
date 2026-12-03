@@ -192,7 +192,18 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
 
-    def test_proposal_accepts_read_source_and_builds_evidence(self):
+    def test_old_proposal_accepts_read_source_and_builds_evidence(self):
+        result = asyncio.run(agent_tools._proposal_create_work_records(_proposal_ctx({9}), {
+            "candidates": [{
+                "record_type": "巡视", "content": "旧路径现场巡视",
+                "sources": [{"attachment_id": 9, "locator": {"cell": "B3"}}],
+            }],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        self.assertEqual(plan["evidence"][0]["attachment_id"], 9)
+        self.assertEqual(plan["evidence"][0]["locator"], {"cell": "B3"})
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
         class FakeResult:
             def scalars(self):
                 return self
