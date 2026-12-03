@@ -12,7 +12,7 @@ import { ensurePrivacy } from '../../utils/privacy'
 import { themed } from '../../utils/theme'
 import { cleanMarkdown } from '../../utils/markdown'
 import { normalizeDateTimeInput, resolveDateTimeRange } from '../../utils/date-time-picker'
-import { DEFAULT_MODEL_ID, MODEL_CATALOG_UNIQUE } from '../../services/modelCatalog'
+import { DEFAULT_MODEL_ID, MODEL_CATALOG_UNIQUE, fetchModelCatalog } from '../../services/modelCatalog'
 import { FORM_CODE_BY_LABEL, createReviewPlan, saveReviewPlan, listReviewPlans, confirmReviewPlan, executeReviewPlan, editEvent, editFormField, editEvidenceWatermark, addEvidenceWatermark, confirmPlan, reviewIssues, evidenceTargetConflicts, reviewPlanFromItemPlan, reviewPlanFromServer, mergeEvents, splitEvidence, releaseEvidence, assignEvidence, addEvent, removeEvent, type ReviewPlan, type RequestPlanItemPlan } from '../../services/work-review'
 
 const INLINE_RECORD_TYPES = ['巡视', '验收', '见证', '旁站', '平行检验', '起重机械安拆检查', '待定']
@@ -833,7 +833,7 @@ Page(themed({
 
     // 回答模型（2026-10-09 改版：输入区左侧「模型」下拉，可切换多个文本大模型；华工走独立供应商）
     models: CHAT_MODELS,
-    currentModel: 'deepseek-v4.1-flash-1017',
+    currentModel: DEFAULT_MODEL_ID,
     modelName: 'DeepSeek V4.1 Flash',
     modelShortName: 'DeepSeek V4.1',
     showModelMenu: false,
@@ -997,6 +997,7 @@ Page(themed({
       currentModel: saved.id,
       modelName: saved.name,
     })
+    void this.refreshModelCatalog()
     if (user?.project_id) {
       this.setData({ projectCreated: true, noProject: false, projectName: user.project_name || '', currentProjectId: user.project_id })
     } else {
@@ -1061,6 +1062,21 @@ Page(themed({
     void this.loadTodoPendingCount()
     void this.resumeAgentProgress()
     this.refreshHeroGreeting()
+  },
+
+  /** 后端模型目录优先；未配置/未部署时保留内置目录，不影响现有选择。 */
+  async refreshModelCatalog() {
+    const remote = await fetchModelCatalog()
+    if (!remote.length) return
+    const ids = new Set(remote.map(item => item.id))
+    const current = ids.has(this.data.currentModel) ? this.data.currentModel : remote[0].id
+    const model = remote.find(item => item.id === current) || remote[0]
+    this.setData({
+      models: remote,
+      currentModel: model.id,
+      modelName: model.name,
+      modelShortName: model.shortName,
+    })
   },
 
   /** 空态问候语：按时间 + 待办/草稿/项目动态生成，一句具体的话而不是泛泛问候

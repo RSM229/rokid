@@ -24,6 +24,8 @@
  * 注：安全工识别（隐患识别）不在这份目录里——它由后端 detect_hazard 固定走华工
  * VLM 专用通道，与文本选择器无关（见 model_gateway._hazard_vlm_config）。
  */
+import { request } from './request'
+
 export interface ModelItem {
   id: string
   provider: string
@@ -101,6 +103,22 @@ export const MODEL_CATALOG_UNIQUE: ModelItem[] = MODEL_CATALOG.filter(
 
 /** 默认模型：取目录第一条，避免页面里再写死一个 model id。 */
 export const DEFAULT_MODEL_ID = MODEL_CATALOG[0]?.id || 'deepseek-v4.1-flash-1017'
+
+/**
+ * 尝试从后端拉取模型目录（/agent/model-catalog）。
+ * 未配置、未部署或网络失败时返回空数组，调用方回退内置 MODEL_CATALOG。
+ */
+export async function fetchModelCatalog(): Promise<ModelItem[]> {
+  try {
+    const res = await request<{ items?: ModelItem[] }>('/agent/model-catalog')
+    const items = Array.isArray(res.items) ? res.items : []
+    return items.filter((item): item is ModelItem =>
+      Boolean(item && typeof item.id === 'string' && item.id.trim() && typeof item.name === 'string'),
+    )
+  } catch {
+    return []
+  }
+}
 
 export function findModel(id: string): ModelItem {
   return MODEL_CATALOG.find(m => m.id === id) || MODEL_CATALOG[0]

@@ -3647,6 +3647,24 @@ async def _agent_chat_impl(
             "citations": citations}
 
 
+@router.get("/model-catalog")
+async def agent_model_catalog(
+    user: User = Depends(get_current_user),
+):
+    """小程序 Agent 模型目录：服务端可配置，空/非法时返回空列表由前端兜底。"""
+    raw = (settings.agent_model_catalog_json or "").strip()
+    if not raw:
+        return {"items": []}
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        logger.warning("AGENT_MODEL_CATALOG_JSON 不是合法 JSON，回退前端内置目录")
+        return {"items": []}
+    if not isinstance(items, list):
+        return {"items": []}
+    return {"items": items}
+
+
 @router.post("/runtime/chat")
 async def agent_runtime_chat(
     req: AgentRuntimeRequest,
