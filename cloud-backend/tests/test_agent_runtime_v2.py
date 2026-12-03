@@ -135,6 +135,33 @@ class RuntimeV2Test(unittest.TestCase):
         }))
         self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
 
+    def test_old_proposal_requires_sources_for_attachments(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_tools._proposal_create_work_records(ctx, {
+            "candidates": [{"record_type": "巡视", "content": "现场巡视"}],
+        }))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
+
+    def test_old_proposal_rejects_unread_source(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_tools._proposal_create_work_records(ctx, {
+            "candidates": [{
+                "record_type": "巡视", "content": "现场巡视",
+                "sources": [{"attachment_id": 9}],
+            }],
+        }))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
+
     def test_tool_metadata_has_concurrency_and_output_schema(self):
         read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
         write = agent_tools.TOOL_BY_NAME["proposal_create_work_records"]

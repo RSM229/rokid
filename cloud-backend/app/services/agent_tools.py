@@ -161,6 +161,10 @@ def _ok(reply: str, **kw) -> dict:
     return base
 
 
+def _invalid(code: str, message: str) -> dict:
+    return {"ok": False, "reply": message, "error": {"code": code, "message": message}}
+
+
 def _cite(index: int, kind: str, title: str, *, sub: str = "", snippet: str = "",
           target: str | None = None, ref_id: Any = None) -> dict:
 
@@ -4564,6 +4568,22 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
         location = str(item.get("location") or "").strip()
         if not (content or section or location):
             continue
+        evidence_ids: list[str] = []
+        if ctx.attachment_ids:
+            sources = item.get("sources")
+            if not isinstance(sources, list) or not sources:
+                return _invalid("MISSING_SOURCE", "有附件时每条候选必须提供 sources（本轮读过的附件）")
+            read_ids = getattr(ctx, "read_attachment_ids", set())
+            for source in sources:
+                if not isinstance(source, dict):
+                    return _invalid("INVALID_SOURCE", "sources 项必须是对象")
+                try:
+                    source_id = int(source.get("attachment_id") or 0)
+                except (TypeError, ValueError):
+                    return _invalid("INVALID_SOURCE", "sources.attachment_id 必须是整数")
+                if source_id not in read_ids:
+                    return _invalid("INVALID_SOURCE", f"附件 {source_id} 本轮未被读取；先读取再提案")
+                evidence_ids.append(f"attachment:{source_id}")
         events.append({
             "id": f"e{index}",
             "title": (content or section or record_type)[:80],
@@ -4573,7 +4593,7 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
             "date": date_value,
             "date_confirmed": bool(date_value),
             "date_source": str(item.get("date_source") or "agent"),
-            "evidence_ids": [],
+            "evidence_ids": evidence_ids,
             "forms": [],
             "record_type": record_type,
             "record_type_confirmed": record_type != "待定",
@@ -5065,7 +5085,15 @@ async def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
     if spec.permission and not ctx.user.has_permission(spec.permission):
         return _ok(f"你没有「{spec.permission}」权限，无法执行该操作，请联系项目负责人开通。")
     try:
-        return await spec.handler(ctx, args or {})
+        result = await spec.handler(ctx, args or {})
+        if name.startswith("attachment_") and isinstance(result, dict) and result.get("ok"):
+            try:
+                attachment_id = int((args or {}).get("id"))
+            except (TypeError, ValueError):
+                attachment_id = 0
+            if attachment_id:
+                ctx.read_attachment_ids.add(attachment_id)
+        return result
     except Exception as exc:
         logger.exception("agent 工具 %s 执行失败", name)
         return _ok(f"执行「{spec.desc.split('（')[0]}」时出错：{getattr(exc, 'detail', None) or type(exc).__name__}。")
