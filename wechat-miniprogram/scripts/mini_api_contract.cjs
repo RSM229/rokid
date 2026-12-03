@@ -68,7 +68,15 @@ for (const [endpoint, files] of [...calls].sort()) {
     continue
   }
   if (endpoint === '/api/task/{param}/{param}') {
-    dynamic.push({ endpoint, reason: '动态动作，需按具体 action 校验', files: [...files].slice(0, 5) })
+    const actions = ['/respond', '/start', '/complete'].map((action) => ({
+      action,
+      ok: routes.some((route) => matches(route, `/api/task/{param}${action}`)),
+    }))
+    if (actions.every((item) => item.ok)) {
+      dynamic.push({ endpoint, reason: '动态动作已校验', actions, files: [...files].slice(0, 5) })
+    } else {
+      missing.push({ endpoint, actions, files: [...files].slice(0, 5) })
+    }
     continue
   }
   const matched = routes.some((route) => matches(route, endpoint))

@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-03T21:06:10.856Z",
+  "at": "2026-12-03T21:08:50.385Z",
   "routes": 383,
   "endpoints": 147,
   "okCount": 144,
@@ -23,7 +23,21 @@
   "dynamic": [
     {
       "endpoint": "/api/task/{param}/{param}",
-      "reason": "动态动作，需按具体 action 校验",
+      "reason": "动态动作已校验",
+      "actions": [
+        {
+          "action": "/respond",
+          "ok": true
+        },
+        {
+          "action": "/start",
+          "ok": true
+        },
+        {
+          "action": "/complete",
+          "ok": true
+        }
+      ],
       "files": [
         "miniprogram\\pages\\todo\\index.ts"
       ]
