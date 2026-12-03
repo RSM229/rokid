@@ -1446,10 +1446,37 @@ Page(themed({
     const requirement = String(modal.content || '').trim()
     if (!requirement) return
     const user = session.getUser() as any
+    let members: Array<{ id: number; real_name?: string }> = []
+    try {
+      members = await request<Array<{ id: number; real_name?: string }>>('/collaboration/members')
+    } catch { /* 成员加载失败时仍可指派给自己 */ }
+    const options = [
+      { id: Number(user?.id || 0), name: '我自己' },
+      ...members
+        .filter(m => Number(m.id) !== Number(user?.id))
+        .slice(0, 5)
+        .map(m => ({ id: Number(m.id), name: String(m.real_name || `成员${m.id}`) })),
+    ]
+    const chosen = await new Promise<number>((resolve) => {
+      wx.showActionSheet({
+        itemList: options.map(o => o.name),
+        success: (res) => resolve(res.tapIndex),
+        fail: () => resolve(-1),
+      })
+    })
+    if (chosen < 0 || !options[chosen]) return
+    const assignee = options[chosen]
+    const deadlineModal = await wx.showModal({
+      title: '整改期限（可选）',
+      editable: true,
+      placeholderText: 'YYYY-MM-DD',
+      content: '',
+    } as any) as any
+    const deadline = deadlineModal.confirm ? String(deadlineModal.content || '').trim() : ''
     try {
       await request(`/work-record/${detail.id}/rectification`, {
         method: 'POST',
-        data: { requirement, assignee_id: Number(user?.id || 0) },
+        data: { requirement, assignee_id: assignee.id, deadline },
       })
       wx.showToast({ title: '已发起整改', icon: 'success' })
       await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
