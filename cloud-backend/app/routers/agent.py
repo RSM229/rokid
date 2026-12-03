@@ -339,6 +339,10 @@ def _inject_missing_field_fact(
     text = lines[-1]
     if not text or len(text) > 120:
         return None
+    # 🔴 2026-12-03 修复：turn 判断接管改造时合并丢了赋值行，导致
+    # UnboundLocalError: cannot access local variable 'turn'（生产 24h 内 13 次 500）。
+    # 口径与下方 2881 行一致：turn 取自 plan["turn"]。
+    turn = plan.get("turn") if isinstance(plan.get("turn"), dict) else {}
     if turn:
 
 
