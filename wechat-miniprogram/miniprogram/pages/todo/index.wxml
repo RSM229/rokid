@@ -184,6 +184,9 @@
       </view>
 
       <view class="actions">
+        <button wx:if="{{detail.can_accept}}" size="mini" class="primary" loading="{{collabActionId === detail.id}}" disabled="{{collabActionId > 0}}" bindtap="acceptCollab">承接</button>
+        <button wx:if="{{detail.can_decline && detail.action_type !== 'approve'}}" size="mini" class="action-ghost danger-text" disabled="{{collabActionId > 0}}" bindtap="declineCollab">拒绝承接</button>
+        <button wx:if="{{detail.can_escalate}}" size="mini" class="action-ghost" disabled="{{collabActionId > 0}}" bindtap="escalateCollab">升级</button>
         <button wx:if="{{!detail.object_deleted}}" size="mini" class="action-ghost" bindtap="openBusiness">查看业务详情</button>
         <button wx:if="{{detail.can_remind}}" size="mini" class="action-ghost" loading="{{remindingId === detail.id}}" disabled="{{remindingId > 0}}" bindtap="remindItem">催办</button>
         <button wx:if="{{detail.can_transfer}}" size="mini" class="action-ghost" bindtap="openTransfer">转派</button>

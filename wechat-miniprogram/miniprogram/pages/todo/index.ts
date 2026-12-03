@@ -47,6 +47,9 @@ interface CollaborationItem {
   can_transfer?: boolean
   can_resolve?: boolean
   can_remind?: boolean
+  can_accept?: boolean
+  can_decline?: boolean
+  can_escalate?: boolean
   remind_available_at?: string
   viewer_role?: 'sender' | 'recipient' | 'follower' | 'observer'
   cc_recipients?: Array<{ id: number; real_name: string; read_at?: string }>
@@ -436,6 +439,73 @@ Page(themed({
       this.setData({ detail })
     } catch (error) {
       wx.showToast({ title: (error as Error).message, icon: 'none' })
+    }
+  },
+  async acceptCollab() {
+    const detail = this.data.detail
+    if (!detail || this.data.collabActionId) return
+    this.setData({ collabActionId: detail.id })
+    try {
+      const result = await request<{ detail: string }>(
+        `/collaboration/${detail.id}/accept`,
+        { method: 'POST', data: { detail: '已承接，我来处理' } },
+      )
+      wx.showToast({ title: result.detail || '已承接', icon: 'success' })
+      await this.openDetailById(detail.id)
+    } catch (error) {
+      wx.showModal({ title: '承接失败', content: (error as Error).message, showCancel: false })
+    } finally {
+      this.setData({ collabActionId: 0 })
+    }
+  },
+  async declineCollab() {
+    const detail = this.data.detail
+    if (!detail || this.data.collabActionId) return
+    const modal = await wx.showModal({
+      title: '拒绝承接',
+      editable: true,
+      placeholderText: '请输入原因，发起人会看到',
+      content: '',
+    } as any) as any
+    if (!modal.confirm) return
+    const reason = String(modal.content || '').trim() || '当前无法承接'
+    this.setData({ collabActionId: detail.id })
+    try {
+      await request(`/collaboration/${detail.id}/decline`, {
+        method: 'POST', data: { reason },
+      })
+      wx.showToast({ title: '已拒绝并通知发起人', icon: 'success' })
+      this.setData({ detail: null })
+      await this.load()
+    } catch (error) {
+      wx.showModal({ title: '拒绝失败', content: (error as Error).message, showCancel: false })
+    } finally {
+      this.setData({ collabActionId: 0 })
+    }
+  },
+  async escalateCollab() {
+    const detail = this.data.detail
+    if (!detail || this.data.collabActionId) return
+    const modal = await wx.showModal({
+      title: '升级事项',
+      editable: true,
+      placeholderText: '说明卡点，项目管理者和发起人会收到',
+      content: '',
+    } as any) as any
+    if (!modal.confirm) return
+    const reason = String(modal.content || '').trim()
+    this.setData({ collabActionId: detail.id })
+    try {
+      const result = await request<{ detail: string }>(
+        `/collaboration/${detail.id}/escalate`,
+        { method: 'POST', data: { reason } },
+      )
+      wx.showToast({ title: result.detail || '已升级', icon: 'success' })
+      await this.openDetailById(detail.id)
+    } catch (error) {
+      wx.showModal({ title: '升级失败', content: (error as Error).message, showCancel: false })
+    } finally {
+      this.setData({ collabActionId: 0 })
     }
   },
   async remindItem() {
