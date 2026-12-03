@@ -187,9 +187,12 @@ def _ok(reply: str, **kw: Any) -> dict[str, Any]:
     return base
 
 
-def _error(code: str, message: str, *, retryable: bool = False) -> dict[str, Any]:
-    return {"ok": False, "reply": message, "error": {"code": code, "message": message,
-                                                       "retryable": retryable}}
+def _error(code: str, message: str, *, retryable: bool = False, fatal: bool = False) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "reply": message,
+        "error": {"code": code, "message": message, "retryable": retryable, "fatal": fatal},
+    }
 
 
 async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -386,7 +389,7 @@ async def _execute_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str,
         else:
             result = await agent_tools.dispatch(ctx, name, args)
             if not isinstance(result, dict):
-                result = _error("TOOL_BAD_RESULT", "工具返回格式错误")
+                result = _error("TOOL_BAD_RESULT", "工具返回格式错误", fatal=True)
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -396,7 +399,7 @@ async def _execute_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str,
     if spec is not None and spec.output_schema:
         problem = _validate_output(spec.output_schema, result)
         if problem:
-            return _error("INVALID_TOOL_OUTPUT", f"工具输出不符合约定：{problem}")
+            return _error("INVALID_TOOL_OUTPUT", f"工具输出不符合约定：{problem}", fatal=True)
     return result
 
 
@@ -424,11 +427,16 @@ async def _execute_calls(
         read_indexes.append(index)
     if len(read_indexes) > 1:
         async def run(index: int):
-            call = calls[index]
-            function = call.get("function") or {}
-            return index, await _run_read_tool(
-                ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
-            )
+            function = calls[index].get("function") or {}
+            try:
+                return index, await _run_read_tool(
+                    ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 —— 单条读工具失败不能丢其它结果
+                logger.exception("parallel read tool failed")
+                return index, _error("TOOL_EXCEPTION", f"{type(exc).__name__}: {exc}", retryable=True)
         for index, result in await asyncio.gather(*(run(i) for i in read_indexes)):
             results[index] = result
     for index, call in enumerate(calls):
@@ -644,6 +652,23 @@ async def run(
                     "tool_call_id": call.get("id") or "",
                     "content": json.dumps(result, ensure_ascii=False, default=str)[:12000],
                 })
+            fatal_result = next(
+                (result for result in results if (result.get("error") or {}).get("fatal")), None,
+            )
+            if fatal_result is not None:
+                error = fatal_result.get("error") or {}
+                await agent_session_events.append_event(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id, type_="error",
+                    data={"reason": "fatal_tool", "code": error.get("code")},
+                    turn=turn, source_kind="system",
+                )
+                await _step_end(db, user, project_id, conversation_id, turn, step)
+                return await _finish(
+                    db, user=user, project_id=project_id, conversation_id=conversation_id,
+                    turn=turn, reply=str(fatal_result.get("reply") or "工具执行失败，已停止本轮。"),
+                    cards=[], actions=[], model=model or "",
+                )
             await _step_end(db, user, project_id, conversation_id, turn, step)
             if terminal is not None:
                 return await _from_tool_result(

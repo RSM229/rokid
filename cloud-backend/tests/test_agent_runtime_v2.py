@@ -235,6 +235,89 @@ class RuntimeV2Test(unittest.TestCase):
             ))
         self._run(inner)
 
+    def test_fatal_tool_error_terminates_turn(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_bad", "type": "function",
+                        "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            async def fake_dispatch(ctx, name, args):
+                return {
+                    "ok": False, "reply": "工具输出坏了",
+                    "error": {"code": "INVALID_TOOL_OUTPUT", "message": "missing reply",
+                              "retryable": False, "fatal": True},
+                }
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_dispatch = agent_runtime_v2.agent_tools.dispatch
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2.agent_tools.dispatch = fake_dispatch
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C9", message="跑坏工具", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2.agent_tools.dispatch = original_dispatch
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(result["reply"], "工具输出坏了")
+        self._run(inner)
+
+    def test_parallel_read_failure_is_recorded_and_turn_continues(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call_ok", "type": "function",
+                                "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                            },
+                            {
+                                "id": "call_boom", "type": "function",
+                                "function": {"name": "attachment_search", "arguments": '{"id":"1","query":"x"}'},
+                            },
+                        ],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "好的", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            async def fake_read(ctx, name, args):
+                if name == "attachment_search":
+                    raise RuntimeError("boom")
+                return {"ok": True, "reply": "读到了"}
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_read = agent_runtime_v2._run_read_tool
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2._run_read_tool = fake_read
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C10", message="并行读", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2._run_read_tool = original_read
+            # 失败被恢复成 tool/result，循环继续到第二轮；否则会直接 500 文本。
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(result["reply"], "好的")
+        self._run(inner)
+
     def test_runtime_loop_executes_tool_then_returns_proposal(self):
         async def inner(db):
             user = SimpleNamespace(id=7, has_permission=lambda permission: True)

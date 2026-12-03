@@ -31,7 +31,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| L1 | Codex `run_turn()` `codex-rs/core/src/session/turn.rs:151`；外层 `loop` `:273` | `agent_runtime_v2.run()` `app/services/agent_runtime_v2.py:415`；`while True:` `:472` | 已实现状态循环：无 tool call / ask / final 才结束；固定步数语义终止已删除 | 长任务不再被 8 步截断；step 事件可回放 | 已采纳（step1） |
+| L1 | Codex `run_turn()` `codex-rs/core/src/session/turn.rs:151`；外层 `loop` `:273` | `agent_runtime_v2.run()` `app/services/agent_runtime_v2.py:472`；`while True:` `:531` | 已实现状态循环：无 tool call / ask / final 才结束；固定步数语义终止已删除 | 长任务不再被 8 步截断；step 事件可回放 | 已采纳（step1） |
 | L2 | DSH `ReactLoopAgent.kick/turn/step` `packages/core/agent-loop/src/agent.ts:270,314,422` | 同上 | 已有 turn/step 与 step 事件，但没有 kick/收件箱分层 | 工具调用可按 step 审计，kick 语义缺失 | 部分采纳（step1） |
 | L3 | Codex 终止：无 tool call / token 超限 / 取消（`turn.rs:151` 注释、`:1155` compact） | `MAX_TOOL_CALLS=32` `agent_runtime_v2.py:27`、`MAX_WALL_SECONDS=300` `:28` | 步数/时长仅作安全兜底；语义终止由模型无工具调用、ask、final 决定 | 30 条日报不会被第 8 步切断 | 已采纳（step1） |
 | L4 | DSH `turnEnds` + `next-step` 收件箱 + `result.concluded` `agent.ts:567-576`、`:409` | `_execute_calls()` `agent_runtime_v2.py:414`；`terminal` 判定含 `concluded/final` `:636`；`inbox/splice` `:520` | 已实现工具 concluded 终止与 next-step 收件箱 | 工具给出最终结果不再多调模型 | 已采纳（step4） |
@@ -49,7 +49,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| E1 | Codex `ToolRouter::build_tool_call()` 解析 `FunctionCall/CustomToolCall/ToolSearchCall` `router.rs:154` | 网关 `chat_completion_message()` 返回 `tool_calls`，runtime 自行解析 `agent_runtime_v2.py:472` | 仍只解析 OpenAI `function`，没有 custom/tool_search 分支 | 供应商/工具形态变化时接不住 | 采纳 Codex 解析分层（待 step5） |
+| E1 | Codex `ToolRouter::build_tool_call()` 解析 `FunctionCall/CustomToolCall/ToolSearchCall` `router.rs:154` | 网关 `chat_completion_message()` 返回 `tool_calls`，runtime 自行解析 `agent_runtime_v2.py:531` | 仍只解析 OpenAI `function`，没有 custom/tool_search 分支 | 供应商/工具形态变化时接不住 | 采纳 Codex 解析分层（待 step5） |
 | E2 | DSH `createSuccessResult()` 校验 `tool.output.schema` `pipeline.ts:625-627` | `ToolSpec.output_schema` `agent_tools.py:147`；`_validate_output()` `agent_runtime_v2.py:331`；失败回灌 `INVALID_TOOL_OUTPUT` | 工具输出已按 schema 校验 | 畸形输出不会进历史 | 已采纳（step3） |
 | E3 | Codex `FunctionCallError::RespondToModel` 回灌 `stream_events_utils.rs:362` | `_execute_tool()` 统一返回 `_error(code, retryable)` `agent_runtime_v2.py:331`；`_error()` `:190` | 错误已带 code/retryable | 模型可区分参数错/权限错/暂时不可用 | 部分采纳（step4） |
 | E4 | DSH 未知工具 `UNKNOWN_TOOL` `pipeline.ts:21` | `_execute_tool()` 对 V2_TOOLS 之外的调用返回 `UNKNOWN_TOOL` `agent_runtime_v2.py:331` | 未知工具已是显式错误 | 模型不会把未知工具当成功 | 已采纳（step4） |
@@ -61,14 +61,14 @@
 | X1 | Codex `supports_parallel` + 读写锁 `parallel.rs:113,153` | `_execute_calls()` 读工具并行、写工具独占 `agent_runtime_v2.py:414` | 已实现读并行/写独占 | 多附件/多 sheet 读取变快 | 已采纳（step4） |
 | X2 | DSH `executionMode()` fail-closed `pipeline.ts:169-173` | 无并发元数据 | 没有 `isConcurrencySafe` | 无法安全并行 | 采纳 DSH |
 | X3 | Codex `AskForApproval` 策略 `tools/handlers/mod.rs:215`；DSH `tools/pre-execute` + `serviceAsk` `pipeline.ts:271-275` | proposal 是唯一写入门；没有 allow/ask 策略抽象 | 所有写都走 proposal，缺少按工具/权限分级 | 简单低风险写入也要确认；高风险写入没有策略层 | 采纳审批策略，proposal 作为 ask 结果 |
-| X4 | Codex `CancellationToken`；DSH `ToolCallRecovery` 补记结果（agent.ts 恢复段） | `except asyncio.CancelledError` 补 `turn/end(cancelled)` `agent_runtime_v2.py:655`；恢复仍缺 | 取消可回放；异常恢复未做 | 回放保留中断原因；重试仍可能重复执行 | 部分采纳（step4） |
-| X5 | Codex `FunctionCallError::Fatal` 终止；其他回灌 `parallel.rs:73` | 所有异常统一 `_finish` 文本 | 致命/可恢复未分类 | 该终止的继续、该继续的终止 | 采纳错误分类 |
+| X4 | Codex `CancellationToken`；DSH `ToolCallRecovery` 补记结果（agent.ts 恢复段） | `_execute_calls` 单条读异常恢复为 tool/result `agent_runtime_v2.py:435`；取消补 `turn/end(cancelled)` `:680` | 取消可回放；并行读失败不丢其它结果 | 重试不再整轮失败 | 已采纳（step4） |
+| X5 | Codex `FunctionCallError::Fatal` 终止；其他回灌 `parallel.rs:73` | `_error(..., fatal=True)` `agent_runtime_v2.py:190`；fatal 结果写 `error/fatal_tool` 并 `_finish` `:655` | 致命/可恢复已分类 | 致命工具错误终止，普通错误回灌模型 | 已采纳（step4） |
 
 ### 1.5 系统提示、会话、压缩
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| S1 | Codex `build_prompt(base_instructions + tools + input)` `turn.rs:1289` | `_SYSTEM_TEMPLATE` 仍拼规则 + `history` 消息 `agent_runtime_v2.py:42,415` | prompt 仍未拆成可组合段 | 提示词不可按 step 组合 | 采纳 Codex 组装（待 step6） |
+| S1 | Codex `build_prompt(base_instructions + tools + input)` `turn.rs:1289` | `_SYSTEM_TEMPLATE` 仍拼规则 + `history` 消息 `agent_runtime_v2.py:42,472` | prompt 仍未拆成可组合段 | 提示词不可按 step 组合 | 采纳 Codex 组装（待 step6） |
 | S2 | DSH `SessionEvent` append-only、`surfaceOp`、`sourceEventSeqs` `session/types.ts:302,462,491` | `AgentSessionEvent` `agent_session_event.py:11`；runtime 改用 `derive_history()` `agent_session_events.py:169` | 事件已作为历史源派生消息；surface/compact 语义仍未完整进入 | 审计日志已是历史真源，compact 仍缺 | 部分采纳（step6） |
 | S3 | DSH `system-prompt` 每次 `assemble()` 捕获 tool schema/版本 `system-prompt/README.zh.md` | 无 `request/header` 快照 | 无法复现“这一轮模型看到了哪些工具/提示” | 回归无法定位 | 采纳 request/header |
 | S4 | Codex `run_auto_compact()` `turn.rs:1155`；DSH `session/compact` replace | `compact_session()` `agent_session_events.py:224`；runtime 仍未自动调用 | 无预算触发 | 长会话会撞上下文 | 采纳自动 compact（待 step6） |
@@ -151,7 +151,7 @@ turn:
 
 ### D4. 工具执行：并行/独占、审批、错误、恢复
 
-> 阶段二 step4：concluded/inbox、读并行/写独占、错误 envelope、取消 turn/end 已落地；Fatal 分类与恢复待补。
+> 阶段二 step4：concluded/inbox、读并行/写独占、错误 envelope、Fatal 分类、取消/并行读恢复已落地。
 
 来源：
 - Codex `parallel.rs:73,113`；`handlers/mod.rs:215`
@@ -249,7 +249,7 @@ turn:
 | 1 循环与终止 | 已完成 | 0ef17f5 | `while True` + `step/start/end` + 安全上限；单测通过 |
 | 2 工具可见性 | 已完成 | 0ef17f5 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
 | 3 工具定义 | 已完成 | d50c1a9 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
-| 4 执行管道 | 部分 | 9dd5e87 | concluded/inbox、取消 turn/end 已落地；Fatal 分类、恢复待补 |
+| 4 执行管道 | 已完成 | 本轮提交 | concluded/inbox、读并行/写独占、错误 envelope、Fatal 分类、取消/并行读恢复已落地；15 单测通过 |
 | 5 流式 tool_call | 待开始 | - | - |
 | 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |
 | 7 纯文本统一入口 | 待开始 | - | - |
