@@ -168,6 +168,7 @@ def _create_imported_record(
         "material_spec": "witness_material_spec",
         "quantity": "witness_quantity",
         "unit": "witness_unit",
+        "supervision": "station_supervision_status",
     }
     if record_type == "旁站":
         field_column_aliases.update({

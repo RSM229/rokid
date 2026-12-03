@@ -199,6 +199,14 @@ record_field_template(record_type)
 
 结论：**验收（带照片）端到端闭环已验证**；旁站/巡视/见证的签认-提交链路仍需分别验证。
 
+### 7.5 表式路由修正（市政项目）
+
+- 模板工具原先用静态 `form_for_record_type`，市政项目仍给房建 GD-B-212；改为 `form_routing.default_record_form(record_type, project)`。
+- record 518（市政旁站）模板变为 `shijian_9_pangzhan`，fields 含 `supervision`，文书 doc 477 生成成功。
+- 但市政监-9 模板没有 `station_process` 字段，签认/提交仍报“旁站关键工序”——模板与校验口径不一致，未闭环。
+- 不能把施工内容伪装成关键工序；需补模板字段或按表式区分校验。
+
+
 
 
 

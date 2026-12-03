@@ -58,6 +58,8 @@ _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的�
 14. 先把附件/原话反复读到榨干，再问用户；确实缺的必填项只问最关键的一个，不要凭空编造。
 15. 字段模板里 kind=auto 的字段（项目名称、编号、日期等）由当前项目/系统自动填充，绝对不要向用户追问；只问 kind=ask 且材料确实缺的字段。
 16. 验收示例（仅示范字段形态，值必须来自材料）：fields={"acceptance_type":"进场验收","section":"污水管道材料进场","acceptance_participants":"中铁十二局 张三、李四","supervision_conclusion":"合格","acceptance_content":"管材规格/外观/数量核对","self_check_conclusion":"合格","photo":"已拍摄存档"}；项目名称/编号/日期不要放进追问。
+17. 模板返回的 required_ask 字段必须全部出现在 fields 里：材料写了就填对应值，确实没写才 ask_user；不能静默省略。
+18. 旁站示例（仅示范字段形态）：fields={"section":"西楼十一层A区","station_process":"混凝土浇筑","start_time":"2026-12-04 20:00","end_time":"2026-12-04 22:30","worker_count":"8","material_info":"C30混凝土，坍落度180mm","qa_onsite":"是","supervision":"质检员、安全员、施工员均到岗，浇筑过程正常","content":"混凝土浇筑及振捣，无异常","problems":"无"}。
 """
 
 
@@ -228,9 +230,9 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             for key, value in (raw_fields.items() if isinstance(raw_fields, dict) else [])
             if str(value).strip()
         }
-        from app.services import record_field_spec
+        from app.services import form_routing
 
-        form_code = record_field_spec.form_for_record_type(record_type) or ""
+        form_code = form_routing.default_record_form(record_type, ctx.project) or ""
         event_fields = {form_code: fields} if form_code and fields else {}
         evidence_ids: list[str] = []
         if ctx.attachment_ids:

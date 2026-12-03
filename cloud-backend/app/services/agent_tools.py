@@ -4576,12 +4576,12 @@ async def _record_type_catalog(ctx: ToolContext, args: dict) -> dict:
 
 async def _record_field_template(ctx: ToolContext, args: dict) -> dict:
     """按记录类型返回字段模板（key/canonical/label/required/kind），供模型逐项填写。"""
-    from app.services import record_field_spec
+    from app.services import form_routing
 
     record_type = _norm_record_type(str(args.get("record_type") or ""))
     if record_type == "待定":
         return _ok("先确定记录类型，再查字段模板。", data={"record_type": record_type, "fields": []})
-    form = record_field_spec.form_for_record_type(record_type) or ""
+    form = form_routing.default_record_form(record_type, ctx.project) or ""
     items: list[dict[str, object]] = []
     for field in record_field_spec.fields_of(form):
         if not isinstance(field, dict):
