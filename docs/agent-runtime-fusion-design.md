@@ -257,7 +257,7 @@ turn:
 | 5 流式 tool_call | 已完成 | 370abfc | `_merge_tool_call_piece`/`_flush_tool_calls` + 结束兜底 flush；3 单测通过；runtime 接入留待 step7 |
 | 6 会话 surface | 已完成 | ea136e7 | `derive_messages` + 自动 compact（80 事件/12000 字符）+ request/header；17 单测通过 |
 | 7 纯文本统一入口 | 已完成 | a6532b1 | `/agent/runtime/chat/stream` SSE + 历史落库；旧 `/agent/chat/stream` 保留回退；前端切换留 step8 |
-| 8 前端统一入口 | 部分 | 本轮提交 | 小助手 runtime SSE 开关（`localStorage.assistantRuntimeV2=1`）已接，默认关；生产后端未部署 runtime SSE，开启需灰度 |
+| 8 前端统一入口 | 部分 | f7561ac | 小助手 runtime SSE 开关（`localStorage.assistantRuntimeV2=1`）已接，默认关；生产后端未部署 runtime SSE，开启需灰度 |
 
 
 ---
