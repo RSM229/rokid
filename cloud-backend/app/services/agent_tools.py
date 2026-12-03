@@ -4404,8 +4404,11 @@ async def list_pending(db: AsyncSession, user_id: Any,
 async def _attachment_row(ctx: ToolContext, args: dict):
     from app.services import agent_attachment_service as attachments
 
+    raw = args.get("id")
+    if raw in (None, "") and len(ctx.attachment_ids or []) == 1:
+        raw = ctx.attachment_ids[0]
     try:
-        attachment_id = int(args.get("id"))
+        attachment_id = int(raw)
     except (TypeError, ValueError):
         return None, _ok("请给出附件编号（id）。")
     row = await attachments.get_attachment(
