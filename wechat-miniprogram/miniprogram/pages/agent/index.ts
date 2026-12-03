@@ -29,6 +29,8 @@ let progressPollTimer: number | null = null
 let progressClockTimer: number | null = null
 /** runtime 附件接口可用性缓存：生产后端未部署 /agent/runtime/chat 时回退 legacy，只探测一次。 */
 let runtimeAttachmentsAvailable: boolean | null = null
+/** legacy OCR/类型分流兜底改为显式 opt-in；默认关，句柄链路失败时提示重试。 */
+const ATTACHMENT_LEGACY_FALLBACK = wx.getStorageSync('gdjl_agent_attachment_legacy_fallback') === '1'
 /** 用户主动「新建对话」后，页面重建时不要自动把上一次会话拉回来（2026-11-27 实测）。 */
 let skipRestoreOnce = false
 let progressWriteQueue: Promise<void> = Promise.resolve()
@@ -1911,11 +1913,23 @@ Page(themed({
         { tool: finalResult.tool || '', missing_fields: finalResult.need_more || [] },
       )
     } catch (error) {
-      await this.finishAgentProgress(requestId, 'skipped', '句柄链路不可用，回退旧附件链路', {
-        error: (error as Error).message,
+      const errMsg = (error as Error).message || '未知错误'
+      if (ATTACHMENT_LEGACY_FALLBACK) {
+        await this.finishAgentProgress(requestId, 'skipped', '句柄链路不可用，按开关回退旧附件链路', {
+          error: errMsg,
+        })
+        this.setData({ messages: messages.slice(0, -1), loading: false })
+        return await this.sendAttachmentsLegacy(items, note)
+      }
+      await this.finishAgentProgress(requestId, 'failed', '附件句柄链路失败，未回退 legacy', {
+        error: errMsg,
       })
       this.setData({ messages: messages.slice(0, -1), loading: false })
-      return await this.sendAttachmentsLegacy(items, note)
+      this.addMessage({
+        role: 'assistant',
+        text: `附件读取失败：${errMsg}。请重试；如果反复失败，把附件类型和时间发我排查。`,
+        timeText: formatMessageTime(),
+      })
     } finally {
       this.setData({ loading: false })
       void this.loadPendingDrafts()
