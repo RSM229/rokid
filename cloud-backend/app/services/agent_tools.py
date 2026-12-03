@@ -4558,6 +4558,7 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
     if not isinstance(raw, list) or not raw:
         return _ok("没有可整理的候选记录。")
     events: list[dict[str, Any]] = []
+    evidence_entries: list[dict[str, Any]] = []
     for index, item in enumerate(raw[:50], 1):
         if not isinstance(item, dict):
             continue
@@ -4583,7 +4584,16 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
                     return _invalid("INVALID_SOURCE", "sources.attachment_id 必须是整数")
                 if source_id not in read_ids:
                     return _invalid("INVALID_SOURCE", f"附件 {source_id} 本轮未被读取；先读取再提案")
-                evidence_ids.append(f"attachment:{source_id}")
+                entry = {
+                    "id": f"ev{len(evidence_entries) + 1}",
+                    "attachment_id": source_id,
+                    "source_type": "attachment",
+                }
+                locator = source.get("locator")
+                if isinstance(locator, dict) and locator:
+                    entry["locator"] = locator
+                evidence_entries.append(entry)
+                evidence_ids.append(entry["id"])
         events.append({
             "id": f"e{index}",
             "title": (content or section or record_type)[:80],
@@ -4615,7 +4625,7 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
     plan = {
         "schema_version": 1,
         "request_text": str(ctx.message or "从附件整理工作记录"),
-        "evidence": [],
+        "evidence": evidence_entries,
         "events": events,
         "unassigned_ids": [],
         "form_contracts": {},

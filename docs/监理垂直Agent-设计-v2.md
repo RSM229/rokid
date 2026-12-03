@@ -337,7 +337,7 @@ while true:
 | 阶段 | 状态 | 提交 | 验证 |
 |---|---|---|---|
 | 工具可见性：删除 step/attachment gating，改权限过滤 | 完成 | baf3fed | runtime 单测 18 个通过（1 跳过）；破坏验证断言旧 step 0 不给 proposal 的行为已消失 |
-| 结构化提案 + sources 校验（runtime + 旧 /agent/chat） | 完成 | c6aa40e | 22 个单测通过（1 跳过）；未读附件引用返回 MISSING_SOURCE / INVALID_SOURCE；旧路径由 agent_tools.dispatch 记录已读 id |
+| 结构化提案 + sources 校验 + evidence locator（runtime + 旧 /agent/chat） | 完成 | 4cf23c6 | 23 个单测通过（1 跳过）；未读附件返回 MISSING_SOURCE / INVALID_SOURCE；每个 source 落成 plan.evidence（id/attachment_id/locator），事件 evidence_ids 指向它 |
 | 前端只传句柄、删除 legacy 分流 | 待做 | — | — |
 | 旧关键词路由退役 | 待做 | — | — |
 | runtime 部署 + 真机 N:N 场景 | 待做（外部依赖） | — | — |

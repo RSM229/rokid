@@ -162,6 +162,44 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
 
+    def test_proposal_accepts_read_source_and_builds_evidence(self):
+        class FakeResult:
+            def scalars(self):
+                return self
+
+            def first(self):
+                return None
+
+        class FakeDb:
+            def __init__(self):
+                self.added = []
+
+            async def execute(self, *args, **kwargs):
+                return FakeResult()
+
+            def add(self, row):
+                self.added.append(row)
+
+            async def flush(self):
+                return None
+
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids={9},
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=FakeDb(), project_id=None,
+        )
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
+            "candidates": [{
+                "record_type": "巡视", "content": "现场巡视",
+                "sources": [{"attachment_id": 9, "locator": {"page": 1}}],
+            }],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        self.assertEqual(plan["evidence"][0]["attachment_id"], 9)
+        self.assertEqual(plan["evidence"][0]["locator"], {"page": 1})
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+
     def test_tool_metadata_has_concurrency_and_output_schema(self):
         read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
         write = agent_tools.TOOL_BY_NAME["proposal_create_work_records"]
