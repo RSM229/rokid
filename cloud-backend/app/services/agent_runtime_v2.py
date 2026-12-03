@@ -469,6 +469,44 @@ async def _json_fallback(messages: list[dict[str, Any]], *, provider: str | None
     return content
 
 
+async def _safe_emit(emit: Any | None, event: dict[str, Any]) -> None:
+    """流式回调失败不影响主循环。"""
+    if emit is None:
+        return
+    try:
+        await emit(event)
+    except Exception:  # noqa: BLE001
+        logger.warning("runtime stream emit failed", exc_info=True)
+
+
+async def _stream_message(
+    messages: list[dict[str, Any]],
+    schemas: list[dict[str, Any]],
+    emit: Any | None,
+    provider: str | None,
+    model: str | None,
+) -> dict[str, Any]:
+    """用网关流式接口跑一次模型请求，累积 reasoning/content/tool_calls。
+
+    网关负责把 tool_call 分片拼完整（step5）；这里只做累积与回调，不解析参数。
+    """
+    parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    async for event in model_gateway.stream_chat_completion(
+        messages, temperature=0.2, provider=provider, model=model,
+        tools=schemas, tool_choice="auto",
+    ):
+        kind = event.get("type")
+        if kind == "reasoning" and event.get("text"):
+            await _safe_emit(emit, {"type": "reasoning", "text": event["text"]})
+        elif kind == "content" and event.get("text"):
+            parts.append(event["text"])
+            await _safe_emit(emit, {"type": "answer", "text": event["text"]})
+        elif kind == "tool_calls":
+            tool_calls = list(event.get("tool_calls") or [])
+    return {"role": "assistant", "content": "".join(parts), "tool_calls": tool_calls}
+
+
 async def run(
     db: AsyncSession,
     *,
@@ -480,6 +518,8 @@ async def run(
     attachment_ids: list[int],
     provider: str | None = None,
     model: str | None = None,
+    stream: bool = False,
+    emit: Any | None = None,
 ) -> dict[str, Any]:
     message = str(message or "").strip()
     if not message:
@@ -585,10 +625,16 @@ async def run(
                 data={"turn": turn, "step": step}, turn=turn, source_kind="system",
             )
             try:
-                last_message, _config = await model_gateway.chat_completion_message(
-                    messages, temperature=0.2, provider=provider, model=model,
-                    tools=schemas, tool_choice="auto",
-                )
+                if stream and emit is not None:
+                    last_message = await _stream_message(
+                        messages, schemas, emit, provider, model,
+                    )
+                    _config = None
+                else:
+                    last_message, _config = await model_gateway.chat_completion_message(
+                        messages, temperature=0.2, provider=provider, model=model,
+                        tools=schemas, tool_choice="auto",
+                    )
             except model_gateway.ModelGatewayError:
                 raw = await _json_fallback(messages, provider=provider, model=model)
                 payload = _parse_args(raw)

@@ -362,6 +362,35 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertTrue(agent_session_events.needs_compact(user_events, event_threshold=999))
         self.assertFalse(agent_session_events.needs_compact(user_events[:2], event_threshold=999))
 
+    def test_stream_message_accumulates_and_emits(self):
+        async def inner(db):
+            async def fake_stream(messages, **kwargs):
+                yield {"type": "config", "config": SimpleNamespace(model_id="fake")}
+                yield {"type": "reasoning", "text": "想一想"}
+                yield {"type": "content", "text": "答复"}
+                yield {"type": "tool_calls", "tool_calls": [{
+                    "id": "call_s", "type": "function",
+                    "function": {"name": "final", "arguments": '{"text":"答复"}'},
+                }]}
+
+            events = []
+
+            async def emit(event):
+                events.append(event)
+
+            original = agent_runtime_v2.model_gateway.stream_chat_completion
+            agent_runtime_v2.model_gateway.stream_chat_completion = fake_stream
+            try:
+                message = await agent_runtime_v2._stream_message(
+                    [{"role": "user", "content": "hi"}], [], emit, None, None,
+                )
+            finally:
+                agent_runtime_v2.model_gateway.stream_chat_completion = original
+            self.assertEqual(message["content"], "答复")
+            self.assertEqual(message["tool_calls"][0]["function"]["name"], "final")
+            self.assertEqual([event["type"] for event in events], ["reasoning", "answer"])
+        self._run(inner)
+
     def test_runtime_loop_executes_tool_then_returns_proposal(self):
         async def inner(db):
             user = SimpleNamespace(id=7, has_permission=lambda permission: True)
