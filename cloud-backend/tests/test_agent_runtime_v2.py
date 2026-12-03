@@ -25,6 +25,36 @@ from app.models.agent_attachment import AgentAttachment  # noqa: E402
 from app.services import agent_review_plan, agent_runtime_v2, agent_session_events, agent_tools  # noqa: E402
 
 
+class _FakeResult:
+    def scalars(self):
+        return self
+
+    def first(self):
+        return None
+
+
+class _FakeDb:
+    def __init__(self):
+        self.added = []
+
+    async def execute(self, *args, **kwargs):
+        return _FakeResult()
+
+    def add(self, row):
+        self.added.append(row)
+
+    async def flush(self):
+        return None
+
+
+def _proposal_ctx(read_ids):
+    return SimpleNamespace(
+        attachment_ids=list(read_ids), read_attachment_ids=set(read_ids),
+        message="", conversation_id="c", user=SimpleNamespace(id=1),
+        db=_FakeDb(), project_id=None,
+    )
+
+
 class RuntimeV2Test(unittest.TestCase):
     def setUp(self):
         self.engine = create_async_engine(os.environ["DATABASE_URL"])
@@ -199,6 +229,37 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertEqual(plan["evidence"][0]["attachment_id"], 9)
         self.assertEqual(plan["evidence"][0]["locator"], {"page": 1})
         self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+
+    def test_proposal_supports_multiple_candidates_and_sources(self):
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx({9, 12}), {
+            "candidates": [
+                {"record_type": "巡视", "content": "现场巡视 A",
+                 "sources": [{"attachment_id": 9, "locator": {"page": 2}}]},
+                {"record_type": "旁站", "content": "旁站记录 B",
+                 "sources": [{"attachment_id": 12, "locator": {"row": 3}}]},
+            ],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        self.assertEqual([item["attachment_id"] for item in plan["evidence"]], [9, 12])
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+        self.assertEqual(plan["events"][1]["evidence_ids"], ["ev2"])
+
+    def test_proposal_allows_same_attachment_in_multiple_candidates(self):
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx({9}), {
+            "candidates": [
+                {"record_type": "巡视", "content": "候选 A",
+                 "sources": [{"attachment_id": 9}]},
+                {"record_type": "旁站", "content": "候选 B",
+                 "sources": [{"attachment_id": 9}]},
+            ],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        # 同一附件被两条候选引用时，生成独立 evidence，避免 assigned 长度校验失败。
+        self.assertEqual([item["id"] for item in plan["evidence"]], ["ev1", "ev2"])
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+        self.assertEqual(plan["events"][1]["evidence_ids"], ["ev2"])
 
     def test_tool_metadata_has_concurrency_and_output_schema(self):
         read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
