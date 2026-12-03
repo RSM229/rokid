@@ -159,23 +159,32 @@ def _create_imported_record(
     )
     skip_columns = {
         "id", "record_type", "status", "creator_id", "project_id", "record_date",
-        "inspection_start_time", "inspection_end_time", "created_at", "updated_at",
+        "created_at", "updated_at",
     }
     field_column_aliases = {
         "supervision_conclusion": "acceptance_result",
-        "start_time": "station_start_time",
-        "end_time": "station_end_time",
         "material_name": "witness_material_name",
         "material_spec": "witness_material_spec",
         "quantity": "witness_quantity",
         "unit": "witness_unit",
     }
+    if record_type == "旁站":
+        field_column_aliases.update({
+            "start_time": "station_start_time",
+            "end_time": "station_end_time",
+        })
+    elif record_type == "巡视":
+        field_column_aliases.update({
+            "start_time": "inspection_start_time",
+            "end_time": "inspection_end_time",
+        })
     column_names = set(WorkRecord.__table__.columns.keys())
     for key, value in fields.items():
         column = field_column_aliases.get(key, key)
         if column not in column_names or column in skip_columns:
             continue
-        if column in {"station_start_time", "station_end_time"}:
+        if column in {"station_start_time", "station_end_time",
+                      "inspection_start_time", "inspection_end_time"}:
             parsed = parse_local_datetime(value, date_text)
             if parsed is not None:
                 setattr(record, column, parsed)
