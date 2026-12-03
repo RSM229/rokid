@@ -187,6 +187,75 @@ async def run_smoke_checks() -> dict[str, Any]:
     }
 
 
+async def auto_escalate_overdue() -> dict[str, Any]:
+    """扫描逾期协作项，自动升级并通知发起人/项目管理者（6 小时冷却）。"""
+    from app.models.collaboration import CollaborationItem
+    from app.services.notification import push_realtime
+    from app.services.permissions import project_members_with_permission
+
+    now = now_cn()
+    now_naive = now.replace(tzinfo=None) if now.tzinfo else now
+    escalated = 0
+    scanned = 0
+    manager_cache: dict[int, list[int]] = {}
+    async with async_session() as db:
+        rows = (await db.execute(
+            select(CollaborationItem).where(
+                CollaborationItem.mode == "action",
+                CollaborationItem.status.in_(["pending", "tracking"]),
+            ).order_by(CollaborationItem.id.desc()).limit(500)
+        )).scalars().all()
+        for item in rows:
+            scanned += 1
+            deadline = str((item.metadata_json or {}).get("deadline") or "").strip()
+            if not deadline:
+                continue
+            try:
+                due = datetime.fromisoformat(deadline.replace("Z", "+00:00")).replace(tzinfo=None)
+            except ValueError:
+                continue
+            if due > now_naive:
+                continue
+            metadata = item.metadata_json or {}
+            last = str(metadata.get("last_auto_escalated_at") or "").strip()
+            if last:
+                try:
+                    last_dt = datetime.fromisoformat(last.replace("Z", "+00:00")).replace(tzinfo=None)
+                    if (now_naive - last_dt).total_seconds() < 6 * 3600:
+                        continue
+                except ValueError:
+                    pass
+            project_id = int(item.project_id)
+            if project_id not in manager_cache:
+                managers = await project_members_with_permission(db, project_id, "task_manage")
+                manager_cache[project_id] = [int(member_user.id) for _, member_user in managers]
+            manager_ids = manager_cache[project_id]
+            item.metadata_json = {
+                **metadata,
+                "last_auto_escalated_at": now.isoformat(),
+                "auto_escalation_count": int(metadata.get("auto_escalation_count") or 0) + 1,
+            }
+            recipients = list(dict.fromkeys([int(item.sender_id), *manager_ids]))
+            for recipient_id in recipients:
+                try:
+                    await push_realtime(
+                        user_id=recipient_id,
+                        event_type="collaboration_overdue",
+                        data={
+                            "item_id": item.id,
+                            "title": item.title,
+                            "deadline": deadline,
+                            "overdue_days": max(0, (now_naive - due).days),
+                        },
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("逾期通知失败 item=%s user=%s: %s", item.id, recipient_id, type(exc).__name__)
+            escalated += 1
+        await db.commit()
+    return {"ok": True, "scanned": scanned, "escalated": escalated,
+            "ran_at": now.isoformat(timespec="seconds")}
+
+
 async def _record_guard_result(kind: str, report: dict[str, Any]) -> None:
     key = await registry.create_task(
         user_id=0, kind=kind, request={"trigger": "quality_guard_worker"},
@@ -210,12 +279,21 @@ async def quality_guard_worker() -> None:
     )
     last_summary: str | None = None
     last_smoke: str | None = None
+    last_overdue: datetime | None = None
     while True:
         try:
             stale = await registry.sweep_stale()
             if stale:
                 logger.warning("[质量守护] 判超时任务 %s 条：%s", len(stale), stale[:5])
             now = now_cn()
+            if last_overdue is None or (now - last_overdue) >= timedelta(minutes=10):
+                overdue_report = await auto_escalate_overdue()
+                last_overdue = now
+                if overdue_report.get("escalated"):
+                    logger.warning(
+                        "[质量守护] 逾期自动升级 %s 条（扫描 %s 条）",
+                        overdue_report.get("escalated"), overdue_report.get("scanned"),
+                    )
             day = now.isoformat()[:10]
             week = f"{now.isocalendar().year}-W{now.isocalendar().week:02d}"
             if now.hour >= summary_hour and last_summary != day:
