@@ -1885,24 +1885,40 @@ Page(themed({
         data: requestData,
         timeout: AGENT_CHAT_TIMEOUT_MS,
       })
-      // 旧 /agent/chat 是单步执行：只有返回原始句柄时才需要自动续读；
-      // 后端已直接读出内容时不再多发一次请求。
+      // 旧 /agent/chat 是单步执行：首步只读一个附件，剩余动作以 chips/“点下面继续”返回。
+      // 自动把 chip 文案发回去，最多 4 轮，把 N 个附件读完再合并成一条回复。
       let finalResult = result
-      if (result.tool === 'attachment_describe' && String(result.reply || '').includes('【附件句柄】')) {
+      let combinedReply = String(result.reply || '')
+      let shouldContinue = result.tool === 'attachment_describe' && (
+        combinedReply.includes('【附件句柄】') ||
+        combinedReply.includes('点下面继续') ||
+        Boolean(result.chips?.length)
+      )
+      for (let round = 0; round < 4 && shouldContinue; round += 1) {
+        const chipText = (finalResult.chips || []).join('、')
+        const followMessage = chipText || '请继续读取剩余附件内容，并直接回答。'
         try {
-          void this.reportAgentProgress(requestId, 'attachment_read', 'running', '继续读取附件内容', {})
+          void this.reportAgentProgress(requestId, 'attachment_read', 'running',
+            `继续读取附件（${round + 1}/4）`, { message: followMessage })
           const follow = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
             method: 'POST',
             data: {
               ...requestData,
               request_id: newOperationId('agent-handle-read'),
-              message: '请继续读取这些附件的内容：图片请查看图片内容，文件请读取文字，并直接回答。',
+              message: followMessage,
             },
             timeout: AGENT_CHAT_TIMEOUT_MS,
           })
-          if (follow && follow.tool !== 'attachment_describe') finalResult = follow
+          if (!follow) break
+          const followReply = String(follow.reply || '').trim()
+          if (follow.tool === 'attachment_describe' && followReply.includes('【附件句柄】')) break
+          const base = combinedReply.replace(/已记下还要[\s\S]*?点下面继续：?\s*$/, '').trim()
+          if (!base || base.includes('【附件句柄】')) combinedReply = followReply
+          else if (followReply) combinedReply = `${base}\n\n${followReply}`
+          finalResult = { ...follow, reply: combinedReply }
+          shouldContinue = Boolean(follow.chips?.length) || followReply.includes('点下面继续')
         } catch {
-          // 续读失败时保留首次结果，不影响首轮回复。
+          break
         }
       }
       this.applyAgentReply(finalResult, messages)
