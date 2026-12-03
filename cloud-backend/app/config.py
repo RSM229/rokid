@@ -196,6 +196,10 @@ class Settings(BaseSettings):
     agent_reasoning_save_limit: int = int(os.getenv("AGENT_REASONING_SAVE_LIMIT", "12000"))
     # 小程序 Agent 模型目录（JSON 数组）；为空时前端使用内置目录兜底。
     agent_model_catalog_json: str = os.getenv("AGENT_MODEL_CATALOG_JSON", "")
+    # 旧 /agent/chat 的关键词意图路由开关；默认保持现状，设为 false 后交给模型/工具选择。
+    agent_legacy_keyword_routing: bool = os.getenv(
+        "AGENT_LEGACY_KEYWORD_ROUTING", "true"
+    ).lower() == "true"
 
     # 华工文本模型（小程序工作台「千问 / 华工」下拉的第二项）。
     # 未配置时前端选「华工」会自动回退默认文本模型，不会报错。

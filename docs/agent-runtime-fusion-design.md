@@ -85,7 +85,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| F1 | 两家只有一套 agent loop | 附件走 /agent/runtime/chat；runtime SSE 入口 agent.py:3677；前端小助手统一 chatStream 入口 + runtime 开关 assistantRuntimeV2（默认关，部署后开启） | 双 runtime 代码都在，默认仍走旧流 | 生产行为未变，部署后可灰度 | 已采纳（step8，灰度） |
+| F1 | 两家只有一套 agent loop | 附件走 `/agent/runtime/chat`；runtime SSE 入口 `agent.py:3701`；前端小助手统一 `chatStream` 入口 + runtime 开关 `assistantRuntimeV2`（默认关，部署后开启） | 双 runtime 代码都在，默认仍走旧流 | 生产行为未变，部署后可灰度 | 已采纳（step8，灰度） |
 | F2 | 两家模型直接选工具 | 旧 `/agent/chat` 有 `_hazard_intent`、`_RECORD_HINTS`、`_TASK_HINTS` | 关键词意图分类仍在旧路径 | “记录巡视工作”类问题会复现 | 采纳移除旧意图路由（兼容期只读） |
 
 ---

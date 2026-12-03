@@ -342,6 +342,7 @@ while true:
 | record_type_catalog 能力 | 完成 | dd2cce9 | 26 个单测通过（1 跳过）；模型按需查询记录类型/表单，proposal 的 record_type 描述改为“先查目录” |
 | 前端 legacy 兜底 opt-in（默认关） | 完成 | 81a0209 | 句柄链路失败默认提示重试，不再自动走图片/文件 OCR 分流；`gdjl_agent_attachment_legacy_fallback=1` 才启用 legacy |
 | 前端多附件自动续读 | 完成 | 16f5a1c | 旧 `/agent/chat` 单步时自动回发 chips 文案，最多 4 轮；合并首轮图片内容与后续文本内容 |
+| 旧关键词路由退役开关 | 完成 | 7563425 | `AGENT_LEGACY_KEYWORD_ROUTING` 默认 true；false 时跳过 hazard/existing-record 关键词分支，单测通过 |
 | 前端只传句柄、删除 legacy 分流 | 待做 | — | — |
 | 旧关键词路由退役 | 待做 | — | — |
 | runtime 部署 + 真机 N:N 场景 | 待做（外部依赖） | — | — |

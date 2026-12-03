@@ -1759,9 +1759,15 @@ def _record_id_from_text(*parts: Any) -> int | None:
     return found[-1] if found else None
 
 
+def _legacy_keyword_routing_enabled() -> bool:
+    return bool(getattr(settings, "agent_legacy_keyword_routing", True))
+
+
 def _refers_to_existing_record(message: str, *contexts: Any) -> bool:
     text = str(message or "")
-    if any(h in text for h in _EXISTING_RECORD_HINTS) or _record_id_from_text(text):
+    if _legacy_keyword_routing_enabled() and any(h in text for h in _EXISTING_RECORD_HINTS):
+        return True
+    if _record_id_from_text(text):
         return True
 
 
@@ -3285,7 +3291,7 @@ async def _agent_chat_impl(
 
 
     logger.info("hazard-check msg=%r intent=%s tool=%r rt=%r", str(message)[:40], _hazard_intent(message), tool, args.get("record_type"))
-    if _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
+    if _legacy_keyword_routing_enabled() and _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
         tool = "create_hazard"
         args = {"description": message.strip()}
         logger.info("hazard-check routed to create_hazard")
