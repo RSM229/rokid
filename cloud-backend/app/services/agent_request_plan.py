@@ -1,9 +1,4 @@
-"""Validated request plans for the agent workflow.
 
-The language model may propose actions and record types, but this module owns
-the legal action catalog, canonical record types, clarification gates and the
-write boundary. A plan is always a candidate: it never creates a record.
-"""
 from __future__ import annotations
 
 import json
@@ -123,6 +118,31 @@ ACTIONS: dict[str, dict[str, Any]] = {
         "label": "打开系统页面", "tool": "navigate", "kind": "read",
         "requires_confirmation": False, "attachment_purpose": None,
     },
+
+    "attachment_describe": {
+        "label": "查看会话附件信息", "tool": "attachment_describe", "kind": "read",
+        "requires_confirmation": False, "attachment_purpose": None,
+    },
+    "attachment_read_text": {
+        "label": "分段读取附件文字", "tool": "attachment_read_text", "kind": "read",
+        "requires_confirmation": False, "attachment_purpose": None,
+    },
+    "attachment_read_table": {
+        "label": "读取附件表格", "tool": "attachment_read_table", "kind": "read",
+        "requires_confirmation": False, "attachment_purpose": None,
+    },
+    "attachment_search": {
+        "label": "在附件里检索", "tool": "attachment_search", "kind": "read",
+        "requires_confirmation": False, "attachment_purpose": None,
+    },
+    "session_search": {
+        "label": "回读本次会话", "tool": "session_search", "kind": "read",
+        "requires_confirmation": False, "attachment_purpose": None,
+    },
+    "session_get": {
+        "label": "按序号回读会话记录", "tool": "session_get", "kind": "read",
+        "requires_confirmation": False, "attachment_purpose": None,
+    },
     "undo": {
         "label": "撤销最近操作", "tool": "undo_last_action", "kind": "destructive",
         "requires_confirmation": True, "attachment_purpose": None,
@@ -144,10 +164,10 @@ INTENT_ACTIONS = {
     "chat": "chat",
 }
 
-# 🔴 派单意图不受 LLM 概率影响的确定性兜底（2026-11-18 方案②）：
-# 「让/派/通知 某人 去…」「给某人派个单/任务」这类口述在语义模型里可能被归到
-# chat / create_record；这里关键词命中就强制注入 dispatch_task 动作候选，
-# 后续 facts 合并自然把姓名/任务内容带给工具层。只补动作不覆盖模型，安全。
+
+
+
+
 _DISPATCH_KEYWORDS = ("派单", "派个单", "派个任务", "派他", "派她",
                       "让.去", "叫他", "让她", "叫他", "让她去", "让他去")
 
@@ -158,18 +178,18 @@ def _dispatch_hinted(message: str) -> bool:
         return False
     if any(k in text for k in ("派单", "派个单", "派个任务", "派任务")):
         return True
-    # 「让/叫 + 人名 + 去/去检查…」句式：两个动词之间夹着 2~4 字人名
+
     import re as _re
     return bool(_re.search(r"[让叫]\S{2,4}去", text))
 
 
-# 🔴 建记录意图确定性兜底（2026-11-25，生产 user 34 现场消息 127-134）：
-# 「记录今天的工作 / 记一条 / 记一下今天…」这类口述，消息里同时挂着文档附件
-# （方案、交底、报告全文）时，语义计划器会被素材带偏判成 chat（reason 甚至
-# 写成「用户重复要求识别文件」），三轮原话重复都没进 record_work——服务端的
-# 缺栏一问一答兜底从未接管，用户被卡死。这里照 dispatch 兜底同款「只补不换」
-# 模式：口述命中建记录句式 + 模型没选任何写动作时，注入 record_work 候选，
-# 类型澄清由已有 clarification 链路一次问一栏。
+
+
+
+
+
+
+
 _RECORD_INTENT_RE = re.compile(
     r"(记录|记一[条下点]|登记|留痕).{0,12}(今天|今日|当天|工作|现场|巡视|"
     r"旁站|验收|见证|工序|监理)|(今天|今日).{0,6}(的工作|做了什么|干了什么)"
@@ -178,10 +198,10 @@ _RECORD_INTENT_RE = re.compile(
 
 
 def _record_intent_hinted(message: str) -> bool:
-    """口述命中建记录句式（动词在前、宾语是当天/现场/工作类）。"""
+
     text = str(message or "").strip()
     if not text or len(text) > 60:
-        # 长句是叙述性日报（走 generate_document），不该靠关键词硬拦
+
         return False
     return bool(_RECORD_INTENT_RE.search(text))
 
@@ -195,15 +215,7 @@ _SPOKEN_SKELETON = (
 
 
 def spoken_record_content(message: str) -> str:
-    """从口述建记录短句提取工作内容（确定性，不依赖路由模型抽 facts）。
 
-    「记录现场工作」→「工作」（内容语义弱，返回空由调用方决定）；
-    「我要拍照记录工序」→「工序」；「记录今天的工作」→「工作」。
-    骨架词（动词/助词/时间地点泛称）剔除后剩余的实词才是内容。
-    剔完为空 → 返回空串（调用方保持原 args.work_content 不动）。
-    生产实测（2026-11-25）：qwen3.7-plus 路由 facts 恒空、qwen3.8-flash
-    会抽 work_content——口述落待定分支不能依赖模型抽取行为，由这里兜底。
-    """
     text = str(message or "").strip()
     if not text or len(text) > 60:
         return ""
@@ -213,7 +225,7 @@ def spoken_record_content(message: str) -> str:
     for word in _SPOKEN_SKELETON:
         content = content.replace(word, "")
     content = content.strip()
-    # 剩余不足两个字符（纯骨架，如「帮我记」）：无实际内容
+
     return content if len(content) >= 2 else ""
 
 ACTION_BY_TOOL = {
@@ -235,8 +247,112 @@ def _confidence(value: Any, default: float = 0.0) -> float:
     return max(0.0, min(1.0, number))
 
 
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return _text(value).lower() in {"1", "true", "yes", "y", "是", "确认", "对"}
+
+
+
+
+TURN_KINDS = frozenset({
+    "field_answer", "confirm", "instruct", "query", "chitchat", "control",
+})
+_DIRECTIVE_NAMES = frozenset({
+    "use_watermark", "reorganize", "continue", "stop_optional", "write_now",
+    "answer_only", "no_new_fields",
+})
+
+
+def normalize_turn(raw: Any) -> dict[str, Any]:
+
+    source = raw if isinstance(raw, dict) else {}
+    kind = _text(source.get("kind"))
+    if kind not in TURN_KINDS:
+        kind = ""
+    answers: list[dict[str, Any]] = []
+    raw_answers = source.get("field_answers")
+    if isinstance(raw_answers, dict):
+        raw_answers = [
+            {"field": key, "value": value} for key, value in raw_answers.items()
+        ]
+    elif not isinstance(raw_answers, (list, tuple)):
+        raw_answers = []
+    for item in raw_answers[:24]:
+        if not isinstance(item, dict):
+            continue
+        field = _text(item.get("field") or item.get("name"))
+        value = item.get("value")
+        if not field or value is None or not _text(value):
+            continue
+        answers.append({
+            "field": field,
+            "value": value,
+            "source_span": _text(item.get("source_span") or item.get("evidence"))[:300],
+            "confidence": _confidence(item.get("confidence"), 0.8),
+        })
+    directives: list[str] = []
+    raw_directives = source.get("directives")
+    if isinstance(raw_directives, str):
+        raw_directives = [raw_directives]
+    elif not isinstance(raw_directives, (list, tuple)):
+        raw_directives = []
+    for item in raw_directives[:12]:
+        if isinstance(item, str):
+            name = _text(item)
+        elif isinstance(item, dict):
+            name = _text(item.get("name") or item.get("id"))
+        else:
+            name = ""
+        if name:
+            directives.append(name[:80])
+
+    if _truthy(source.get("stop_optional")) and "stop_optional" not in directives:
+        directives.append("stop_optional")
+    if _truthy(source.get("write_now")) and "write_now" not in directives:
+        directives.append("write_now")
+    return {
+        "kind": kind,
+        "field_answers": answers,
+        "directives": list(dict.fromkeys(directives)),
+        "confirmation": _truthy(source.get("confirmation")),
+        "write_now": _truthy(source.get("write_now")),
+        "stop_optional": _truthy(source.get("stop_optional")),
+    }
+
+
+_TURN_SIGNAL_KEYS = ("kind", "field_answers", "directives", "confirmation",
+                     "write_now", "stop_optional")
+
+
+def has_turn_judgement(turn: Any) -> bool:
+
+    if not isinstance(turn, dict):
+        return False
+    if _text(turn.get("kind")) or turn.get("field_answers") or turn.get("directives"):
+        return True
+    return any(_truthy(turn.get(key)) for key in ("confirmation", "write_now", "stop_optional"))
+
+
+def _drop_directive_facts(
+    facts: list[dict[str, Any]], turn: dict[str, Any],
+) -> list[dict[str, Any]]:
+
+    directives = [d for d in (turn.get("directives") or []) if _text(d)]
+    if not directives:
+        return facts
+    kept: list[dict[str, Any]] = []
+    for fact in facts:
+        value = _text(fact.get("value"))
+        span = _text(fact.get("source_span"))
+        if any(value == d or span == d for d in directives):
+            continue
+        kept.append(fact)
+    return kept
+
+
 def canonical_record_type(value: Any) -> str | None:
-    """Map a semantic candidate to the controlled record catalog."""
+
     raw = re.sub(r"\s+", "", _text(value))
     if not raw:
         return None
@@ -248,9 +364,9 @@ def canonical_record_type(value: Any) -> str | None:
     return None
 
 
-# 🔴 A 层零必填（jl 零必填）：带现场照片 + 用户「你先记着」这类暂缓分类的话，
-# 直接落「待定」记录，不再走前端「候选事项 → 待确认草稿 → 追问记录类型」链路。
-# 判定刻意保守，避免误伤正常的多图分组整理/明确类型建单。
+
+
+
 _ZERO_REQUIRED_STASH_RE = re.compile(
     r"(先记着|先记一下|先记下|先存着|先存一下|先放着|先放这|先留着|先收着|"
     r"你先记|帮我记着|先记成待定|先按待定|"
@@ -266,16 +382,7 @@ _EXPLICIT_TYPE_HINT_RE = re.compile(
 def wants_zero_required_stash(
     message: str, has_images: bool, record_type: str | None,
 ) -> bool:
-    """是否属于「拍了几张照片，你先记着」这类零必填意图（应直接落待定）。
 
-    保守判定，四条全满足才命中，避免破坏既有整理计划：
-      ① 必须有图片附件；
-      ② 规划器与用户原话都没给出明确记录类型；
-      ③ 原话不含明确业务类型/整理动作词（否则是正常建单或多图整理）；
-      ④ 原话明确命中「先记着/回头再说」等暂缓措辞。
-    ⚠️ 原话为空（只发图不说话）**不**命中：那是既有的多图分组整理场景，
-    必须保留 /agent/review-plans 链路，不能误伤。
-    """
     if not has_images:
         return False
     if canonical_record_type(record_type):
@@ -291,17 +398,7 @@ def wants_zero_required_stash(
 def apply_zero_required_stash(
     plan: dict[str, Any], message: str, has_images: bool,
 ) -> bool:
-    """命中「你先记着」零必填意图时，把 plan 改成「直达 /agent/chat 落待定」形态。
 
-    小程序前端 sendAttachments 的 wantsRecordPlan 判定为
-    `images.length > 0 && (actions 含 record_work/archive_evidence || execution_mode==='clarify')`；
-    命中就走 /agent/review-plans 的「候选事项 → 待确认草稿 → 追问记录类型」，
-    根本不调用 /agent/chat。清空 actions 并把 execution_mode 设为非 clarify，
-    前端才落到 runAgentWithMaterial → /agent/chat；stash_as_pending 标记让 chat
-    无条件落「待定」（不再依赖模型路由）。
-
-    Returns: 是否命中并改写。
-    """
     if not wants_zero_required_stash(message, has_images, plan.get("record_type")):
         return False
     plan["stash_as_pending"] = True
@@ -316,9 +413,9 @@ def apply_zero_required_stash(
     return True
 
 
-# ---- 待定记录改类型（纯文字快捷指令；确定性解析，不走模型路由） ----
-# ⚠️ 只认 WorkRecordType 枚举的 4 个值：/work-record/{id}/set-type 用该枚举校验，
-# 填「平行检验/起重机械安拆检查」会被 400 拒绝（工具建记录时是宽松 String）。
+
+
+
 _PENDING_TYPE_TARGETS = ("巡视", "旁站", "验收", "见证")
 _PENDING_TYPE_CHANGE_TOKENS = (
     "改成", "改为", "换成", "换为", "调成", "调为", "标成", "标为",
@@ -329,17 +426,12 @@ _PENDING_TYPE_CHANGE_STOPWORDS = (
     "别改", "不要改", "不改了", "不是改", "先别改",
     "新建", "再建", "另建", "记一条", "再来一条", "生成一条",
     "添加一条", "补一条", "再记一条", "新建一条",
-    "危大",  # 危大巡视要走模型的 hazard_type 分支，别用快捷指令丢掉危大属性
+    "危大",
 )
 
 
 def parse_pending_type_change(message: str) -> str | None:
-    """解析「把刚才那条待定改成巡视」这类改类型指令，返回目标类型。
 
-    刻意保守：必须命明确的变更动词 + 恰好一个目标类型词，且不含否定/新建措辞。
-    命中后 /agent/chat 在模型路由之前直接改最近一条待定记录，不依赖模型路由，
-    因此现网所有小程序版本都能用，也无需改提示词或跑分基线。
-    """
     text = re.sub(r"\s+", "", _text(message))
     if not text:
         return None
@@ -372,12 +464,7 @@ def action_catalog() -> list[dict[str, Any]]:
 
 
 def field_contract_text() -> str:
-    """记录类型 → 字段 canonical / 标签，供计划器按字段表输出 facts。
 
-    数据全部来自 ``record_field_spec``：新增类型/字段不用改提示词。``facts.field``
-    用 canonical（事项计划按 canonical 匹配），落库参数名不同时在括号里注明，
-    避免模型把 arg 当成 facts 字段。
-    """
     from app.services import record_field_spec
 
     lines: list[str] = []
@@ -427,6 +514,11 @@ def build_prompt(
         "\"actions\":[{\"id\":\"动作 id\",\"confidence\":0到1,\"reason\":\"简短依据\"}],"
         "\"record_type\":\"巡视|旁站|验收|见证|平行检验|起重机械安拆检查|null\","
         "\"record_type_confidence\":0到1,"
+        "\"turn\":{\"kind\":\"field_answer|confirm|instruct|query|chitchat|control\","
+        "\"field_answers\":[{\"field\":\"工具参数名\",\"value\":\"用户这一句真正回答的值\","
+        "\"source_span\":\"用户原话片段\"}],"
+        "\"directives\":[\"use_watermark|reorganize|continue|stop_optional|write_now\"],"
+        "\"confirmation\":true|false,\"write_now\":true|false,\"stop_optional\":true|false},"
         "\"facts\":[{\"field\":\"工具参数名\",\"value\":\"用户明确提供的值\","
         "\"source_span\":\"用户原话片段\",\"confidence\":0到1}],"
         "\"needs_hazard_analysis\":true|false,"
@@ -444,8 +536,17 @@ def build_prompt(
         "平行检验时才走 record_work。\n"
         "如果证据中存在多个日期、项目、地点或部位，不要在本阶段决定记录条数，"
         "只保留证据并说明需要事项规划。\n"
-        "facts 只填写用户原话明确提供的事实；图片水印和视觉观察由服务端另行作为证据。"
+        "facts 只填写用户原话明确提供、能直接落进某个表式栏位的值；图片水印和视觉观察由服务端另行作为证据。"
         "不得把模型推断写成用户事实，也不得用图片缺失值覆盖用户已说出的字段。\n"
+        "turn 是对话角色判断，不是业务字段，任何内容都不能写进 facts/args：\n"
+        "- 用户在回答上一轮追问 → kind=field_answer，答案放 field_answers；同值也可放 facts。\n"
+        "- 用户确认/授权保存 → kind=confirm，confirmation=true；明确要求现在写入 → write_now=true。\n"
+        "- 用户补的是指令而不是栏位值（「按水印内容帮我整理」「继续补」「重新整理」）→ "
+        "kind=instruct，指令放 directives；绝不把指令原文塞进 facts。\n"
+        "- 用户说「跳过/先这样/不用补了」→ kind=control，stop_optional=true；这只结束可选栏追问，必填栏仍由服务端问。\n"
+        "- 一句话里既有确认/指令又补了某个栏位时，field_answers 只放真正能落栏的值，"
+        "整句不要当字段值。\n"
+        "- 「这个/刚才/上面」不是字段值；指代对象从历史里解析。\n"
         "不要声称已经保存、创建、发送或签发任何内容。\n\n"
         f"可用动作目录：{json.dumps(action_catalog(), ensure_ascii=False)}\n"
         f"记录类型目录：{json.dumps(RECORD_TYPES, ensure_ascii=False)}\n"
@@ -512,11 +613,11 @@ def _unique_clarifications(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-# 🔴 素材明示记录类型：照片水印 / 公示牌 / 画面文字里经常直接写着业务类型
-# （「隐蔽工程验收公示牌」「污水管道基础包封验收」「旁站记录」「见证取样」）。
-# 这不是「类型不明」，是类型印在照片上——不该再回头问用户「整理成哪一类」。
-# 顺序有意为之：验收 / 见证 / 旁站 优先于巡视，防止「旁站、验收照片被静默归成
-# 巡视」（2026-10-21 e3a8bc8 的反转理由）。只在模型没给类型时补空，不覆盖模型判断。
+
+
+
+
+
 _MATERIAL_RECORD_TYPE_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("平行检验", ("平行检验", "平行检查")),
     ("旁站", ("旁站记录", "旁站监理", "旁站")),
@@ -528,7 +629,7 @@ _MATERIAL_RECORD_TYPE_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 def record_type_from_material(material: str) -> str:
-    """从素材文本里取记录类型；找不到返回空串。"""
+
     text = str(material or "")
     if not text:
         return ""
@@ -539,11 +640,7 @@ def record_type_from_material(material: str) -> str:
 
 
 def apply_material_record_type(candidate: dict[str, Any], material: str) -> dict[str, Any]:
-    """素材里明示了记录类型就补进候选（只补空，不新增动作）。
 
-    生产（agent.py）与跑分器（tests/agent_eval/runner.py）都调用这一处，
-    避免评分层手抄逻辑后与生产漂移。
-    """
     if not isinstance(candidate, dict) or not material:
         return candidate
     if candidate.get("record_type"):
@@ -580,8 +677,8 @@ def normalize_candidate(
     intent = _text(source.get("intent"))
     raw_actions = source.get("actions")
     actions = _normalise_actions(raw_actions)
-    # An explicitly malformed action list must not be rescued by the broader
-    # intent label; that would turn an invalid model output into a write.
+
+
     if not actions and not (isinstance(raw_actions, list) and raw_actions):
         mapped = INTENT_ACTIONS.get(intent)
         if mapped:
@@ -589,9 +686,9 @@ def normalize_candidate(
                 "id": mapped, "confidence": 0.5,
                 "reason": "由意图归一化",
             }]
-    # Transitional compatibility for models that still emit a legacy tool
-    # field. The tool is mapped back through the controlled action catalog;
-    # an unknown tool is ignored just like an unknown action id.
+
+
+
     if not actions:
         legacy_action = ACTION_BY_TOOL.get(_text(source.get("tool")))
         if legacy_action:
@@ -604,7 +701,18 @@ def normalize_candidate(
     action_ids = {item["id"] for item in actions}
     record_type = canonical_record_type(source.get("record_type"))
     record_confidence = _confidence(source.get("record_type_confidence"), 0.0)
+    turn = normalize_turn(source.get("turn"))
     facts = normalize_model_facts(source.get("facts"), message_ref=message)
+
+
+    if turn.get("field_answers"):
+        facts = merge_fact_candidates(
+            facts,
+            normalize_model_facts(
+                turn["field_answers"], message_ref=message, allow_table_fields=True,
+            ),
+        )
+    facts = _drop_directive_facts(facts, turn)
     evidence_items = [item for item in (evidence or []) if isinstance(item, dict)]
 
     clarifications: list[dict[str, Any]] = []
@@ -634,8 +742,8 @@ def normalize_candidate(
             "image_upload",
         ))
 
-    # 🔴 派单确定性兜底：模型没选出 dispatch_task 但口述命中派单句式时注入
-    # （只补不换——模型已明确选了别的写动作时不抢，避免「记录+派单」复合句被抢跑）。
+
+
     if "dispatch_task" not in action_ids and _dispatch_hinted(message):
         actions.append({
             "id": "dispatch_task", "confidence": 0.9,
@@ -643,11 +751,11 @@ def normalize_candidate(
         })
         action_ids.add("dispatch_task")
 
-    # 🔴 建记录确定性兜底（2026-11-25 user 34 现场）：口述命中建记录句式、
-    # 但模型被文档素材带偏没选任何写动作时注入 record_work 候选——后续走
-    # 常规 create_record 链路（类型不明由 clarification 一次问一栏）。
-    # 抢跑保护（照 dispatch 兜底口径）：模型已明确选了写动作/文书生成时不补。
-    # dispatch_task 例外：「记录+派单」复合句两个意图都要落（各有兜底、互不抢）。
+
+
+
+
+
     write_like_ids = {aid for aid in action_ids
                       if ACTIONS.get(aid, {}).get("kind") in {"write", "destructive", "draft"}
                       and aid != "dispatch_task"}
@@ -659,8 +767,8 @@ def normalize_candidate(
             "reason": "口述命中建记录句式（确定性兜底，防文档附件把意图带偏成 chat）",
         })
         action_ids.add("record_work")
-        # 兜底注入的 record_work 没带类型 → 同步补类型澄清（一次只问一栏），
-        # 与模型原生 record_work 的澄清链路一致（L532 早于本注入，需在此补）
+
+
         if not record_type and not any(
             c.get("field") == "record_type" for c in clarifications
         ):
@@ -689,11 +797,11 @@ def normalize_candidate(
         "generate_document", "navigate", "undo", "chat", "clarify", "dispatch",
     }:
         intent = "clarify"
-    # 派单兜底注入了动作时，intent 同步归位（避免上游被判 clarify 引发重复追问）
+
     if "dispatch_task" in action_ids and intent == "clarify":
         intent = "dispatch"
-    # 建记录兜底注入了动作时，intent 同步归位（chat → create_record，
-    # 否则上游执行层会按 chat 意图放行自由文本、不走缺栏追问链路）
+
+
     if "record_work" in action_ids and intent in {"chat", "clarify", ""}:
         intent = "create_record"
 
@@ -727,6 +835,31 @@ def normalize_candidate(
         record_type_confidence=record_confidence,
         action_ids=action_ids,
         system_facts=configured_facts,
+        turn=turn,
+    )
+
+
+    _item_types = {
+        _text(item.get("record_type"))
+        for item in item_plan.get("items") or []
+        if _text(item.get("record_type"))
+    }
+    if len(_item_types) > 1:
+        record_type = None
+        record_confidence = 0.0
+        clarifications = [
+            c for c in clarifications if c.get("field") != "record_type"
+        ]
+    elif len(_item_types) == 1 and not record_type:
+        record_type = next(iter(_item_types))
+        record_confidence = max(record_confidence, 0.8)
+        clarifications = [
+            c for c in clarifications if c.get("field") != "record_type"
+        ]
+    if not clarifications and len(actions) == 1 and len(mappable) == 1:
+        selected_tool = str(ACTIONS[mappable[0]["id"]]["tool"])
+    execution_mode = "clarify" if clarifications else (
+        "single_tool" if selected_tool else "plan_only"
     )
 
     return {
@@ -735,6 +868,7 @@ def normalize_candidate(
         "actions": actions,
         "record_type": record_type,
         "record_type_confidence": record_confidence,
+        "turn": turn,
         "facts": facts,
         "system_facts": configured_facts,
         "field_status": {
@@ -791,11 +925,12 @@ def degraded_plan(
         "actions": [],
         "record_type": None,
         "record_type_confidence": 0.0,
+        "turn": normalize_turn(None),
         "facts": [],
         "field_status": {},
         "field_conflicts": [],
         "item_plan": build_item_plan(
-            facts=[], evidence=[], record_type=None, action_ids=[],
+            facts=[], evidence=[], record_type=None, action_ids=[], turn=None,
         ),
         "needs_hazard_analysis": False,
         "attachment_purposes": [],
@@ -828,7 +963,7 @@ def enrich_plan_facts(
     evidence: list[dict[str, Any]] | None = None,
     system_facts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Merge trusted facts into an existing candidate without changing actions."""
+
     out = dict(plan)
     facts = merge_fact_candidates(plan.get("facts"), additional_facts)
     evidence_items = [item for item in (evidence or []) if isinstance(item, dict)]
@@ -842,6 +977,8 @@ def enrich_plan_facts(
         for item in out.get("actions", [])
         if isinstance(item, dict)
     }
+    turn = normalize_turn(out.get("turn"))
+    facts = _drop_directive_facts(facts, turn)
     item_plan = build_item_plan(
         facts=facts,
         evidence=evidence_items,
@@ -849,6 +986,7 @@ def enrich_plan_facts(
         record_type_confidence=float(out.get("record_type_confidence") or 0),
         action_ids=action_ids,
         system_facts=configured_facts,
+        turn=turn,
     )
     out["facts"] = facts
     out["system_facts"] = configured_facts
@@ -869,7 +1007,7 @@ def enrich_plan_facts(
 
 
 def plan_to_legacy_purpose(plan: dict[str, Any]) -> dict[str, Any]:
-    """Translate a validated plan for older review-plan clients."""
+
     action_ids = {
         item.get("id") for item in plan.get("actions", [])
         if isinstance(item, dict)
@@ -897,4 +1035,3 @@ def plan_to_legacy_purpose(plan: dict[str, Any]) -> dict[str, Any]:
         "choices": plan.get("choice") or record_choices(),
         "plan": plan,
     }
-

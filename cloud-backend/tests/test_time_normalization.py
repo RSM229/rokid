@@ -1,9 +1,4 @@
-# -*- coding: utf-8 -*-
-"""时间归一化纯逻辑测试（unittest 风格，与项目其他测试一致）。
 
-原 pytest 版本因 cloud-backend venv 未安装 pytest 而整模块加载失败，
-这里改写为 unittest，可直接 `python -m unittest tests.test_time_normalization` 运行。
-"""
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -44,6 +39,19 @@ class SingleTimeRequiresRoleLabel(TestCase):
         self.assertEqual(
             extract_explicit_time_range("巡视开始时间是上午9点"), {"start_time": "09:00"})
         self.assertEqual(extract_explicit_time_range("3层到5层结束"), {})
+
+
+class HalfHourClock(TestCase):
+    def test_half_hour_kept(self):
+
+        self.assertEqual(time_normalization.extract_clock("下午4点半"), "16:30")
+        self.assertEqual(time_normalization.extract_clock("上午九点半"), "09:30")
+        self.assertEqual(time_normalization.normalize_time_value("下午4点半"), "16:30")
+        self.assertEqual(
+            time_normalization.normalize_time_value("2026-10-27 下午4点半"), "16:30")
+
+    def test_plain_hour_still_zero(self):
+        self.assertEqual(time_normalization.extract_clock("下午4点"), "16:00")
 
 
 class ChineseDateTimeNormalizer(TestCase):

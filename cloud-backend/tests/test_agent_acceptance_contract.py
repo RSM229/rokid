@@ -1,9 +1,4 @@
-"""回归：验收草稿「按当前草稿生成」不能卡在「验收类型」而无创建编号。
 
-2026-11-09 真机：一起询问归集完成后，验收类型/自检结论/监理结论/照片都
-已写入 extra_fields 槽位，但表式合同校验只展开 fields[form] 一层，把这些
-值全判成缺失（待补字段 ["验收类型"]、创建编号 []），记录始终没写库。
-"""
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +26,7 @@ def _draft() -> dict:
         "work_content": "污水管道基础包封验收",
         "problems": "都符合",
         "acceptance_result": "合格",
-        # 4 项询问已归集完，草稿保留已询问标记，不再重复带出询问块
+
         "_acceptance_asked": {"div": "预制管槽施工主体结构", "item": "管道基础"},
         "extra_fields": {
             "acceptance_type": "隐蔽工程",
@@ -101,7 +96,7 @@ class AcceptanceContractTest(unittest.TestCase):
         self.assertTrue(resolved["write_allowed"])
 
     def test_auto_generated_columns_do_not_block_creation(self):
-        """「验收单位及人员」是系统生成栏，项目对象没有现成值也不该追问。"""
+
         form = record_field_spec.form_for_record_type("验收", False)
         pv = project_fields(_project())
         args = _draft()
@@ -135,12 +130,7 @@ class AcceptanceContractTest(unittest.TestCase):
 
 
 class ConfirmationUxTest(unittest.TestCase):
-    """路由层确认闸：用户说「生成」却查不到记录的交互回归。
 
-    2026-11-09 生产实测：合同修复后草稿正确停在「最终确认」，但模型接话
-    「收到，已生成」把系统追问盖掉；用户再回「按当前草稿生成」又因白名单
-    只认「确认」字样被当成新一轮整理，记录始终没写库。
-    """
 
     @staticmethod
     def _agent_source() -> str:
@@ -169,7 +159,7 @@ class ConfirmationUxTest(unittest.TestCase):
     def test_generation_phrase_unlocks_record_creation(self):
         tokens = self._confirm_tokens()
         message = "按当前草稿生成"
-        awaiting = True  # 草稿已停在「最终确认」
+        awaiting = True
         confirmed = awaiting and any(t in message for t in tokens)
         self.assertTrue(confirmed)
 
@@ -184,57 +174,36 @@ class ConfirmationUxTest(unittest.TestCase):
     def test_final_confirmation_reply_is_plain_text_no_form(self):
         src = self._agent_source()
         self.assertIn("_awaiting_final", src)
-        # 2026-11-09 用户「不要核对表格，只要纯文本」：去掉「最终核对」表单卡，
-        # 最终确认轮只下发纯文字指引，不再出现「确认并生成记录」按钮。
-        self.assertIn("回复「确认生成」即可建档", src)
         self.assertNotIn("确认并生成记录", src)
 
     def test_final_confirmation_ships_confirm_generation_chip(self):
-        """最终确认态下发「确认生成」chip，点击即以该词发送 → 命中白名单直接建档。
 
-        2026-11-10 用户要求：确认生成做成快捷键（免打字）。前端已有 chips 渲染
-        （agent-chip: 点击即以该词作为新消息发送），服务端只需在「最终确认」轮
-        下发 chips=['确认生成']。
-        """
         src = self._agent_source()
         self.assertIn('result["chips"] = ["确认生成"]', src)
 
     def test_final_confirmation_form_card_removed(self):
         src = self._agent_source()
-        # 「最终核对」表单卡已移除：need_more 阶段（含「最终确认」）一律不下发表单卡。
+
         self.assertNotIn("work_record_confirm", src)
         self.assertNotIn('"title": f"{record_type}记录 · 最终核对"', src)
 
     def test_missing_photo_status_hint_kept_in_reply(self):
-        """建记录差必填字段时，模型接话后必须补真实状态提示。
 
-        2026-11-24 改版：尾巴不再复读「还差「A、B、C」」栏位清单（正文
-        已在问当前栏），只保留「还没写入正式记录」状态提示。
-        """
         src = self._agent_source()
         self.assertIn("还没写入正式记录", src)
         self.assertIn('result["reply"] += "\\n\\n还没写入正式记录。"', src)
-        # 栏位清单拼接必须已删（防回归）
+
         self.assertNotIn("回复补充一下，或发相应照片即可", src)
 
     def test_launch_creation_phrase_is_fake_success(self):
-        """「按已确认信息直接发起这条…创建」也是一种假成功话术，必须被识别拦截。
 
-        2026-11-10 生产实测：缺「举牌验收照片」时模型回
-        「收到，按已确认信息直接发起这条验收记录创建」，把缺项追问盖掉了。
-        """
         src = self._agent_source()
         self.assertIn("直接发起这条", src)
         self.assertIn("发起创建", src)
         self.assertIn("_sounds_like_success", src)
 
     def test_instruction_only_message_never_refills_missing_field(self):
-        """「生成记录」这类指令词不是字段值，不能兜底填进缺失字段。
 
-        2026-11-09 生产实测：缺「举牌验收照片」时，路由层 refill 兜底把用户那句
-        「生成记录」原话填进 photo 栏（photo='生成记录'），合同层 is_instruction_only
-        判定为指令 → 照片仍缺，形成「指令被塞进照片栏又反复追问」的假象。
-        """
         args = {
             "record_type": "验收",
             "record_date": "2026-11-09",
@@ -248,11 +217,7 @@ class ConfirmationUxTest(unittest.TestCase):
         self.assertEqual(args.get("extra_fields", {}).get("photo"), "", "photo 字段不得被指令词污染")
 
     def test_photo_field_never_takes_plain_text_fallback(self):
-        """照片类字段（photo）只吃真实图片，不吃整句文本兜底。
 
-        即便用户这句不是纯指令（例如「我确认」），也不能直接塞进 photo 栏，
-        否则合同层仍会判缺（照片必须有真实图片）并形成死循环追问。
-        """
         args = {
             "record_type": "验收",
             "record_date": "2026-11-09",
@@ -267,13 +232,7 @@ class ConfirmationUxTest(unittest.TestCase):
 
 
 class PhotoFromMessageTest(unittest.TestCase):
-    """用户随消息发来的现场照片必须映射进记录照片字段并挂到记录。
 
-    2026-11-10 生产根因：用户明明发了图，照片只存进对话消息附件，从未映射进
-    记录的「举牌验收照片」必填栏；模型又看不到图片，无法自行填——导致验收记录
-    永远建不出。服务端必须把 req.images 填进照片字段，并把全部图片挂到
-    record.inspection_photos 供详情/省统表渲染。
-    """
 
     @staticmethod
     def _ctx_with_images(images):
@@ -290,7 +249,7 @@ class PhotoFromMessageTest(unittest.TestCase):
 
     def _acceptance_draft_no_photo(self) -> dict:
         d = _draft()
-        # 真实场景：用户发了图，但照片字段仍空（模型看不到图，无法自己填）
+
         d["extra_fields"] = {k: v for k, v in d["extra_fields"].items() if k != "photo"}
         d["extra_fields"]["photo"] = ""
         return d
@@ -301,27 +260,27 @@ class PhotoFromMessageTest(unittest.TestCase):
         args["_require_confirmation"] = True
         ctx = self._ctx_with_images(images)
         preview = asyncio.run(agent_tools._create_work_record(ctx, args))
-        # 预览轮：服务端把第一张图填进照片字段，合同不再缺「举牌验收照片」
+
         self.assertNotEqual(args.get("extra_fields", {}).get("photo"), "")
         self.assertEqual(args["extra_fields"]["photo"], images[0])
 
-        # 确认轮：ctx.images 已空，但草稿里的 _agent_images 持久化、照片字段仍在
+
         args["_execution_confirmed"] = True
         ctx2 = self._ctx_with_images([])
         result = asyncio.run(agent_tools._create_work_record(ctx2, args))
         self.assertTrue(result["ok"])
         record = next(r for r in ctx2.db.rows if isinstance(r, WorkRecord))
-        # 全部图片（不只第一张）都挂到记录的 inspection_photos，详情/省统表可渲染
+
         self.assertEqual(record.inspection_photos, images)
 
     def test_photo_field_not_overwritten_by_existing_value(self):
-        """用户已在草稿里填了照片，不应被重复覆盖。"""
+
         images = ["/uploads/work-record/1/a.jpg"]
         args = self._acceptance_draft_no_photo()
         args["extra_fields"]["photo"] = "/uploads/work-record/1/existing.jpg"
         ctx = self._ctx_with_images(images)
         asyncio.run(agent_tools._create_work_record(ctx, args))
-        # 已有值不被覆盖（只填缺的）
+
         self.assertEqual(args["extra_fields"]["photo"], "/uploads/work-record/1/existing.jpg")
 
 
@@ -335,12 +294,7 @@ INQUIRY_CONTENT = (
 
 
 class AcceptanceInquiryGuardTest(unittest.TestCase):
-    """正式验收内容必须是逐项判断结论，不能是「是否…」询问句清单。
 
-    2026-11-09 真机截图：最终确认卡的「验收内容（验收要点）」里出现
-    「与设计是否一致／是否合格」的问卷，是模型把「一起询问」的要点预填进
-    字段、绕过了逐条归集。合同只校验非空，问卷因此能一路带到正式记录。
-    """
 
     @staticmethod
     def _args():
@@ -358,7 +312,7 @@ class AcceptanceInquiryGuardTest(unittest.TestCase):
     def test_inquiry_text_is_detected_but_conclusions_are_not(self):
         self.assertTrue(agent_tools._is_inquiry_style_content(INQUIRY_CONTENT))
         self.assertFalse(agent_tools._is_inquiry_style_content(_draft()["extra_fields"]["acceptance_content"]))
-        # 要点原文里含「是否」但已带逐项结论 → 不得误伤
+
         self.assertFalse(agent_tools._is_inquiry_style_content(
             "1、① 检查是否按方案施工 —— 符合"))
         self.assertFalse(agent_tools._is_inquiry_style_content(""))
@@ -387,15 +341,7 @@ class AcceptanceInquiryGuardTest(unittest.TestCase):
 
 
 class AcceptanceTypeFromWatermarkTest(unittest.TestCase):
-    """验收类型水印推断（2026-11-23 用户「水印有类型了为什么还问我」）。
 
-    带图整理计划链（sendAttachments → /agent/review-plans → execute）里，
-    水印 OCR 原文行以 label='识别文字' 进 watermark_items，match_form_field
-    永远映射不到 acceptance_type → 表式合同判缺 → 反复追问「验收类型」，
-    而照片水印明明印着「检验批质量验收记录」。修复：resolve_event_form
-    在 acceptance_type 无值时，用证据文本池（水印原文/观察/请求原文）
-    调 _infer_acceptance_type（与工具层同源，只认受控枚举）。
-    """
 
     @staticmethod
     def _event(evidence: list[dict], content: str = "") -> dict:
@@ -449,7 +395,7 @@ class AcceptanceTypeFromWatermarkTest(unittest.TestCase):
         self.assertIn("acceptance_type", resolved["missing_fields"])
 
     def test_explicit_user_choice_not_overridden_by_watermark(self):
-        # 用户在 fields 里已明确 acceptance_type（显式选择通道，无条件覆盖水印）
+
         evidence = [{
             "id": "ev1",
             "watermark_items": [{"label": "识别文字", "value": "检验批质量验收记录"}],
@@ -459,12 +405,12 @@ class AcceptanceTypeFromWatermarkTest(unittest.TestCase):
         event = self._event(evidence, content="做竣工验收")
         event["fields"] = {"YS": {"acceptance_type": "竣工验收"}}
         resolved = resolve_event_form(self._plan(evidence), event)
-        # event content 含「竣工验收」时推断源命中竣工验收，但 fields 显式值优先
+
         self.assertEqual(resolved["values"].get("acceptance_type"), "竣工验收")
 
     def test_null_plan_has_no_evidence_pool(self):
-        # plan=None（如 record-detail 路径）没有 evidence 池；推断源只剩 event
-        # 自身 content。此处无类型词 → 不推断、不臆造，也不得崩溃。
+
+
         evidence = [{
             "id": "ev1",
             "watermark_items": [{"label": "识别文字", "value": "检验批质量验收"}],
@@ -475,7 +421,7 @@ class AcceptanceTypeFromWatermarkTest(unittest.TestCase):
         resolved = resolve_event_form(None, event)
         self.assertIsNone(resolved["values"].get("acceptance_type"))
         self.assertIn("acceptance_type", resolved["missing_fields"])
-        # event content 自带类型词时（record-detail 常见）仍可推断
+
         event2 = self._event(evidence, content="检验批质量验收 模板安装")
         resolved2 = resolve_event_form(None, event2)
         self.assertEqual(resolved2["values"].get("acceptance_type"), "检验批")

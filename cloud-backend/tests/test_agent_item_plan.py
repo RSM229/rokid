@@ -92,7 +92,7 @@ def test_system_profile_and_watermark_units_auto_resolve_with_candidates_visible
         ],
     )
     fields = plan["items"][0]["fields"]
-    # 参建单位字段：当前项目资料优先于照片水印（用户明说 > 当前项目 > 水印）。
+
     assert fields["project"]["value"] == "111"
     assert fields["project"]["status"] == "system_configured"
     assert fields["project"]["auto_resolved"] is True
@@ -100,13 +100,13 @@ def test_system_profile_and_watermark_units_auto_resolve_with_candidates_visible
     assert fields["construction_unit"]["value"] == "系统施工单位"
     assert fields["construction_unit"]["status"] == "system_configured"
     assert fields["construction_unit"]["auto_resolved"] is True
-    # 非参建单位字段（检查人员）仍按水印优先，多候选自动裁决但保留候选。
+
     assert fields["inspector"]["value"] == "陈宇文"
     assert fields["inspector"]["status"] == "evidence_extracted"
     assert fields["inspector"]["auto_resolved"] is True
-    # 仅来自水印、无冲突的字段。
+
     assert fields["owner_unit"]["value"] == "广州市南沙区建设中心"
-    # 多来源不一致不再标 conflict 阻断，改为 auto_resolved，且不产生待确认 issue。
+
     assert all(
         not isinstance(f, dict) or f.get("status") != "conflict"
         for f in fields.values()
@@ -133,8 +133,8 @@ def test_watermark_identity_wins_over_user_but_generic_vision_does_not():
     assert fields["record_date"]["value"] == "2026-10-19"
     assert fields["record_date"]["source"] == "watermark"
     assert fields["section"]["value"] == "3号楼二层"
-    # 与用户叙述不一致时仍按客观水印采用，但不再生成“待确认”阻断项；
-    # 候选值保留供用户事后点选。
+
+
     assert fields["record_date"]["auto_resolved"] is True
     assert set(fields["record_date"]["candidates"]) == {"2026-10-18", "2026-10-19"}
     assert not any("需用户确认" in issue for issue in watermark_plan["items"][0]["issues"])
@@ -155,3 +155,38 @@ def test_read_only_request_does_not_create_a_record_candidate():
         facts=[], evidence=[], record_type=None, action_ids=["query_work_records"],
     )
     assert plan["candidate_count"] == 0
+
+
+def test_same_identity_different_watermark_types_split_into_items():
+
+    plan = build_item_plan(
+        facts=[],
+        evidence=[
+            {"kind": "image", "observed_date": "2026-10-27",
+             "location": "沙盛四路", "section": "沙盛四路", "record_type": "巡视"},
+            {"kind": "image", "observed_date": "2026-10-27",
+             "location": "沙盛四路", "section": "沙盛四路", "record_type": "验收"},
+        ],
+        record_type=None,
+        action_ids=["record_work"],
+    )
+    assert plan["candidate_count"] == 2
+    assert [item["record_type"] for item in plan["items"]] == ["巡视", "验收"]
+    assert [item["evidence_indexes"] for item in plan["items"]] == [[0], [1]]
+
+
+def test_same_identity_and_same_type_still_merge():
+    plan = build_item_plan(
+        facts=[],
+        evidence=[
+            {"kind": "image", "observed_date": "2026-10-27",
+             "location": "沙盛四路", "section": "沙盛四路", "record_type": "巡视"},
+            {"kind": "image", "observed_date": "2026-10-27",
+             "location": "沙盛四路", "section": "沙盛四路", "record_type": "巡视"},
+        ],
+        record_type=None,
+        action_ids=["record_work"],
+    )
+    assert plan["candidate_count"] == 1
+    assert plan["items"][0]["evidence_indexes"] == [0, 1]
+    assert plan["items"][0]["record_type"] == "巡视"

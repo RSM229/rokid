@@ -1,11 +1,4 @@
-"""回归：显式「写入正式记录」授权必须真正落库，不再无限追问。
 
-2026-11-16 真机录屏（沙盛四路等四条道路工程）：验收 #126 已由带图链路建好，
-用户「把验收要点补充到我前面创建的验收记录里」→「写入正式记录」→
-「请写入验收记录」，Agent 每次都回「还没写入正式记录，还差…」，始终没写库。
-根因：确认词白名单不认「写入」措辞、草稿有必填缺项时 awaiting=False、
-必填合同不接受「留空」、且 Agent 工具表没有「更新已建记录」的能力。
-"""
 from __future__ import annotations
 
 import ast
@@ -78,7 +71,7 @@ def _draft(**overrides) -> dict:
 
 class WriteThroughPhraseTest(unittest.TestCase):
     def test_video_phrases_are_write_through(self):
-        # 2026-12-01 用户决定「必填就是必填」：带「留空」的措辞不再算写入授权。
+
         for phrase in (
             "把验收要点补充到我前面创建的验收记录里",
             "写入正式记录",
@@ -96,7 +89,30 @@ class WriteThroughPhraseTest(unittest.TestCase):
             "跳过",
         ):
             self.assertFalse(agent_tools.wants_write_through(phrase), phrase)
-            self.assertFalse(agent_tools._wants_skip(phrase), phrase)
+
+
+        for phrase in ("跳过", "直接创建"):
+            self.assertTrue(agent_tools._wants_collect(phrase), phrase)
+
+    def test_empty_turn_falls_back_to_legacy_rules(self):
+
+        from app.services.agent_request_plan import normalize_turn
+
+        empty = normalize_turn(None)
+        ctx = _context("跳过，直接创建")
+        ctx.turn = empty
+        self.assertTrue(agent_tools.stop_optional_ctx(ctx))
+        self.assertFalse(agent_tools.wants_write_through_ctx(ctx))
+
+        ctx.turn = normalize_turn({"kind": "control", "stop_optional": True,
+                                   "write_now": True})
+        self.assertTrue(agent_tools.stop_optional_ctx(ctx))
+        self.assertTrue(agent_tools.wants_write_through_ctx(ctx))
+
+        ctx.turn = normalize_turn({"kind": "instruct", "write_now": False,
+                                   "stop_optional": False})
+        self.assertFalse(agent_tools.stop_optional_ctx(ctx))
+        self.assertFalse(agent_tools.wants_write_through_ctx(ctx))
 
     def test_questions_and_field_values_are_not_write_through(self):
         for phrase in (
@@ -159,7 +175,7 @@ class WriteThroughRoutingTest(unittest.TestCase):
 
 class WriteThroughExecutionTest(unittest.TestCase):
     def test_write_through_does_not_bypass_missing_required_fields(self):
-        """2026-12-01「必填就是必填」：即使有写入授权，必填缺项也必须继续追问。"""
+
         ctx = _context("写入正式记录")
         args = _draft(extra_fields={}, _write_through=True)
         result = asyncio.run(agent_tools._create_work_record(ctx, args))
@@ -168,7 +184,7 @@ class WriteThroughExecutionTest(unittest.TestCase):
         self.assertFalse(any(isinstance(r, WorkRecord) for r in ctx.db.rows))
 
     def test_without_authorization_missing_fields_still_block(self):
-        """不能破坏原流程：没有写入授权时必填缺项照旧追问。"""
+
         ctx = _context("继续补充")
         args = _draft(extra_fields={})
         result = asyncio.run(agent_tools._create_work_record(ctx, args))
@@ -223,7 +239,7 @@ class ExistingRecordShortcutTest(unittest.TestCase):
         )
 
     def test_write_through_updates_existing_record(self):
-        """视频主路径：更新 #126，而不是又建一条待确认草稿。"""
+
         record = self._record()
         db = RouterFakeDb(record)
         result = asyncio.run(agent_router._apply_existing_record_write_through(
@@ -242,7 +258,7 @@ class ExistingRecordShortcutTest(unittest.TestCase):
         self.assertGreaterEqual(db.commits, 1)
 
     def test_missing_target_falls_back_to_original_flow(self):
-        """没定位到已建记录时返回 None，不阻断原建档流程。"""
+
         result = asyncio.run(agent_router._apply_existing_record_write_through(
             RouterFakeDb(None), self._user(), 7, "conv-1",
             "写入正式记录 #999", {"record_type": "验收"},
@@ -273,7 +289,7 @@ class ExistingRecordShortcutTest(unittest.TestCase):
         return record
 
     def test_confirmed_write_through_turns_points_into_formal_content(self):
-        """要点草案经用户写入授权后，正式验收内容必须带逐条结论。"""
+
         record = self._record_with_points()
         result = asyncio.run(agent_router._apply_existing_record_write_through(
             RouterFakeDb(record), self._user(), 7, "conv-1",
@@ -284,12 +300,12 @@ class ExistingRecordShortcutTest(unittest.TestCase):
         self.assertIn("逐项核对，共 3 项", text)
         self.assertEqual(3, text.count("—— 符合"))
         self.assertIn("acceptance_content", result.get("fields") or [])
-        # 草案与工序名都保留（只搬家不丢弃）
+
         self.assertTrue(record.content_json.get("acceptance_points"))
         self.assertIn("顶板钢筋模板验收", str(record.work_content))
 
     def test_negative_reply_never_writes_points_as_conforming(self):
-        """用户说「不符合」时，绝不能把要点静默写成「符合」。"""
+
         record = self._record_with_points()
         asyncio.run(agent_router._apply_existing_record_write_through(
             RouterFakeDb(record), self._user(), 7, "conv-1",
@@ -300,11 +316,7 @@ class ExistingRecordShortcutTest(unittest.TestCase):
 
 
 class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
-    """2026-11-17 截图「还有其他的没填呢，怎么不跟用户交互」。
 
-    「写入正式记录」只授权把已确认内容落库；详情页仍标红的必填栏要逐栏问，
-    只有用户明确说留空/跳过才真的留空。
-    """
 
     def _user(self):
         return SimpleNamespace(id=4, real_name="监理员", username="jl",
@@ -332,12 +344,12 @@ class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
         ))
         self.assertTrue(result and result["ok"])
         self.assertEqual(["验收类型"], list(result.get("need_more") or []))
-        # ded7822（11-18）：肯定语气自动落两条结论默认值，不再追问这两栏
+
         self.assertNotIn("施工单位自检结论", result.get("pending_labels") or [])
         self.assertNotIn("监理验收结论", result.get("pending_labels") or [])
         self.assertEqual("awaiting_fields",
                          record.content_json["agent_write_through"]["status"])
-        # 已确认的要点仍要真正落库，不能因为追问而整批不写
+
         self.assertIn("逐项核对，共 3 项", str(record.content_json.get("acceptance_content") or ""))
 
     def test_explicit_leave_blank_still_finishes_write(self):
@@ -361,9 +373,9 @@ class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
         ))
         self.assertTrue(result and result["ok"])
         self.assertEqual("隐蔽工程", record.content_json.get("acceptance_type"))
-        # ded7822（11-18）：要点确认为肯定语气时自动落两条结论默认值
-        # （施工单位自检合格/验收合格），这两栏不再进入追问；
-        # 全部栏位落定 → need_more 为空、状态 completed。
+
+
+
         self.assertEqual(
             "施工单位自检合格",
             record.content_json.get("self_check_conclusion"))
@@ -375,7 +387,7 @@ class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
                          (record.content_json.get("agent_write_through") or {}).get("status"))
 
     def test_field_question_gets_hint_and_is_never_written(self):
-        """用户问「这栏怎么填」→ 给通用口径，问句绝不能被当成栏位值写库。"""
+
         record = self._record()
         state = {"record_id": 155, "labels": ["验收类型"]}
         args = {"record_type": "验收", "_write_through_fields": state}
@@ -389,12 +401,7 @@ class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
         self.assertEqual(1, result["_write_through_state"]["attempts"]["验收类型"])
 
     def test_second_miss_auto_skips_and_never_loops(self):
-        """同一栏第 2 次没对上 → 自动跳过，状态单调推进，不再问这一栏。
 
-        2026-11-24「工作台交互太僵硬」（agent_reply_variants 引入）：自动跳过
-        尾句变体轮换（同栏同轮稳定），断言放宽为「任一留空口径 + 仍指向
-        工作记录页可补」；单调推进语义断言保持不变。
-        """
         record = self._record()
         state = {"record_id": 155,
                  "labels": ["验收类型", "施工单位自检结论"],
@@ -415,7 +422,7 @@ class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
         self.assertIn("「工作记录」页", reply)
 
     def test_skipped_field_never_comes_back(self):
-        """写入后重新算缺栏时必须排除已跳过的栏，否则跳过又回来＝死循环。"""
+
         record = self._record()
         args = {"record_type": "验收",
                 "_write_through_fields": {"record_id": 155, "labels": [],
@@ -428,7 +435,7 @@ class WriteThroughMissingFieldsInteractionTest(unittest.TestCase):
         self.assertNotIn("验收类型", list(result.get("pending_labels") or []))
 
     def test_repeated_misses_never_loop_on_one_field(self):
-        """连着多轮答非所问：任何栏最多被问 2 次，且跳过的栏只增不减。"""
+
         record = self._record()
         state = {"record_id": 155,
                  "labels": ["验收类型", "施工单位自检结论", "监理验收结论"],
