@@ -244,7 +244,7 @@ turn:
 |---|---|---|---|
 | 1 循环与终止 | 已完成 | 0ef17f5 | `while True` + `step/start/end` + 安全上限；单测通过 |
 | 2 工具可见性 | 已完成 | 0ef17f5 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
-| 3 工具定义 | 已完成 | 本轮提交 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
+| 3 工具定义 | 已完成 | d50c1a9 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
 | 4 执行管道 | 部分 | 0ef17f5 | 读并行/写独占、错误 envelope；concluded/inbox/取消未做 |
 | 5 流式 tool_call | 待开始 | - | - |
 | 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |

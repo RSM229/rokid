@@ -1,7 +1,7 @@
 {
   "phase": "phase2",
   "design_doc": "docs/agent-runtime-fusion-design.md",
-  "updated_at": "2026-12-03T12:06:00+08:00",
+  "updated_at": "2026-12-03T12:30:00+08:00",
   "steps": [
     {
       "id": 1,
@@ -20,9 +20,9 @@
     {
       "id": 3,
       "name": "工具定义",
-      "status": "partial",
-      "commit": "0ef17f5",
-      "evidence": "schema 描述补充；system prompt 仍含 guidance；concurrency_safe/output_schema 未落到 ToolSpec"
+      "status": "completed",
+      "commit": "d50c1a9",
+      "evidence": "ToolSpec.concurrency_safe/output_schema + _validate_output；guidance 迁到 description；新增 3 个单测"
     },
     {
       "id": 4,
@@ -60,10 +60,10 @@
       "evidence": ""
     }
   ],
-  "next": 3,
+  "next": 4,
   "pending_push": false,
   "notes": [
-    "工作区仍有无关的 e2e 脚本/截图未跟踪文件，未纳入本提交",
-    "单测通过 7 个、跳过 1 个（真实素材不存在）"
+    "单测 10 通过、1 跳过（真实素材不存在）",
+    "工作区无关 e2e/截图未跟踪文件未提交"
   ]
 }
