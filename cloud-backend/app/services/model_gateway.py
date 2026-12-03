@@ -365,6 +365,42 @@ async def chat_completion_message(
             await http_client.aclose()
 
 
+def _merge_tool_call_piece(fragments: dict[int, dict], piece: dict) -> None:
+    """把一条 OpenAI 兼容 tool_call delta 拼进按 index 分槽的累积器。
+
+    - index 缺省按 0；id/type 首片到达即可；
+    - name 只接受一次（部分供应商每片重复全名，不能重复拼接）；
+    - arguments 按分片顺序拼接，JSON 解析留给调用方。
+    """
+    idx = int(piece.get("index") or 0)
+    slot = fragments.setdefault(idx, {
+        "id": "", "type": "function", "function": {"name": "", "arguments": ""},
+    })
+    if piece.get("id"):
+        slot["id"] = str(piece["id"])
+    function = piece.get("function") or {}
+    if isinstance(function, dict):
+        name = str(function.get("name") or "")
+        if name:
+            current = slot["function"]["name"]
+            if not current:
+                slot["function"]["name"] = name
+            elif current != name and not current.endswith(name):
+                slot["function"]["name"] += name
+        arguments = function.get("arguments")
+        if isinstance(arguments, str):
+            slot["function"]["arguments"] += arguments
+
+
+def _flush_tool_calls(fragments: dict[int, dict]) -> list[dict]:
+    """按 index 顺序输出已拼完整的工具调用，并清空累积器。"""
+    if not fragments:
+        return []
+    merged = [fragments[key] for key in sorted(fragments)]
+    fragments.clear()
+    return merged
+
+
 async def stream_chat_completion(
     messages: list[dict],
     *,
@@ -457,28 +493,18 @@ async def stream_chat_completion(
                 deltas = delta.get("tool_calls")
                 if isinstance(deltas, list):
                     for piece in deltas:
-                        if not isinstance(piece, dict):
-                            continue
-                        idx = int(piece.get("index") or 0)
-                        slot = tool_call_fragments.setdefault(idx, {
-                            "id": "", "type": "function", "function": {
-                                "name": "", "arguments": "",
-                            },
-                        })
-                        if piece.get("id"):
-                            slot["id"] = str(piece["id"])
-                        fn = piece.get("function") or {}
-                        if isinstance(fn, dict):
-                            if fn.get("name"):
-                                slot["function"]["name"] += str(fn["name"])
-                            args = fn.get("arguments")
-                            if isinstance(args, str):
-                                slot["function"]["arguments"] += args
+                        if isinstance(piece, dict):
+                            _merge_tool_call_piece(tool_call_fragments, piece)
                 finish_reason = choices[0].get("finish_reason")
-                if finish_reason == "tool_calls" and tool_call_fragments:
-                    merged = [tool_call_fragments[k] for k in sorted(tool_call_fragments)]
-                    yield {"type": "tool_calls", "tool_calls": merged}
-                    tool_call_fragments = {}
+                if finish_reason == "tool_calls":
+                    merged = _flush_tool_calls(tool_call_fragments)
+                    if merged:
+                        yield {"type": "tool_calls", "tool_calls": merged}
+            # 有的供应商以 stop/[DONE] 结束而不回 finish_reason=tool_calls；
+            # 流结束后兜底吐出已拼完整的工具调用，避免整段丢失。
+            merged = _flush_tool_calls(tool_call_fragments)
+            if merged:
+                yield {"type": "tool_calls", "tool_calls": merged}
     except ModelGatewayError:
         raise
     except httpx.TimeoutException as exc:

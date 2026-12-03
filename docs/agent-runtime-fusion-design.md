@@ -49,7 +49,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| E1 | Codex `ToolRouter::build_tool_call()` 解析 `FunctionCall/CustomToolCall/ToolSearchCall` `router.rs:154` | 网关 `chat_completion_message()` 返回 `tool_calls`，runtime 自行解析 `agent_runtime_v2.py:531` | 仍只解析 OpenAI `function`，没有 custom/tool_search 分支 | 供应商/工具形态变化时接不住 | 采纳 Codex 解析分层（待 step5） |
+| E1 | Codex `ToolRouter::build_tool_call()` 解析 `FunctionCall/CustomToolCall/ToolSearchCall` `router.rs:154` | 网关 `stream_chat_completion()` 归一 OpenAI function 增量 `model_gateway.py:368`；runtime 仍只解析 `function` `agent_runtime_v2.py:531` | OpenAI function 流式已归一；custom/tool_search 仍无 | 供应商返回自定义工具形态时接不住 | 部分采纳（step5） |
 | E2 | DSH `createSuccessResult()` 校验 `tool.output.schema` `pipeline.ts:625-627` | `ToolSpec.output_schema` `agent_tools.py:147`；`_validate_output()` `agent_runtime_v2.py:331`；失败回灌 `INVALID_TOOL_OUTPUT` | 工具输出已按 schema 校验 | 畸形输出不会进历史 | 已采纳（step3） |
 | E3 | Codex `FunctionCallError::RespondToModel` 回灌 `stream_events_utils.rs:362` | `_execute_tool()` 统一返回 `_error(code, retryable)` `agent_runtime_v2.py:331`；`_error()` `:190` | 错误已带 code/retryable | 模型可区分参数错/权限错/暂时不可用 | 部分采纳（step4） |
 | E4 | DSH 未知工具 `UNKNOWN_TOOL` `pipeline.ts:21` | `_execute_tool()` 对 V2_TOOLS 之外的调用返回 `UNKNOWN_TOOL` `agent_runtime_v2.py:331` | 未知工具已是显式错误 | 模型不会把未知工具当成功 | 已采纳（step4） |
@@ -94,7 +94,7 @@
 
 ### D1. 用状态驱动循环替代固定步数
 
-> 阶段二 step1/step4：状态循环已落地；`concluded`/`inbox` 在 step4 补入。
+> 阶段二 step1/step4/step5：状态循环、`concluded`/`inbox`、网关流式 tool_call 归一已落地。
 
 来源：
 - Codex `codex-rs/core/src/session/turn.rs:151`（模型只回 function calls 或 assistant message）
@@ -250,7 +250,7 @@ turn:
 | 2 工具可见性 | 已完成 | 0ef17f5 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
 | 3 工具定义 | 已完成 | d50c1a9 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
 | 4 执行管道 | 已完成 | 68e32ed | concluded/inbox、读并行/写独占、错误 envelope、Fatal 分类、取消/并行读恢复已落地；15 单测通过 |
-| 5 流式 tool_call | 待开始 | - | - |
+| 5 流式 tool_call | 已完成 | 本轮提交 | `_merge_tool_call_piece`/`_flush_tool_calls` + 结束兜底 flush；3 单测通过；runtime 接入留待 step7 |
 | 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |
 | 7 纯文本统一入口 | 待开始 | - | - |
 | 8 前端统一入口 | 待开始 | - | - |
