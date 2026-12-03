@@ -489,7 +489,20 @@ async def run(
     prior_events = await agent_session_events.load_events(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
     )
-    history = agent_session_events.derive_history(prior_events, limit=40)
+    if agent_session_events.needs_compact(prior_events):
+        # 预算触发：把当前可见历史压成确定性摘要，原始事件保留（session/compact 遮蔽）。
+        surface = agent_session_events.derive_surface(prior_events, limit=200)
+        summary = agent_session_events.summarize_surface(surface)
+        shadowed = await agent_session_events.compact_session(
+            db, user_id=int(user.id), project_id=project_id,
+            conversation_id=conversation_id, summary=summary, shadow_from=1,
+        )
+        if shadowed:
+            prior_events = await agent_session_events.load_events(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id,
+            )
+    history = agent_session_events.derive_messages(prior_events, limit=60)
     turn = await agent_session_events.current_turn(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
     )

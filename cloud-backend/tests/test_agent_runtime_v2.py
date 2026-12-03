@@ -22,7 +22,7 @@ from app.models.agent_draft import AgentReviewPlan  # noqa: E402
 from app.models.agent_proposal import AgentProposal  # noqa: E402
 from app.models.agent_session_event import AgentSessionEvent  # noqa: E402
 from app.models.agent_attachment import AgentAttachment  # noqa: E402
-from app.services import agent_review_plan, agent_runtime_v2, agent_tools  # noqa: E402
+from app.services import agent_review_plan, agent_runtime_v2, agent_session_events, agent_tools  # noqa: E402
 
 
 class RuntimeV2Test(unittest.TestCase):
@@ -317,6 +317,50 @@ class RuntimeV2Test(unittest.TestCase):
             self.assertEqual(calls["n"], 2)
             self.assertEqual(result["reply"], "好的")
         self._run(inner)
+
+    def test_auto_compact_when_history_exceeds_budget(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            for index in range(90):
+                await agent_session_events.append_event(
+                    db, user_id=7, project_id=16, conversation_id="C11",
+                    type_="user/message" if index % 2 == 0 else "assistant/message",
+                    data={"text": f"第{index}条会话内容"},
+                    source_kind="user" if index % 2 == 0 else "agent",
+                )
+
+            async def fake_message(messages, **kwargs):
+                return {"role": "assistant", "content": "压缩后继续", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C11", message="继续", attachment_ids=[],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertEqual(result["reply"], "压缩后继续")
+            events = await agent_session_events.load_events(
+                db, user_id=7, project_id=16, conversation_id="C11",
+            )
+            compacts = [event for event in events if event.type == "session/compact"]
+            self.assertEqual(len(compacts), 1)
+            self.assertIn("会话压缩摘要", str(compacts[0].data_json.get("summary") or ""))
+            self.assertGreater(len(compacts[0].data_json.get("shadowed_seqs") or []), 80)
+        self._run(inner)
+
+    def test_needs_compact_respects_char_threshold(self):
+        user_events = [
+            SimpleNamespace(
+                seq=index + 1, turn=1, type="user/message", source_kind="user",
+                data_json={"text": "长" * 400}, source_event_seqs=[],
+            )
+            for index in range(40)
+        ]
+        self.assertTrue(agent_session_events.needs_compact(user_events, event_threshold=999))
+        self.assertFalse(agent_session_events.needs_compact(user_events[:2], event_threshold=999))
 
     def test_runtime_loop_executes_tool_then_returns_proposal(self):
         async def inner(db):

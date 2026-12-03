@@ -1,4 +1,4 @@
-| S4 | Codex `run_auto_compact()` `turn.rs:1155`；DSH `session/compact` replace | `compact_session()` `agent_session_events.py:224`；runtime 仍未自动调用 | 无预算触发 | 长会话会撞上下文 | 采纳自动 compact（待 step6） |
+| S4 | Codex `run_auto_compact()` `turn.rs:1155`；DSH `session/compact` replace | `needs_compact()` `agent_session_events.py:191`；`compact_session()` `:259`；runtime 超预算自动调用 `agent_runtime_v2.py:492` | 已按事件数/字符预算触发 | 长会话不会无限撞上下文 | 已采纳（step6） |
 
 日期：2026-12-03
 状态：阶段一设计稿（未进入阶段二实现）
@@ -69,7 +69,7 @@
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
 | S1 | Codex `build_prompt(base_instructions + tools + input)` `turn.rs:1289` | `_SYSTEM_TEMPLATE` 仍拼规则 + `history` 消息 `agent_runtime_v2.py:42,472` | prompt 仍未拆成可组合段 | 提示词不可按 step 组合 | 采纳 Codex 组装（待 step6） |
-| S2 | DSH `SessionEvent` append-only、`surfaceOp`、`sourceEventSeqs` `session/types.ts:302,462,491` | `AgentSessionEvent` `agent_session_event.py:11`；runtime 改用 `derive_history()` `agent_session_events.py:169` | 事件已作为历史源派生消息；surface/compact 语义仍未完整进入 | 审计日志已是历史真源，compact 仍缺 | 部分采纳（step6） |
+| S2 | DSH `SessionEvent` append-only、`surfaceOp`、`sourceEventSeqs` `session/types.ts:302,462,491` | `AgentSessionEvent` `agent_session_event.py:11`；`derive_messages()` `agent_session_events.py:181`；runtime 取派生历史 `agent_runtime_v2.py:505`；compact 用 `session/compact` 遮蔽 | 事件已是模型历史真源；replace 以 shadowed_seqs 实现 | 旧 surface 被遮蔽但原始事件保留，可回放 | 已采纳（step6） |
 | S3 | DSH `system-prompt` 每次 `assemble()` 捕获 tool schema/版本 `system-prompt/README.zh.md` | 无 `request/header` 快照 | 无法复现“这一轮模型看到了哪些工具/提示” | 回归无法定位 | 采纳 request/header |
 | S4 | Codex `run_auto_compact()` `turn.rs:1155`；DSH `session/compact` replace | `compact_session()` `agent_session_events.py:224`；runtime 仍未自动调用 | 无预算触发 | 长会话会撞上下文 | 采纳自动 compact（待 step6） |
 
@@ -181,6 +181,8 @@ turn:
 
 ### D6. 会话事件是模型历史真源
 
+> 阶段二 step6：`derive_messages()` 成为历史源；`needs_compact()`/`compact_session()` 在 runtime 超预算时自动触发，遮蔽旧 surface、保留原始事件。
+
 来源：
 - DSH `session/types.ts:302,462,491`（SessionEvent / surfaceOp / sourceEventSeqs）
 - Codex `context_manager/history.rs:145`（`for_prompt` 是投影，不是另一份历史）
@@ -251,7 +253,7 @@ turn:
 | 3 工具定义 | 已完成 | d50c1a9 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
 | 4 执行管道 | 已完成 | 68e32ed | concluded/inbox、读并行/写独占、错误 envelope、Fatal 分类、取消/并行读恢复已落地；15 单测通过 |
 | 5 流式 tool_call | 已完成 | 370abfc | `_merge_tool_call_piece`/`_flush_tool_calls` + 结束兜底 flush；3 单测通过；runtime 接入留待 step7 |
-| 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |
+| 6 会话 surface | 已完成 | 本轮提交 | `derive_messages` + 自动 compact（80 事件/12000 字符）+ request/header；17 单测通过 |
 | 7 纯文本统一入口 | 待开始 | - | - |
 | 8 前端统一入口 | 待开始 | - | - |
 
