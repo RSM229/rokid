@@ -43,9 +43,9 @@ _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的�
 
 规则：
 1. 用户原话 > 当前草稿 > 明确的续办指代 > 弱历史关联。不要用几天前的历史猜今天的任务。
-2. 附件只是句柄，不是解析结果。先 attachment_describe；需要内容再 read_text/read_table/view_image。
+2. 附件只是句柄，不是解析结果；按各工具 description 的指引读取，读不到就说读不到。
 3. 不要假设表格版式、页码、表头或“一行一条记录”。按实际内容判断一条还是多条。
-4. 图片不要自动当成隐患；只有用户要求判断安全风险/隐患时才调用 view_image 并分析风险。
+4. 图片不要自动当成隐患；只有用户要求判断安全风险/隐患时才分析风险（何时调用见工具 description）。
    文档只写月日时，年份取今天所在年份；文档内部有明确年份时以文档为准。
    section 是分部/施工部位，不要把项目名填进 section。
 5. 每条事实必须来自用户原话或工具结果；不要把指令句写成字段值。
@@ -328,27 +328,76 @@ async def _view_image(ctx: agent_tools.ToolContext, args: dict[str, Any]) -> dic
     )
 
 
+def _validate_output(schema: dict[str, Any] | None, value: Any, path: str = "$") -> str | None:
+    """最小 JSON Schema 校验：object required/properties、array items、基础类型。
+
+    只为工具输出兜底；不引入完整 jsonschema 依赖。返回错误描述，None 表示通过。
+    """
+    if not isinstance(schema, dict):
+        return None
+    expected = schema.get("type")
+    if expected:
+        allowed: dict[str, Any] = {
+            "object": dict, "array": list, "string": str, "boolean": bool,
+            "number": (int, float), "integer": int,
+        }
+        py_type = allowed.get(str(expected))
+        if py_type is not None:
+            if expected == "integer" and isinstance(value, bool):
+                return f"{path} 应为 integer"
+            if not isinstance(value, py_type):
+                return f"{path} 应为 {expected}"
+    if isinstance(value, dict):
+        for key in schema.get("required") or []:
+            if key not in value:
+                return f"{path}.{key} 缺失"
+        for key, child in (schema.get("properties") or {}).items():
+            if key in value:
+                problem = _validate_output(child, value[key], f"{path}.{key}")
+                if problem:
+                    return problem
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for index, item in enumerate(value):
+            problem = _validate_output(schema["items"], item, f"{path}[{index}]")
+            if problem:
+                return problem
+    return None
+
+
+def _is_concurrency_safe(name: str) -> bool:
+    spec = agent_tools.TOOL_BY_NAME.get(name)
+    return bool(spec and spec.concurrency_safe)
+
+
 async def _execute_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name not in V2_TOOLS:
         return _error("UNKNOWN_TOOL", f"未知工具：{name}")
     try:
         if name == "proposal_create_work_records":
-            return await _proposal_work_records(ctx, args)
-        if name == "proposal_create_hazard":
-            return await _proposal_hazard(ctx, args)
-        if name == "attachment_view_image":
-            return await _view_image(ctx, args)
-        if name == "ask_user":
-            return _ok(str(args.get("question") or "请再说得具体一点。"), ask_user=True)
-        if name == "final":
-            return _ok(str(args.get("text") or "好的。"), final=True)
-        result = await agent_tools.dispatch(ctx, name, args)
-        return result if isinstance(result, dict) else _error("TOOL_BAD_RESULT", "工具返回格式错误")
+            result = await _proposal_work_records(ctx, args)
+        elif name == "proposal_create_hazard":
+            result = await _proposal_hazard(ctx, args)
+        elif name == "attachment_view_image":
+            result = await _view_image(ctx, args)
+        elif name == "ask_user":
+            result = _ok(str(args.get("question") or "请再说得具体一点。"), ask_user=True)
+        elif name == "final":
+            result = _ok(str(args.get("text") or "好的。"), final=True)
+        else:
+            result = await agent_tools.dispatch(ctx, name, args)
+            if not isinstance(result, dict):
+                result = _error("TOOL_BAD_RESULT", "工具返回格式错误")
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001
         logger.exception("tool %s failed", name)
         return _error("TOOL_EXCEPTION", f"{type(exc).__name__}: {exc}", retryable=True)
+    spec = agent_tools.TOOL_BY_NAME.get(name)
+    if spec is not None and spec.output_schema:
+        problem = _validate_output(spec.output_schema, result)
+        if problem:
+            return _error("INVALID_TOOL_OUTPUT", f"工具输出不符合约定：{problem}")
+    return result
 
 
 async def _run_read_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -370,7 +419,7 @@ async def _execute_calls(
     read_indexes = []
     for index, call in enumerate(calls):
         name = str((call.get("function") or {}).get("name") or "")
-        if name in PROPOSAL_TOOLS:
+        if not _is_concurrency_safe(name):
             continue
         read_indexes.append(index)
     if len(read_indexes) > 1:

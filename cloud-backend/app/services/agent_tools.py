@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 
@@ -141,6 +141,10 @@ class ToolSpec:
     examples: tuple[str, ...] = field(default_factory=tuple)
     # 复杂参数（数组/嵌套对象）直接给 JSON Schema；简单工具仍用 params 自动生成。
     input_schema: dict[str, Any] | None = None
+    # 并发元数据：只读工具可并行；写/提案工具必须独占。
+    concurrency_safe: bool = False
+    # 工具输出约定；runtime 在结果进历史前校验，失败回灌 INVALID_TOOL_OUTPUT。
+    output_schema: dict[str, Any] | None = None
 
 
 
@@ -4957,6 +4961,32 @@ TOOLS: tuple[ToolSpec, ...] = (
         None, "read", _navigate,
         ("打开工作记录", "打开台账", "规范查询"),
     ),
+)
+
+# 阶段二 step3：工具元数据归一化（Codex ToolSpec / DSH output schema）。
+# 只读工具标 concurrency_safe=True；所有工具统一声明输出约定 {ok, reply, ...}。
+_READ_TOOL_NAMES = {
+    "attachment_describe", "attachment_read_text", "attachment_read_table",
+    "attachment_view_image", "attachment_search", "session_search", "session_get",
+    "query_work_records", "query_documents", "query_regulation", "query_hazards",
+    "ask_user", "final", "navigate",
+}
+_TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "ok": {"type": "boolean"},
+        "reply": {"type": "string"},
+    },
+    "required": ["ok", "reply"],
+    "additionalProperties": True,
+}
+TOOLS = tuple(
+    replace(
+        spec,
+        concurrency_safe=spec.name in _READ_TOOL_NAMES,
+        output_schema=spec.output_schema or _TOOL_OUTPUT_SCHEMA,
+    )
+    for spec in TOOLS
 )
 
 TOOL_BY_NAME: dict[str, ToolSpec] = {t.name: t for t in TOOLS}

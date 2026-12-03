@@ -34,23 +34,23 @@
 | L1 | Codex `run_turn()` `codex-rs/core/src/session/turn.rs:151`；外层 `loop` `:273` | `agent_runtime_v2.run()` `app/services/agent_runtime_v2.py:415`；`while True:` `:472` | 已实现状态循环：无 tool call / ask / final 才结束；固定步数语义终止已删除 | 长任务不再被 8 步截断；step 事件可回放 | 已采纳（step1） |
 | L2 | DSH `ReactLoopAgent.kick/turn/step` `packages/core/agent-loop/src/agent.ts:270,314,422` | 同上 | 已有 turn/step 与 step 事件，但没有 kick/收件箱分层 | 工具调用可按 step 审计，kick 语义缺失 | 部分采纳（step1） |
 | L3 | Codex 终止：无 tool call / token 超限 / 取消（`turn.rs:151` 注释、`:1155` compact） | `MAX_TOOL_CALLS=32` `agent_runtime_v2.py:27`、`MAX_WALL_SECONDS=300` `:28` | 步数/时长仅作安全兜底；语义终止由模型无工具调用、ask、final 决定 | 30 条日报不会被第 8 步切断 | 已采纳（step1） |
-| L4 | DSH `turnEnds` + `next-step` 收件箱 + `result.concluded` `agent.ts:567-576`、`:409` | `_execute_calls()` 后继续 while `agent_runtime_v2.py:365` | 仍未实现“工具宣布 concluded”与收件箱状态 | 工具给出最终结果后仍多调一轮模型 | 采纳 DSH concluded/inbox（待 step4） |
+| L4 | DSH `turnEnds` + `next-step` 收件箱 + `result.concluded` `agent.ts:567-576`、`:409` | `_execute_calls()` 后继续 while `agent_runtime_v2.py:414` | 仍未实现“工具宣布 concluded”与收件箱状态 | 工具给出最终结果后仍多调一轮模型 | 采纳 DSH concluded/inbox（待 step4） |
 
 ### 1.2 工具 schema 与可见性
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| T1 | Codex `ToolRouter { registry, model_visible_specs }` `codex-rs/core/src/tools/router.rs:68`；`build_prompt` 注入 specs `turn.rs:1289` | `_available_schemas(user, step, has_attachments)` `agent_runtime_v2.py:138`；`openai_tool_schema()` `agent_tools.py:4991` | 已按 step 裁剪模型可见集合；registry 与可见集合仍未彻底分离 | 工具可见性可按步骤收敛，减少过早 proposal | 已采纳（step2） |
+| T1 | Codex `ToolRouter { registry, model_visible_specs }` `codex-rs/core/src/tools/router.rs:68`；`build_prompt` 注入 specs `turn.rs:1289` | `_available_schemas(user, step, has_attachments)` `agent_runtime_v2.py:138`；`openai_tool_schema()` `agent_tools.py:5021` | 已按 step 裁剪模型可见集合；registry 与可见集合仍未彻底分离 | 工具可见性可按步骤收敛，减少过早 proposal | 已采纳（step2） |
 | T2 | DSH `ToolStep` 由 `agent/pre-step` 捕获，`tools.execute({toolStep})` `agent.ts:571` | 无 | 一次性把全部 V2 工具给模型 | 模型可能过早调 `proposal_*`，工具选择噪声大 | 采纳 DSH ToolStep |
-| T3 | Codex `ToolSpec` 描述工具用途；`build_prompt` 只传 specs `turn.rs:1289` | `_SYSTEM_TEMPLATE` 仍在 system prompt 写工具顺序 `agent_runtime_v2.py:42`；schema 描述已补 | 工具指导部分仍在 system prompt | 工具改名/增删时提示词漂移风险仍在 | 部分采纳（step3） |
-| T4 | DSH `contracts.ts:33-35` 明确“新增工具不鼓励加 guidance，把模型需要的信息放进 description/参数描述” | 同上 | 我方反向：system prompt 承担工具指导 | 与 DSH 设计原则冲突 | 采纳 DSH |
+| T3 | Codex `ToolSpec` 描述工具用途；`build_prompt` 只传 specs `turn.rs:1289` | 读取/顺序 guidance 已迁到 schema description（`agent_tools.py:4740` read_table、`:4747` view_image）；system prompt 仅保留领域规则 `agent_runtime_v2.py:42` | guidance 不再由 system prompt 承担 | 工具改名/增删不再牵动提示词 | 已采纳（step3） |
+| T4 | DSH `contracts.ts:33-35` 明确“新增工具不鼓励加 guidance，把模型需要的信息放进 description/参数描述” | 同上 | 已一致：工具 description 承担 guidance | 与 DSH 设计原则一致 | 已采纳（step3） |
 
 ### 1.3 工具解析、校验、错误
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
 | E1 | Codex `ToolRouter::build_tool_call()` 解析 `FunctionCall/CustomToolCall/ToolSearchCall` `router.rs:154` | 网关 `chat_completion_message()` 返回 `tool_calls`，runtime 自行解析 `agent_runtime_v2.py:472` | 仍只解析 OpenAI `function`，没有 custom/tool_search 分支 | 供应商/工具形态变化时接不住 | 采纳 Codex 解析分层（待 step5） |
-| E2 | DSH `createSuccessResult()` 校验 `tool.output.schema` `pipeline.ts:625-627` | 无统一 output schema；handler 直接返回 dict | 工具输出无结构校验 | 模型可能拿到畸形数据继续推理 | 采纳 DSH output schema |
+| E2 | DSH `createSuccessResult()` 校验 `tool.output.schema` `pipeline.ts:625-627` | `ToolSpec.output_schema` `agent_tools.py:147`；`_validate_output()` `agent_runtime_v2.py:331`；失败回灌 `INVALID_TOOL_OUTPUT` | 工具输出已按 schema 校验 | 畸形输出不会进历史 | 已采纳（step3） |
 | E3 | Codex `FunctionCallError::RespondToModel` 回灌 `stream_events_utils.rs:362` | `_execute_tool()` 统一返回 `_error(code, retryable)` `agent_runtime_v2.py:331`；`_error()` `:190` | 错误已带 code/retryable | 模型可区分参数错/权限错/暂时不可用 | 部分采纳（step4） |
 | E4 | DSH 未知工具 `UNKNOWN_TOOL` `pipeline.ts:21` | `_execute_tool()` 对 V2_TOOLS 之外的调用返回 `UNKNOWN_TOOL` `agent_runtime_v2.py:331` | 未知工具已是显式错误 | 模型不会把未知工具当成功 | 已采纳（step4） |
 
@@ -58,7 +58,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| X1 | Codex `supports_parallel` + 读写锁 `parallel.rs:113,153` | `_execute_calls()` 读工具并行、写工具独占 `agent_runtime_v2.py:365` | 已实现读并行/写独占 | 多附件/多 sheet 读取变快 | 已采纳（step4） |
+| X1 | Codex `supports_parallel` + 读写锁 `parallel.rs:113,153` | `_execute_calls()` 读工具并行、写工具独占 `agent_runtime_v2.py:414` | 已实现读并行/写独占 | 多附件/多 sheet 读取变快 | 已采纳（step4） |
 | X2 | DSH `executionMode()` fail-closed `pipeline.ts:169-173` | 无并发元数据 | 没有 `isConcurrencySafe` | 无法安全并行 | 采纳 DSH |
 | X3 | Codex `AskForApproval` 策略 `tools/handlers/mod.rs:215`；DSH `tools/pre-execute` + `serviceAsk` `pipeline.ts:271-275` | proposal 是唯一写入门；没有 allow/ask 策略抽象 | 所有写都走 proposal，缺少按工具/权限分级 | 简单低风险写入也要确认；高风险写入没有策略层 | 采纳审批策略，proposal 作为 ask 结果 |
 | X4 | Codex `CancellationToken`；DSH `ToolCallRecovery` 补记结果（agent.ts 恢复段） | 无取消；异常直接 `_finish` | 取消/中途失败可能丢未提交工具结果 | 回放缺失、用户重试重复执行 | 采纳取消 + 恢复 |
@@ -134,6 +134,8 @@ turn:
 
 ### D3. 工具指导归工具 schema，不进 system prompt
 
+> 阶段二 step3：读取/顺序 guidance 已迁到工具 description；system prompt 只保留领域规则。
+
 来源：
 - Codex `turn.rs:1289`（只把 ToolSpec 放进 Prompt）
 - DSH `contracts.ts:33-35,101-106`（guidance 不鼓励新增；description/参数描述承担）
@@ -161,6 +163,8 @@ turn:
 - 写入工具只返回 proposal，审批由 `proposal.confirm` 完成。
 
 ### D5. 输出 schema 校验
+
+> 阶段二 step3：`ToolSpec.output_schema` + `_validate_output()` 已落地，失败回灌 `INVALID_TOOL_OUTPUT`。
 
 来源：
 - DSH `pipeline.ts:625-627`（`validateJsonSchemaValue(tool.output.schema, ...)`）
@@ -240,7 +244,7 @@ turn:
 |---|---|---|---|
 | 1 循环与终止 | 已完成 | 0ef17f5 | `while True` + `step/start/end` + 安全上限；单测通过 |
 | 2 工具可见性 | 已完成 | 0ef17f5 | `_available_schemas(step, has_attachments)`；单测 `test_tool_visibility_is_step_scoped` |
-| 3 工具定义 | 部分 | 0ef17f5 | schema 描述已补；system prompt 仍承载 guidance |
+| 3 工具定义 | 已完成 | 本轮提交 | `ToolSpec.concurrency_safe/output_schema` + `_validate_output`；guidance 迁到 description；新增 3 个单测 |
 | 4 执行管道 | 部分 | 0ef17f5 | 读并行/写独占、错误 envelope；concluded/inbox/取消未做 |
 | 5 流式 tool_call | 待开始 | - | - |
 | 6 会话 surface | 部分 | 0ef17f5 | `derive_history` + `request/header`；surfaceOp/compact 未完整 |

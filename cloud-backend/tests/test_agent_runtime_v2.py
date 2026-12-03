@@ -110,6 +110,26 @@ class RuntimeV2Test(unittest.TestCase):
             user, step=0, has_attachments=False)}
         self.assertIn("proposal_create_work_records", no_attachments)
 
+    def test_tool_metadata_has_concurrency_and_output_schema(self):
+        read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
+        write = agent_tools.TOOL_BY_NAME["proposal_create_work_records"]
+        self.assertTrue(read.concurrency_safe)
+        self.assertFalse(write.concurrency_safe)
+        self.assertIsNotNone(read.output_schema)
+        self.assertIsNotNone(write.output_schema)
+        self.assertEqual(read.output_schema["required"], ["ok", "reply"])
+
+    def test_invalid_tool_output_is_rejected(self):
+        schema = agent_tools.TOOL_BY_NAME["attachment_read_table"].output_schema
+        self.assertIn("reply", agent_runtime_v2._validate_output(schema, {"ok": True}) or "")
+        self.assertIsNone(agent_runtime_v2._validate_output(schema, {"ok": True, "reply": "ok"}))
+
+    def test_tool_guidance_lives_in_schema_not_system_prompt(self):
+        prompt = agent_runtime_v2._system_prompt()
+        self.assertNotIn("先 attachment_describe", prompt)
+        self.assertIn("不要假设", agent_tools.TOOL_BY_NAME["attachment_read_table"].desc)
+        self.assertIn("只有用户明确要求", agent_tools.TOOL_BY_NAME["attachment_view_image"].desc)
+
     def test_runtime_loop_executes_tool_then_returns_proposal(self):
         async def inner(db):
             user = SimpleNamespace(id=7, has_permission=lambda permission: True)
