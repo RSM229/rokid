@@ -339,6 +339,7 @@ while true:
 | 工具可见性：删除 step/attachment gating，改权限过滤 | 完成 | baf3fed | runtime 单测 18 个通过（1 跳过）；破坏验证断言旧 step 0 不给 proposal 的行为已消失 |
 | 结构化提案 + sources 校验 + evidence locator（runtime + 旧 /agent/chat） | 完成 | 4cf23c6 | 23 个单测通过（1 跳过）；未读附件返回 MISSING_SOURCE / INVALID_SOURCE；每个 source 落成 plan.evidence（id/attachment_id/locator），事件 evidence_ids 指向它 |
 | N:N 提案结构测试 | 完成 | 7e77493 | 25 个单测通过（1 跳过）；多候选/多来源、同一附件被多条候选引用时 evidence 独立，validate_plan 通过 |
+| record_type_catalog 能力 | 完成 | dd2cce9 | 26 个单测通过（1 跳过）；模型按需查询记录类型/表单，proposal 的 record_type 描述改为“先查目录” |
 | 前端只传句柄、删除 legacy 分流 | 待做 | — | — |
 | 旧关键词路由退役 | 待做 | — | — |
 | runtime 部署 + 真机 N:N 场景 | 待做（外部依赖） | — | — |

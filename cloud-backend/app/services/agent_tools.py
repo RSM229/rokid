@@ -4549,6 +4549,25 @@ async def _final(ctx: ToolContext, args: dict) -> dict:
     return _ok(text or "好的。", final=True)
 
 
+async def _record_type_catalog(ctx: ToolContext, args: dict) -> dict:
+    """只读记录类型/表单目录；类型来自数据，模型按需查询。"""
+    from app.services import agent_request_plan, record_field_spec
+
+    items: list[dict[str, object]] = []
+    for name in agent_request_plan.RECORD_TYPES:
+        form = record_field_spec.form_for_record_type(name) or ""
+        fields = [
+            str(field.get("label") or field.get("canonical") or "")
+            for field in record_field_spec.fields_of(form)
+            if isinstance(field, dict)
+        ][:20]
+        items.append({"record_type": name, "form": form, "fields": fields})
+    return _ok(
+        "可用记录类型：" + "、".join(item["record_type"] for item in items),
+        data={"items": items},
+    )
+
+
 async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
     """把模型读出来的多条候选落成待确认整理计划；不直接写工作记录。"""
     from app.models.agent_draft import AgentReviewPlan
@@ -4761,6 +4780,19 @@ TOOLS: tuple[ToolSpec, ...] = (
         ("已看完附件，没有需要入库的记录。",),
     ),
     ToolSpec(
+        "record_type_catalog",
+        "查询监理记录类型与表单字段目录；不确定 record_type 时先调用，不要猜。",
+        {},
+        None, "read", _record_type_catalog,
+        ("有哪些记录类型",),
+        concurrency_safe=True,
+        output_schema={
+            "type": "object",
+            "required": ["ok", "reply"],
+            "properties": {"ok": {"type": "boolean"}, "reply": {"type": "string"}},
+        },
+    ),
+    ToolSpec(
         "proposal_create_work_records",
         "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。每条候选必须有 record_type/date/section/content 中的内容。",
         {},
@@ -4774,7 +4806,7 @@ TOOLS: tuple[ToolSpec, ...] = (
                     "items": {
                         "type": "object",
                         "properties": {
-                            "record_type": {"type": "string", "description": "巡视/旁站/验收/见证/平行检验/待定"},
+                            "record_type": {"type": "string", "description": "记录类型；不确定时先调用 record_type_catalog"},
                             "date": {"type": "string", "description": "YYYY-MM-DD"},
                             "section": {"type": "string"},
                             "location": {"type": "string"},
@@ -5052,6 +5084,7 @@ _READ_TOOL_NAMES = {
     "attachment_describe", "attachment_read_text", "attachment_read_table",
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
+    "record_type_catalog",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {

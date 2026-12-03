@@ -261,6 +261,15 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
         self.assertEqual(plan["events"][1]["evidence_ids"], ["ev2"])
 
+    def test_record_type_catalog_is_a_read_tool(self):
+        spec = agent_tools.TOOL_BY_NAME["record_type_catalog"]
+        self.assertTrue(spec.concurrency_safe)
+        result = asyncio.run(agent_tools._record_type_catalog(None, {}))
+        self.assertTrue(result["ok"])
+        items = result["data"]["items"]
+        self.assertTrue(items)
+        self.assertTrue(all(item["record_type"] for item in items))
+
     def test_tool_metadata_has_concurrency_and_output_schema(self):
         read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
         write = agent_tools.TOOL_BY_NAME["proposal_create_work_records"]
