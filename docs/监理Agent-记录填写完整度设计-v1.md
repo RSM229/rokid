@@ -1,0 +1,129 @@
+# 监理 Agent 记录填写完整度设计（v1）
+
+日期：2026-12-04
+状态：设计稿 + 部分实现；模型自主填满效果 INCONCLUSIVE
+关联：`docs/监理工作记录-权限协作设计-v1.md`、`docs/监理Agent-测试与修复记录-2026-12-04.md`
+
+---
+
+## 1. 问题
+
+用户反馈：材料信息其实足够，但 Agent 生成的工作记录字段没填到位。
+
+实测证据：
+
+1. 提案工具 schema 只有 `record_type/date/section/location/content/problems/treatment`，没有字段模板或 `fields`。
+2. 执行端 `_create_imported_record` 只落 `section/location/content/problems/treatment`，**事件里的 `fields` 即使有也不会写库**。
+3. 验收模板必填项包括 `acceptance_type`、`section`、`acceptance_content`、`self_check_conclusion`、`supervision_conclusion`、`photo`、`acceptance_participants` 等；模型只写 `content`，所以提交时缺“验收单位及人员、验收结论”。
+4. 模型会把附件序号 1/2 当成数据库 id；工具原错误不列可用 id，导致模型让用户重传。
+
+根因不是“模型不聪明”单一原因，而是：
+
+```
+字段模板不可见 + fields 没有落库通道 + 模型没有强制覆盖度反馈
+```
+
+---
+
+## 2. 设计目标
+
+- 让模型能**按记录类型模板**逐项填字段，而不是只写一段 content。
+- 材料优先：先把附件/原话读到榨干，再问用户。
+- 不要硬编码“某类型固定填某字段”；模板来自 `record_field_spec` 数据。
+- 服务端只做**能力/契约/校验**，不替模型编造值。
+- 失败可诊断：缺哪些字段、来自哪个模板、为什么没填。
+
+---
+
+## 3. 设计 v1
+
+### 3.1 字段模板工具
+
+新增只读工具：
+
+```
+record_field_template(record_type)
+→ { record_type, form, fields: [{key, canonical, label, required, kind, options}], auto_fields, required_ask }
+```
+
+- `kind=auto`（项目名称/编号/日期）系统填充，**禁止问用户**。
+- `kind=ask` 才是需要从材料或用户补充的字段。
+- 模板数据来自 `record_field_spec.FORMS`，不新增硬编码清单。
+
+### 3.2 提案 schema 增加 fields
+
+`proposal_create_work_records.candidates[].fields`：
+
+```json
+{
+  "acceptance_type": "进场验收",
+  "section": "污水管道材料进场",
+  "acceptance_participants": "中铁十二局 张三、李四",
+  "supervision_conclusion": "合格",
+  "acceptance_content": "管材规格/外观/数量核对",
+  "self_check_conclusion": "合格",
+  "photo": "已拍摄存档"
+}
+```
+
+### 3.3 执行端落库
+
+`_create_imported_record`：
+
+- `content_json.fields = fields`；
+- 同名列（如 `acceptance_participants`、`acceptance_result`、`acceptance_basis`）写入 WorkRecord 列；
+- 不覆盖 `record_type/status/project/creator/date` 等系统列。
+
+### 3.4 提示词
+
+- 生成记录前先调用模板；
+- 按模板 key/canonical 填 fields；
+- auto 字段不问用户；
+- 材料读完再问，只问一个最关键项。
+
+---
+
+## 4. 自我反驳
+
+| # | 反驳 | 实测/风险 | 修正 |
+|---|---|---|---|
+| R1 | 模型会主动调用模板吗？ | 实测不会；仍输出 `fields={}` | 不能只靠提示词；需要评测/工具选择策略 |
+| R2 | 空 fields 直接退回能逼模型填？ | 实测模型重复提交相同 proposal，触发重复守卫，甚至循环；N:N 退化 | 回退硬拦截；改为可观测的覆盖度反馈 |
+| R3 | 模板 required 包含 auto 字段，模型会追问项目名 | 实测追问“工程项目名称/编号” | 模板回复区分 auto/ask；提示词禁止问 auto |
+| R4 | 模板太长，模型只看 reply 不看 data | 工具结果 JSON 含 data，但模型可能只用 reply | reply 内嵌字段清单；错误里也给模板 |
+| R5 | 强制所有必填会卡住真实缺项 | 材料确实缺时模型应问用户，不是硬失败 | 不用“全必填才收”；用 missing_fields 提示 |
+| R6 | 服务端自动解析文本填字段？ | 会变成硬编码/正则脆弱 | 不做；保持模型填，服务端只校验 |
+| R7 | 重复守卫误伤只读工具 | 模板/目录重复调用被终止 | 已允许模板/目录重复；提案重复仍终止以避免循环 |
+| R8 | 模型循环消耗 tokens/时间 | 实测一次测试跑 2 分钟以上、多次模型调用 | 保留 MAX_TOOL_CALLS；不放开提案重试 |
+
+---
+
+## 5. v2 修订
+
+1. **保留模板工具 + fields 管线**，不回退已通的管道。
+2. **不做空 fields 硬失败**：避免循环与 N:N 退化；改为返回 `missing_fields` 供 UI/模型参考。
+3. **覆盖度评测**：对固定材料集，统计 proposal fields 覆盖模板必填项的比例；低于阈值再迭代提示词/模型，不靠猜。
+4. **工具选择**：可研究“先模板后提案”的状态约束，但要作为能力策略评估，不做按文件类型写死。
+5. **auto 字段系统注入**：执行端补项目名/编号/日期，模型不需要问。
+6. **失败可诊断**：proposal 里记录 `missing_fields`、`template_form`，前端展示“待补字段”。
+
+---
+
+## 6. 当前实现状态
+
+已完成：
+
+- `record_field_template` 工具与 ToolSpec；
+- 提案 schema `fields`；
+- runtime 写 event.fields；
+- 执行端写 `content_json.fields` + 同名列；
+- 提示词规则（模板、auto、材料优先、验收示例）；
+- 修复提示词花括号 500；
+- 附件 id 错误提示。
+
+未达成：
+
+- 模型自主填满字段：实测仍 `fields={}` / 追问 auto 字段；强制守卫会循环，已回退。
+- 覆盖度评测与 missing_fields 展示未实现。
+
+结论：**管线完成，效果 INCONCLUSIVE**；下一轮先做评测集与覆盖度指标，再决定提示词/工具策略，避免继续用硬拦截把 N:N 弄坏。

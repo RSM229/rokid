@@ -4423,7 +4423,13 @@ async def _attachment_row(ctx: ToolContext, args: dict):
         project_id=ctx.project_id, conversation_id=ctx.conversation_id or "",
     )
     if row is None:
-        return None, _ok("这个附件不在当前会话里，我不会去别的会话读取。")
+        available = [int(value) for value in (ctx.attachment_ids or [])]
+        if available:
+            return None, _ok(
+                f"附件 id={attachment_id} 不在当前会话。当前可用附件 id={available}；"
+                "请使用句柄里的 id，不要把第 1/2 个附件当成 id=1/2。"
+            )
+        return None, _ok("当前会话没有附件句柄；请让用户先上传附件。")
     return row, None
 
 
@@ -4565,6 +4571,54 @@ async def _record_type_catalog(ctx: ToolContext, args: dict) -> dict:
     return _ok(
         "可用记录类型：" + "、".join(item["record_type"] for item in items),
         data={"items": items},
+    )
+
+
+async def _record_field_template(ctx: ToolContext, args: dict) -> dict:
+    """按记录类型返回字段模板（key/canonical/label/required/kind），供模型逐项填写。"""
+    from app.services import record_field_spec
+
+    record_type = _norm_record_type(str(args.get("record_type") or ""))
+    if record_type == "待定":
+        return _ok("先确定记录类型，再查字段模板。", data={"record_type": record_type, "fields": []})
+    form = record_field_spec.form_for_record_type(record_type) or ""
+    items: list[dict[str, object]] = []
+    for field in record_field_spec.fields_of(form):
+        if not isinstance(field, dict):
+            continue
+        canonical = str(field.get("canonical") or "")
+        key = str(field.get("key") or canonical)
+        if not (canonical or key):
+            continue
+        arg = field.get("arg")
+        options = record_field_spec.ENUM_OPTIONS.get(str(arg or canonical or key)) or []
+        items.append({
+            "key": key,
+            "canonical": canonical,
+            "label": str(field.get("label") or ""),
+            "required": bool(field.get("required")),
+            "kind": str(field.get("kind") or ""),
+            "section": str(field.get("section") or ""),
+            "options": list(options),
+        })
+    required_ask = [
+        item["label"] for item in items
+        if item["required"] and item["kind"] != "auto"
+    ]
+    auto_labels = [item["label"] for item in items if item["kind"] == "auto"]
+    field_desc = "；".join(
+        f"{item['canonical'] or item['key']}={item['label']}" for item in items[:30]
+    )
+    return _ok(
+        f"{record_type}字段模板（{form}）共 {len(items)} 项。"
+        "需要从材料填的必填项：" + ("、".join(required_ask[:12]) or "无")
+        + "。系统自动字段（不要向用户追问）：" + ("、".join(auto_labels[:8]) or "无")
+        + "。字段：" + field_desc,
+        data={
+            "record_type": record_type, "form": form, "fields": items,
+            "auto_fields": [item for item in items if item["kind"] == "auto"],
+            "required_ask": [item for item in items if item["required"] and item["kind"] != "auto"],
+        },
     )
 
 
@@ -4785,6 +4839,20 @@ TOOLS: tuple[ToolSpec, ...] = (
         {},
         None, "read", _record_type_catalog,
         ("有哪些记录类型",),
+        concurrency_safe=True,
+        output_schema={
+            "type": "object",
+            "required": ["ok", "reply"],
+            "properties": {"ok": {"type": "boolean"}, "reply": {"type": "string"}},
+        },
+    ),
+    ToolSpec(
+        "record_field_template",
+        "查询某记录类型的字段模板：返回 key/canonical/label/required/kind/options。"
+        "生成记录前先调用；fields 按模板填写，材料里能找到的必填项必须填满。",
+        {"*record_type": "记录类型，例如 验收/旁站/巡视/见证"},
+        None, "read", _record_field_template,
+        ("验收记录要填哪些字段",),
         concurrency_safe=True,
         output_schema={
             "type": "object",
@@ -5084,7 +5152,7 @@ _READ_TOOL_NAMES = {
     "attachment_describe", "attachment_read_text", "attachment_read_table",
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
-    "record_type_catalog",
+    "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {

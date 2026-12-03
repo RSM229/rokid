@@ -126,6 +126,12 @@ def _create_imported_record(
     problems = str(event.get("problems") or "").strip()
     treatment = str(event.get("treatment") or "").strip()
     source = event.get("source") if isinstance(event.get("source"), dict) else {}
+    raw_fields = event.get("fields")
+    fields = {
+        str(key): str(value).strip()
+        for key, value in (raw_fields.items() if isinstance(raw_fields, dict) else [])
+        if str(value).strip()
+    }
     content_json = {
         "import": {
             **source,
@@ -133,6 +139,7 @@ def _create_imported_record(
             "missing_fields": event.get("missing_fields") or [],
             "personnel": event.get("personnel") or "",
         },
+        "fields": fields,
     }
     record = WorkRecord(
         record_type=record_type, status=WorkRecordStatus.DRAFT.value,
@@ -144,6 +151,14 @@ def _create_imported_record(
         inspection_start_time=start, inspection_end_time=end,
         content_json=content_json,
     )
+    skip_columns = {
+        "id", "record_type", "status", "creator_id", "project_id", "record_date",
+        "inspection_start_time", "inspection_end_time", "created_at", "updated_at",
+    }
+    column_names = set(WorkRecord.__table__.columns.keys())
+    for key, value in fields.items():
+        if key in column_names and key not in skip_columns:
+            setattr(record, key, value)
     if record_type == "旁站":
         record.station_project_name = project_name or None
         record.station_location = section
