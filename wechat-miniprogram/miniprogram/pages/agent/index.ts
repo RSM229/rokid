@@ -1747,7 +1747,8 @@ Page(themed({
   /** 多附件识别：先读水印，再交视觉模型逐张识别，文件交文档解析 */
   async sendAttachments(items: Attachment[], note: string) {
     if (runtimeAttachmentsAvailable === false) {
-      return this.sendAttachmentsLegacy(items, note)
+      // runtime 不可用时优先走句柄链路（模型用 attachment_* 工具自行读取），legacy 只做最后兜底。
+      return this.sendHandleAttachments(items, note)
     }
     return this.sendRuntimeAttachments(items, note)
   },
@@ -1820,18 +1821,80 @@ Page(themed({
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode
       if ((statusCode === 404 || statusCode === 405) && runtimeAttachmentsAvailable !== false) {
-        // 生产后端还没部署 runtime 附件接口：标记不可用并回退 legacy，避免每次附件都 404。
+        // 生产后端还没部署 runtime 附件接口：标记不可用，改走句柄链路（仍让模型选读取工具）。
         runtimeAttachmentsAvailable = false
-        await this.finishAgentProgress(requestId, 'skipped', 'runtime 附件接口不可用，回退旧链路', {
+        await this.finishAgentProgress(requestId, 'skipped', 'runtime 附件接口不可用，改走句柄链路', {
           error: (error as Error).message,
         })
         this.setData({ messages: messages.slice(0, -1), loading: false })
-        return this.sendAttachmentsLegacy(items, note)
+        return this.sendHandleAttachments(items, note)
       }
       this.setData({ messages: [...messages, {
         role: 'assistant', text: `附件处理失败：${(error as Error).message}`,
         timeText: formatMessageTime(),
       }] })
+    } finally {
+      this.setData({ loading: false })
+      void this.loadPendingDrafts()
+    }
+  },
+
+  /**
+   * 句柄链路：附件只上传成句柄，随 /agent/chat 的 attachment_ids 交给模型；
+   * 模型自己决定 attachment_describe/read_text/read_table/view_image，前端不做类型分流。
+   * 失败才回退 legacy（旧 OCR/视觉/文档预解析）。
+   */
+  async sendHandleAttachments(items: Attachment[], note: string) {
+    const images = items.filter(i => i.kind === 'image')
+    const requestId = newOperationId('agent-handle')
+    const conversationId = conversationIdFor(this.currentSessionId)
+    const userMsg: Message = {
+      role: 'user',
+      text: note || '我上传了附件，请先看看里面有什么。',
+      images: images.map(i => i.path),
+      timeText: formatMessageTime(),
+    }
+    const messages = [...this.data.messages, userMsg] as Message[]
+    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true })
+    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先上传附件', {
+      image_count: images.length, file_count: items.length - images.length,
+    })
+    try {
+      const ids: number[] = []
+      for (const item of items) {
+        void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
+          `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
+        const uploaded = await uploadAttachment<{ id: number }>(item.path, conversationId)
+        ids.push(uploaded.id)
+      }
+      const selModel = this.data.models.find(m => m.id === this.data.currentModel)
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+        method: 'POST',
+        data: {
+          message: userMsg.text,
+          request_id: requestId,
+          conversation_id: conversationId,
+          attachment_ids: ids,
+          mentions: this.buildChatMentions(),
+          mode: this.data.mode,
+          provider: selModel?.provider || undefined,
+          model: selModel?.model || undefined,
+        },
+        timeout: AGENT_CHAT_TIMEOUT_MS,
+      })
+      this.applyAgentReply(result, messages)
+      await this.finishAgentProgress(
+        requestId,
+        result.need_more?.length || result.form ? 'waiting' : 'completed',
+        result.need_more?.length || result.form ? 'Agent 需要补充信息' : 'Agent 已读完附件并回复',
+        { tool: result.tool || '', missing_fields: result.need_more || [] },
+      )
+    } catch (error) {
+      await this.finishAgentProgress(requestId, 'skipped', '句柄链路不可用，回退旧附件链路', {
+        error: (error as Error).message,
+      })
+      this.setData({ messages: messages.slice(0, -1), loading: false })
+      return this.sendAttachmentsLegacy(items, note)
     } finally {
       this.setData({ loading: false })
       void this.loadPendingDrafts()
