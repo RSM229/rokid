@@ -210,6 +210,25 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
         location = str(item.get("location") or "").strip()
         if not (content or section or location):
             continue
+        evidence_ids: list[str] = []
+        if ctx.attachment_ids:
+            sources = item.get("sources")
+            if not isinstance(sources, list) or not sources:
+                return _error("MISSING_SOURCE", "有附件时每条候选必须提供 sources（本轮读过的附件）")
+            read_ids = getattr(ctx, "read_attachment_ids", set())
+            for source in sources:
+                if not isinstance(source, dict):
+                    return _error("INVALID_SOURCE", "sources 项必须是对象")
+                try:
+                    source_id = int(source.get("attachment_id") or 0)
+                except (TypeError, ValueError):
+                    return _error("INVALID_SOURCE", "sources.attachment_id 必须是整数")
+                if source_id not in read_ids:
+                    return _error(
+                        "INVALID_SOURCE",
+                        f"附件 {source_id} 本轮未被读取；先调用 attachment_read_* / view_image 再提案",
+                    )
+                evidence_ids.append(f"attachment:{source_id}")
         events.append({
             "id": f"e{index}",
             "title": (content or section or record_type)[:80],
@@ -219,7 +238,7 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             "date": date_value,
             "date_confirmed": bool(date_value),
             "date_source": str(item.get("date_source") or "agent"),
-            "evidence_ids": [],
+            "evidence_ids": evidence_ids,
             "forms": [],
             "record_type": record_type,
             "record_type_confirmed": record_type != "待定",
@@ -407,6 +426,7 @@ async def _run_read_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str
             db=tool_db, user=ctx.user, project_id=ctx.project_id, project=ctx.project,
             message=ctx.message, conversation_id=ctx.conversation_id,
             attachment_ids=list(ctx.attachment_ids or []),
+            read_attachment_ids=set(getattr(ctx, "read_attachment_ids", set())),
         )
         return await _execute_tool(tool_ctx, name, args)
 
@@ -443,6 +463,16 @@ async def _execute_calls(
         results[index] = await _execute_tool(
             ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
         )
+    for index in read_indexes:
+        function = calls[index].get("function") or {}
+        result = results[index] or {}
+        if not result.get("ok"):
+            continue
+        try:
+            attachment_id = int(_parse_args(function.get("arguments")).get("id"))
+        except (TypeError, ValueError):
+            continue
+        ctx.read_attachment_ids.add(attachment_id)
     return [result or _error("TOOL_EMPTY", "工具没有返回结果") for result in results]
 
 
@@ -563,7 +593,7 @@ async def run(
     ctx = agent_tools.ToolContext(
         db=db, user=user, project_id=project_id, project=project,
         message=message, conversation_id=conversation_id,
-        attachment_ids=list(attachment_ids or []),
+        attachment_ids=list(attachment_ids or []), read_attachment_ids=set(),
     )
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": _system_prompt()},

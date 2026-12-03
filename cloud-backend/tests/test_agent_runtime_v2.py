@@ -110,6 +110,31 @@ class RuntimeV2Test(unittest.TestCase):
             # 破坏验证：旧的“step 0 不给 proposal / 无附件才给 proposal”已被删除。
             self.assertIn("proposal_create_work_records", names)
 
+    def test_proposal_requires_sources_for_attachments(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
+            "candidates": [{"record_type": "巡视", "content": "现场巡视"}],
+        }))
+        self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
+
+    def test_proposal_rejects_unread_source(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
+            "candidates": [{
+                "record_type": "巡视", "content": "现场巡视",
+                "sources": [{"attachment_id": 9}],
+            }],
+        }))
+        self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
+
     def test_tool_metadata_has_concurrency_and_output_schema(self):
         read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
         write = agent_tools.TOOL_BY_NAME["proposal_create_work_records"]

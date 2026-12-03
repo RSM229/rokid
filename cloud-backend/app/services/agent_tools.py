@@ -123,6 +123,9 @@ class ToolContext:
 
     attachment_ids: list[int] = field(default_factory=list)
 
+    # 本轮已执行成功的附件读取工具所读取的 attachment id；提案来源校验用。
+    read_attachment_ids: set[int] = field(default_factory=set)
+
 
     turn: dict = field(default_factory=dict)
 
@@ -4426,23 +4429,38 @@ async def _attachment_describe(ctx: ToolContext, args: dict) -> dict:
         return error
     from app.services import agent_attachment_service as attachments
 
-    # 旧链路首步只会选 attachment_describe；没带 id（模型还没拿到编号）时
-    # 直接把内容读出来，避免把句柄当最终回复。
+    # 旧链路首步只会选 attachment_describe；直接读出内容并格式化成可读文本，
+    # 不再把原始 JSON/句柄当最终回复。
     if row is not None:
         try:
             if row.ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}:
                 viewed = await attachments.view_image(row)
-                watermark = json.dumps(viewed.get("watermark") or {}, ensure_ascii=False)[:1200]
-                observation = str(viewed.get("observation") or "")[:2000]
-                text = f"水印/OCR：{watermark}\n画面观察：{observation}"
+                watermark = viewed.get("watermark") or {}
+                fields = watermark.get("fields") or {}
+                labels = [
+                    ("project_name", "项目"),
+                    ("section", "施工区域"),
+                    ("inspector", "检查人"),
+                    ("taken_at", "拍摄时间"),
+                    ("location", "地点"),
+                ]
+                parts = [
+                    f"{label}：{fields[key]}"
+                    for key, label in labels
+                    if str(fields.get(key) or "").strip()
+                ]
+                if not parts:
+                    parts = ["未识别到有效水印字段"]
+                observation = str(viewed.get("observation") or "").strip()
+                text = f"【图片】{row.filename}\n水印：{'；'.join(parts)}"
+                if observation:
+                    text += f"\n画面观察：{observation}"
             else:
                 read = await attachments.read_text(row, limit=4000)
-                text = str(read.get("text") or "")[:6000]
+                content = str(read.get("text") or "").strip()
+                text = f"【文件】{row.filename}\n{content}" if content else ""
             if text.strip():
-                return _ok(
-                    f"【{row.filename}｜id={row.id}】\n{text}",
-                    data={"id": row.id, "meta": row.meta_json},
-                )
+                return _ok(text, data={"id": row.id, "meta": row.meta_json})
         except Exception:
             pass
 
@@ -4733,6 +4751,18 @@ TOOLS: tuple[ToolSpec, ...] = (
                             "content": {"type": "string"},
                             "problems": {"type": "string"},
                             "treatment": {"type": "string"},
+                            "sources": {
+                                "type": "array",
+                                "description": "本轮读过的附件及定位；有附件时必填",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "attachment_id": {"type": "integer"},
+                                        "locator": {"type": "object"},
+                                    },
+                                    "required": ["attachment_id"],
+                                },
+                            },
                         },
                         "required": ["record_type", "content"],
                     },
