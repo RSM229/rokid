@@ -51,6 +51,27 @@ def _validate_optional_date(value: str | None, label: str) -> None:
     except ValueError as exc:
         raise HTTPException(400, f"{label}格式应为 YYYY-MM-DD") from exc
 
+
+async def _ensure_assigned_approver(db, record, user) -> None:
+    """审批必须由被指派的协作人完成；项目管理者可兜底。"""
+    if user.has_permission("task_manage"):
+        return
+    from app.models.collaboration import CollaborationItem
+
+    assigned = await db.scalar(select(CollaborationItem.id).where(
+        CollaborationItem.project_id == record.project_id,
+        CollaborationItem.object_type == "work_record",
+        CollaborationItem.object_id == record.id,
+        CollaborationItem.action_type == "approve",
+        CollaborationItem.recipient_id == user.id,
+        CollaborationItem.status == "pending",
+    ))
+    if not assigned:
+        raise HTTPException(
+            403,
+            "你不是该记录的指派审批人；如需审批，请由发起人转派，或联系项目管理者",
+        )
+
 # ---- 工作记录的可见范围 ----------------------------------------------------
 # 业务口径（2026-11-27 用户确认）：工作记录是**个人台账**，默认只有创建人本人
 # 能看。项目内共享的是文书与项目资料库，不是工作记录。
@@ -1100,6 +1121,7 @@ async def approve_work_record(
             f"审批“{record.record_type}”记录需要 {required_permission} 专业能力；"
             "请转交具备该能力的审批人",
         )
+    await _ensure_assigned_approver(db, record, user)
     await _validate_record_ready(db, record)
     record.status = WorkRecordStatus.APPROVED.value
     record.approved_by = user.id
@@ -1154,6 +1176,7 @@ async def reject_work_record(
             f"驳回“{record.record_type}”记录需要 {required_permission} 专业能力；"
             "请转交具备该能力的审批人",
         )
+    await _ensure_assigned_approver(db, record, user)
     record.status = WorkRecordStatus.REJECTED.value
     record.reject_reason = req.reason.strip()
     record.approved_by = user.id
