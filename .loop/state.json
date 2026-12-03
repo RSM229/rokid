@@ -1,7 +1,7 @@
 {
   "phase": "phase2",
   "design_doc": "docs/agent-runtime-fusion-design.md",
-  "updated_at": "2026-12-03T13:12:00+08:00",
+  "updated_at": "2026-12-03T13:25:00+08:00",
   "steps": [
     {
       "id": 1,
@@ -41,9 +41,9 @@
     {
       "id": 6,
       "name": "会话 surface",
-      "status": "partial",
-      "commit": "0ef17f5",
-      "evidence": "derive_history + request/header；surfaceOp/compact 未完整"
+      "status": "completed",
+      "commit": "ea136e7",
+      "evidence": "derive_messages + needs_compact/summarize_surface/compact_session 自动触发；17 单测通过"
     },
     {
       "id": 7,
@@ -60,10 +60,10 @@
       "evidence": ""
     }
   ],
-  "next": 6,
+  "next": 7,
   "pending_push": false,
   "notes": [
-    "step5 网关完成；runtime 仍非流式（step7 接入）",
-    "custom/tool_search 工具形态未解析（E1 partial）"
+    "step6 完成；摘要为确定性拼接，未接模型摘要",
+    "下一轮 step7 纯文本统一入口"
   ]
 }
