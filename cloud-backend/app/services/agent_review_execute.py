@@ -139,6 +139,7 @@ def _create_imported_record(
             elif str(value).strip():
                 fields[str(key)] = str(value).strip()
     content_json = {
+        **fields,
         "import": {
             **source,
             "confidence": event.get("import_confidence"),
