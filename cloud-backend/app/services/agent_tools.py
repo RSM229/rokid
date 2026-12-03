@@ -4881,6 +4881,11 @@ TOOLS: tuple[ToolSpec, ...] = (
                             "content": {"type": "string"},
                             "problems": {"type": "string"},
                             "treatment": {"type": "string"},
+                            "fields": {
+                                "type": "object",
+                                "additionalProperties": {"type": "string"},
+                                "description": "按 record_field_template 的 key/canonical 填写；材料里读到的原文，不要编造",
+                            },
                             "sources": {
                                 "type": "array",
                                 "description": "本轮读过的附件及定位；有附件时必填",

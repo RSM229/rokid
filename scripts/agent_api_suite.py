@@ -186,6 +186,52 @@ def main() -> int:
            f"status={status} kind={data.get('kind')} evidence={len(plan12.get('evidence') or [])}",
            reply12[:200])
 
+    field_conv = f"suite-field-{int(time.time())}"
+    status, data = call("POST", "/api/agent/runtime/chat", INSPECTOR_TOKEN, {
+        "message": "2026-12-04 沙盛四路等四条道路工程污水管道材料进场验收。"
+                   "验收单位：中铁十二局；参验人员：张三、李四；验收结论：合格；"
+                   "验收依据：GB50268-2008；施工单位自检结论：合格；现场照片：已拍摄存档；"
+                   "管材规格 DRCP-Ⅲ 1000*2000mm。请整理成验收记录。",
+        "conversation_id": field_conv, "mode": "web",
+    }, timeout=480)
+    rp_field = data.get("review_plan") or {}
+    plan_field = rp_field.get("plan") or {}
+    flat_fields = {}
+    for event in plan_field.get("events", []):
+        for _form, values in (event.get("fields") or {}).items():
+            if isinstance(values, dict):
+                flat_fields.update(values)
+    field_ok = (
+        status == 200 and data.get("kind") == "action"
+        and bool(flat_fields.get("acceptance_participants"))
+        and bool(flat_fields.get("supervision_conclusion"))
+    )
+    field_detail = f"status={status} kind={data.get('kind')} fields={len(flat_fields)}"
+    field_record = 0
+    if field_ok:
+        plan_id = int(rp_field.get("id") or 0)
+        revision = int(rp_field.get("revision") or 0)
+        confirm_status, _ = call("POST", f"/api/agent/review-plans/{plan_id}/confirm",
+                                 INSPECTOR_TOKEN, {"revision": revision})
+        exec_status, executed = call("POST", f"/api/agent/review-plans/{plan_id}/execute",
+                                     INSPECTOR_TOKEN, {
+                                         "revision": revision,
+                                         "request_id": f"suite-field-{plan_id}",
+                                         "execution_id": f"suite-field:{plan_id}:{revision}",
+                                     })
+        rows = (executed.get("execution_result") or {}).get("records") or []
+        field_record = int(rows[0]["record_id"]) if rows else 0
+        if field_record:
+            rec_status, rec = call("GET", f"/api/work-record/{field_record}", INSPECTOR_TOKEN)
+            field_ok = (
+                confirm_status == 200 and exec_status == 200
+                and rec.get("acceptance_result") == "合格"
+                and bool(rec.get("acceptance_participants"))
+            )
+            field_detail += f" record={field_record} acceptance_result={rec.get('acceptance_result')}"
+    record("T13", "Agent 按模板填满验收字段", field_ok, field_detail,
+           {"fields": flat_fields, "record_id": field_record})
+
     for cid in created:
         call("POST", f"/api/collaboration/{cid}/cancel", chief, {"reason": "自动化测试清理"})
 

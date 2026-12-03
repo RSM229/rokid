@@ -1,5 +1,5 @@
 {
-  "summary": "12/12 passed",
+  "summary": "13/13 passed",
   "records": [
     {
       "id": "T01",
@@ -7,7 +7,7 @@
       "status": "PASS",
       "detail": "status=200",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T02",
@@ -33,7 +33,7 @@
           }
         ]
       },
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T03",
@@ -41,7 +41,7 @@
       "status": "PASS",
       "detail": "status=200 type=验收 state=已驳回",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T04",
@@ -49,7 +49,7 @@
       "status": "PASS",
       "detail": "status=200 required=acceptance approvers=3",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T05",
@@ -59,11 +59,11 @@
       "evidence": {
         "deadline": "2026-12-01",
         "accept_note": "自动化测试",
-        "accepted_at": "2026-12-04T02:24:38.280386",
+        "accepted_at": "2026-12-04T02:45:15.125519",
         "accepted_by_id": 39,
         "accepted_by_name": "测试-监理员"
       },
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T06",
@@ -71,7 +71,7 @@
       "status": "PASS",
       "detail": "create=200 decline=200 status=canceled",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T07",
@@ -79,7 +79,7 @@
       "status": "PASS",
       "detail": "escalate=200 overdue=2",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T08",
@@ -87,7 +87,7 @@
       "status": "PASS",
       "detail": "start=待整改 respond=待复查 verify=已闭环",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T09",
@@ -95,15 +95,15 @@
       "status": "PASS",
       "detail": "submit=已提交 approve=400:请补全：验收单位及人员、人工确认的验收结 reject=200",
       "evidence": "",
-      "at": "02:24:38"
+      "at": "02:45:15"
     },
     {
       "id": "T10",
       "name": "runtime 单附件读图",
       "status": "PASS",
-      "detail": "status=200 kind=chat len=371",
-      "evidence": "附件只有一张现场照片（id=12），内容如下：\n\n- **文件**：2cb95a1719514ba0b3c3999d486880db_watermarked.jpg（约 289 KB，图片）\n- **水印信息**：项目为广东省中西医结合应急救治中心项目；施工区域为西楼十一层A区混凝土浇筑旁站；检查人陈宇文；拍摄时间 2026-09-29 20:03；地点为广州市南沙区·广东省中医院南沙医院（装修中",
-      "at": "02:24:59"
+      "detail": "status=200 kind=chat len=299",
+      "evidence": "附件只有一张现场照片（id=12）：\n\n- **文件**：2cb95a1719514ba0b3c3999d486880db_watermarked.jpg（约 289 KB，图片）\n- **水印信息**：项目为广东省中西医结合应急救治中心项目；施工区域为西楼十一层A区混凝土浇筑旁站；检查人陈宇文；拍摄时间 2026-09-29 20:03；地点为广州市南沙区·广东省中医院南沙\n- **画面内容**",
+      "at": "02:45:32"
     },
     {
       "id": "T11",
@@ -113,25 +113,43 @@
       "evidence": {
         "locators": [
           {
-            "type": "image",
-            "note": "水印：施工区域=西楼十一层A区混凝土浇筑旁站；检查人=陈宇文；拍摄时间=2026-09-29T20:03:00；地点=广州市南沙区·广东省中医院南沙"
+            "chars": "0-62",
+            "quote": "2026-12-03 混凝土浇筑旁站，坍落度 180mm，试块 3 组"
           },
           {
-            "type": "text",
-            "offset": "0-62",
-            "note": "2026-12-03 混凝土浇筑旁站，坍落度 180mm，试块 3 组；唯一标记 NN-PROBE-2211"
+            "field": "水印",
+            "quote": "施工区域：西楼十一层A区混凝土浇筑旁站；检查人：陈宇文；拍摄时间：2026-09-29T20:03:00；地点：广州市南沙区·广东省中医院南沙"
           }
         ]
       },
-      "at": "02:25:19"
+      "at": "02:46:03"
     },
     {
       "id": "T12",
       "name": "跨用户附件隔离",
       "status": "PASS",
       "detail": "status=200 kind=chat evidence=0",
-      "evidence": "我读不到这两个附件，无法整理旁站记录。\n\n本轮我按工具提示的可用 id 再次尝试读取 id=21、id=22，两次都返回“不在当前会话”，同时错误信息里又把 [21, 22] 列为可用附件——句柄自相矛盾，实际没有可读的附件内容。\n\n因此我没有拿到任何旁站要素（施工部位、日期、施工内容、施工单位、旁站人员、起止时间等），不能凭空生成一条旁站记录，也不会编造来源。\n\n请重新上传这两个附件到当前会话；",
-      "at": "02:25:27"
+      "evidence": "我仍然读不到这两个附件，无法整理旁站记录。\n\n情况说明：\n- 我按 id=21、id=22 分别调用了附件信息查看和正文读取，四次调用都返回“附件不在当前会话”，同时错误里又列出“当前可用附件 id=[21, 22]”，句柄自相矛盾，说明附件没有真正挂到本次会话上。\n- 因此我没有读到任何旁站内容：施工部位、日期、施工内容、施工单位、旁站人员、起止时间等全部缺失，无法生成记录，也无法说明来源。\n\n",
+      "at": "02:46:14"
+    },
+    {
+      "id": "T13",
+      "name": "Agent 按模板填满验收字段",
+      "status": "PASS",
+      "detail": "status=200 kind=action fields=7 record=504 acceptance_result=合格",
+      "evidence": {
+        "fields": {
+          "acceptance_type": "进场验收",
+          "section": "污水管道材料进场",
+          "acceptance_content": "污水管道材料进场验收，管材规格 DRCP-Ⅲ 1000*2000mm；验收依据 GB50268-2008",
+          "self_check_conclusion": "合格",
+          "supervision_conclusion": "合格",
+          "photo": "已拍摄存档",
+          "acceptance_participants": "中铁十二局 张三、李四"
+        },
+        "record_id": 504
+      },
+      "at": "02:46:24"
     }
   ]
 }

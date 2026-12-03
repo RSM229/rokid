@@ -127,11 +127,17 @@ def _create_imported_record(
     treatment = str(event.get("treatment") or "").strip()
     source = event.get("source") if isinstance(event.get("source"), dict) else {}
     raw_fields = event.get("fields")
-    fields = {
-        str(key): str(value).strip()
-        for key, value in (raw_fields.items() if isinstance(raw_fields, dict) else [])
-        if str(value).strip()
-    }
+    fields: dict[str, str] = {}
+    if isinstance(raw_fields, dict):
+        for key, value in raw_fields.items():
+            if isinstance(value, dict):
+                fields.update({
+                    str(inner_key): str(inner_value).strip()
+                    for inner_key, inner_value in value.items()
+                    if str(inner_value).strip()
+                })
+            elif str(value).strip():
+                fields[str(key)] = str(value).strip()
     content_json = {
         "import": {
             **source,
@@ -155,10 +161,12 @@ def _create_imported_record(
         "id", "record_type", "status", "creator_id", "project_id", "record_date",
         "inspection_start_time", "inspection_end_time", "created_at", "updated_at",
     }
+    field_column_aliases = {"supervision_conclusion": "acceptance_result"}
     column_names = set(WorkRecord.__table__.columns.keys())
     for key, value in fields.items():
-        if key in column_names and key not in skip_columns:
-            setattr(record, key, value)
+        column = field_column_aliases.get(key, key)
+        if column in column_names and column not in skip_columns:
+            setattr(record, column, value)
     if record_type == "旁站":
         record.station_project_name = project_name or None
         record.station_location = section
@@ -167,7 +175,12 @@ def _create_imported_record(
         record.station_content = content or None
         record.station_conclusion = treatment or None
     elif record_type == "验收":
-        record.acceptance_result = treatment or None
+        record.acceptance_result = str(
+            fields.get("acceptance_result")
+            or fields.get("supervision_conclusion")
+            or treatment
+            or ""
+        )[:32] or None
     db.add(record)
     return record
 

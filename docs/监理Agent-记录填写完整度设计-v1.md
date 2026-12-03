@@ -1,7 +1,7 @@
 # 监理 Agent 记录填写完整度设计（v1）
 
 日期：2026-12-04
-状态：设计稿 + 部分实现；模型自主填满效果 INCONCLUSIVE
+状态：设计稿；验收类型已定位根因并修复（record 503），其他类型待验证
 关联：`docs/监理工作记录-权限协作设计-v1.md`、`docs/监理Agent-测试与修复记录-2026-12-04.md`
 
 ---
@@ -127,3 +127,31 @@ record_field_template(record_type)
 - 覆盖度评测与 missing_fields 展示未实现。
 
 结论：**管线完成，效果 INCONCLUSIVE**；下一轮先做评测集与覆盖度指标，再决定提示词/工具策略，避免继续用硬拦截把 N:N 弄坏。
+
+---
+
+## 7. 2026-12-04 修复更新（验收类型已验证）
+
+三个根因已定位：
+
+1. `_available_schemas` 优先用 `agent_tools.openai_tool_schema(spec)`，提案 `ToolSpec.input_schema` 没有 `fields`；runtime 的 `_EXTRA_SCHEMAS` 未被使用 → 模型看不到字段入口。
+2. `validate_plan` 要求 `event.fields = {表单代码: {字段: 值}}`；runtime 传扁平 `{字段: 值}` → “事项专用字段格式无效”，模型反复重试。
+3. `_create_imported_record` 的验收分支用 `record.acceptance_result = treatment or None` 覆盖了 `supervision_conclusion` 映射 → 验收结论为空。
+
+修复：
+
+- 把 `fields` 加进真正发给模型的 `ToolSpec.input_schema`。
+- runtime 按 `record_field_spec.form_for_record_type()` 包成 `{form: fields}`。
+- 执行端解包嵌套/扁平 fields，并做 `supervision_conclusion → acceptance_result` 语义映射。
+- 验收结论优先从 fields 取值，不被空 treatment 覆盖。
+
+验证（field-test-11，plan 148）：
+
+- 模型调用 `record_field_template`；
+- proposal fields 含 `acceptance_type/section/acceptance_content/self_check_conclusion/supervision_conclusion/photo/acceptance_participants`；
+- `validate_plan` 通过；
+- record 503：`acceptance_result=合格`、`acceptance_participants=中铁十二局 张三、李四`、`content_json.fields` 全量；
+- 提交 503 只剩“先生成文书并完成必签项”，字段已完整。
+
+结论修正：**验收类型的字段填写已修复并验证**；仍需对巡视/旁站/见证等类型做同样覆盖度测试，不能直接外推。
+

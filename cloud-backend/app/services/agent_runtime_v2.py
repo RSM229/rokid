@@ -228,6 +228,10 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             for key, value in (raw_fields.items() if isinstance(raw_fields, dict) else [])
             if str(value).strip()
         }
+        from app.services import record_field_spec
+
+        form_code = record_field_spec.form_for_record_type(record_type) or ""
+        event_fields = {form_code: fields} if form_code and fields else {}
         evidence_ids: list[str] = []
         if ctx.attachment_ids:
             sources = item.get("sources")
@@ -270,7 +274,7 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             "record_type": record_type,
             "record_type_confirmed": record_type != "待定",
             "record_type_confidence": 0.9 if record_type != "待定" else 0.4,
-            "fields": fields,
+            "fields": event_fields,
             "entity_fields": {
                 **fields,
                 "section": section,
