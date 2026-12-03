@@ -1433,6 +1433,81 @@ Page(themed({
     }
   },
 
+  async startRectification() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    const modal = await wx.showModal({
+      title: '发起整改',
+      editable: true,
+      placeholderText: '填写整改要求',
+      content: '',
+    } as any) as any
+    if (!modal.confirm) return
+    const requirement = String(modal.content || '').trim()
+    if (!requirement) return
+    const user = session.getUser() as any
+    try {
+      await request(`/work-record/${detail.id}/rectification`, {
+        method: 'POST',
+        data: { requirement, assignee_id: Number(user?.id || 0) },
+      })
+      wx.showToast({ title: '已发起整改', icon: 'success' })
+      await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+    } catch (error) {
+      wx.showModal({ title: '发起整改失败', content: (error as Error).message, showCancel: false })
+    }
+  },
+  async respondRectification() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    const modal = await wx.showModal({
+      title: '回复整改',
+      editable: true,
+      placeholderText: '说明整改完成情况',
+      content: '',
+    } as any) as any
+    if (!modal.confirm) return
+    const note = String(modal.content || '').trim()
+    if (!note) return
+    try {
+      await request(`/work-record/${detail.id}/rectification/respond`, {
+        method: 'POST',
+        data: { note, image_urls: [] },
+      })
+      wx.showToast({ title: '已提交，等待复查', icon: 'success' })
+      await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+    } catch (error) {
+      wx.showModal({ title: '回复失败', content: (error as Error).message, showCancel: false })
+    }
+  },
+  verifyRectification() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    wx.showActionSheet({
+      itemList: ['合格（闭环）', '不合格（继续整改）'],
+      success: async (res) => {
+        const result = res.tapIndex === 0 ? '合格' : '不合格'
+        const modal = await wx.showModal({
+          title: `复查${result}`,
+          editable: true,
+          placeholderText: '复查意见（可选）',
+          content: '',
+        } as any) as any
+        if (!modal.confirm) return
+        try {
+          await request(`/work-record/${detail.id}/rectification/verify`, {
+            method: 'POST',
+            data: { result, note: String(modal.content || '').trim() },
+          })
+          wx.showToast({ title: result === '合格' ? '整改已闭环' : '已退回继续整改', icon: 'success' })
+          await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+        } catch (error) {
+          wx.showModal({ title: '复查失败', content: (error as Error).message, showCancel: false })
+        }
+      },
+    })
+  },
+
   openCollaboration() {
     if (this.data.detailType !== 'record' || !this.data.detail.id) return
     wx.navigateTo({ url: `/pages/todo/compose?type=work_record&id=${this.data.detail.id}` })

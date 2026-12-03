@@ -310,6 +310,12 @@
         <button class="doc-btn" bindtap="openTypeModal">修改记录类型</button>
       </view>
 
+      <view wx:if="{{detailType === 'record'}}" class="doc-btn-row">
+        <button wx:if="{{!detail.content_json || !detail.content_json.rectification || detail.content_json.rectification.status === '已闭环'}}" class="doc-btn ghost" bindtap="startRectification">发起整改</button>
+        <button wx:if="{{detail.content_json && detail.content_json.rectification && (detail.content_json.rectification.status === '待整改' || detail.content_json.rectification.status === '整改中')}}" class="doc-btn ghost" bindtap="respondRectification">回复整改</button>
+        <button wx:if="{{detail.content_json && detail.content_json.rectification && detail.content_json.rectification.status === '待复查'}}" class="doc-btn ghost" bindtap="verifyRectification">复查整改</button>
+      </view>
+
       <!-- 🔴 2026-11-17 改：去掉"按需选表式"折叠区 → 用户点"生成文书"按钮，
            后端 effective_record_form_code() 自动判断：工程类型（房建/市政）+ 记录类型 + 是否危大 → 对应表式 -->
       <view class="doc-btn-row">
