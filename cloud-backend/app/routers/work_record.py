@@ -449,19 +449,8 @@ async def create_work_record_with_photos(
         "other": "待定",
         "待定": "待定",
     }
-    permission_map = {
-        "inspection": "inspection",
-        "acceptance": "acceptance",
-        "witness": "witness",
-        "station": "station",
-        "other": None,
-        "待定": None,
-    }
     if record_type not in type_map:
         raise HTTPException(400, "不支持的工作记录类型")
-    required_permission = permission_map[record_type]
-    if required_permission and not user.has_permission(required_permission):
-        raise HTTPException(403, "当前角色无权创建该类工作记录")
     if len(photos) > 9:
         raise HTTPException(400, "现场照片最多上传 9 张")
     try:
