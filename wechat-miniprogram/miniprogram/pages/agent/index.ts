@@ -1,6 +1,6 @@
 import { request, abortableRequest } from '../../services/request'
 import { progressEventView, progressScalar, type AgentProgressEventView } from '../../services/agent-progress'
-import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS } from '../../constants/agent'
+import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
 import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
@@ -37,7 +37,7 @@ let activeProgressSequence = 0
 let activeProgressPollInFlight = false
 /** 进度轮询遇到 404/403 的宽限期：新建轮次的首个 GET 可能早于 POST 建追踪（竞态），
  *  追踪会在毫秒级出现，故仅在「已开始超过该时长仍 404/403」才判定失效并停轮询。 */
-const PROGRESS_404_GRACE_MS = 8000
+const PROGRESS_404_GRACE_MS = AGENT_PROGRESS_404_GRACE_MS
 
 /** 对话时间戳：完整长格式「YYYY-MM-DD HH:mm:ss」（2026-11-03 确认）。 */
 function formatMessageTime(value?: string | number | Date): string {
@@ -1259,13 +1259,13 @@ Page(themed({
     void this.pollAgentProgress(requestId)
     progressPollTimer = setInterval(() => {
       if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
-    }, 1200) as unknown as number
+    }, AGENT_PROGRESS_POLL_INTERVAL_MS) as unknown as number
     progressClockTimer = setInterval(() => {
       const startedAt = this.data.messages.find(message => message.progressRequestId === requestId)?.progressStartedAt || Date.now()
       this.updateAgentProgressMessage(requestId, message => ({
         ...message, progressElapsedSeconds: Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
       }))
-    }, 1000) as unknown as number
+    }, AGENT_PROGRESS_CLOCK_INTERVAL_MS) as unknown as number
   },
 
   stopAgentProgressTimers() {
@@ -1314,7 +1314,7 @@ Page(themed({
    * 用 progressStartedAt 做新鲜度判断，超过 3 分钟的直接标记结束、不发起轮询。
    */
   async resumeAgentProgress() {
-    const FRESH_MS = 3 * 60 * 1000
+    const FRESH_MS = AGENT_PROGRESS_RESUME_FRESH_MS
     const pick = (message: Message) =>
       message.progressRequestId && !message.progressTerminal ? message : null
     const candidate = this.data.loading
