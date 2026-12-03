@@ -1,0 +1,34 @@
+<view class="page">
+  <view class="section">
+    <view class="label">整改要求</view>
+    <textarea class="textarea" placeholder="填写需要整改的问题与要求" value="{{requirement}}" bindinput="onRequirement" maxlength="1000" />
+  </view>
+
+  <view class="section">
+    <view class="label">整改期限（可选）</view>
+    <input class="input" placeholder="YYYY-MM-DD，例如 2026-12-08" value="{{deadline}}" bindinput="onDeadline" maxlength="10" />
+  </view>
+
+  <view class="section">
+    <view class="label">整改责任人</view>
+    <input class="input" placeholder="搜索姓名或岗位" value="{{keyword}}" bindinput="onKeyword" />
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载项目成员…</view>
+  <view wx:elif="{{!filtered.length}}" class="empty">没有匹配的项目成员</view>
+  <scroll-view wx:else scroll-y class="member-list">
+    <view
+      wx:for="{{filtered}}"
+      wx:key="id"
+      class="member {{item.id === selectedId ? 'selected' : ''}}"
+      data-id="{{item.id}}"
+      bindtap="selectMember"
+    >
+      <text class="member-name">{{item.real_name || '未命名'}}</text>
+      <text class="member-role">{{item.role || ''}}</text>
+      <text wx:if="{{item.id === selectedId}}" class="check">✓</text>
+    </view>
+  </scroll-view>
+
+  <button class="submit" bindtap="submit" loading="{{submitting}}" disabled="{{submitting || !requirement || !selectedId}}">提交整改</button>
+</view>

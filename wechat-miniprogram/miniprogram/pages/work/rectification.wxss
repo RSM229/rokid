@@ -1,0 +1,71 @@
+.page {
+  padding: 24rpx;
+  padding-bottom: 160rpx;
+  background: #f6f7f9;
+  min-height: 100vh;
+}
+.section {
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+.label {
+  font-size: 28rpx;
+  color: #333;
+  font-weight: 600;
+  margin-bottom: 12rpx;
+}
+.textarea, .input {
+  width: 100%;
+  font-size: 28rpx;
+  color: #222;
+}
+.textarea {
+  height: 160rpx;
+}
+.member-list {
+  background: #fff;
+  border-radius: 16rpx;
+  max-height: 560rpx;
+  margin-bottom: 20rpx;
+}
+.member {
+  display: flex;
+  align-items: center;
+  padding: 22rpx 24rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+}
+.member.selected {
+  background: #eef6ff;
+}
+.member-name {
+  flex: 1;
+  font-size: 28rpx;
+  color: #222;
+}
+.member-role {
+  font-size: 24rpx;
+  color: #888;
+  margin-right: 12rpx;
+}
+.check {
+  color: #1677ff;
+  font-weight: 700;
+}
+.empty {
+  padding: 40rpx;
+  text-align: center;
+  color: #999;
+  background: #fff;
+  border-radius: 16rpx;
+}
+.submit {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: 24rpx;
+  background: #1677ff;
+  color: #fff;
+  border-radius: 16rpx;
+}

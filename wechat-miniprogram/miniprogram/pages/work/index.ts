@@ -440,6 +440,15 @@ Page(themed({
     }
   },
 
+  onShow() {
+    const detail = this.data.detail
+    if (this.data.showDetail && detail && detail.id && this.data.detailType === 'record') {
+      void this.openDetail({
+        currentTarget: { dataset: { type: 'record', id: detail.id } },
+      } as unknown as WechatMiniprogram.TouchEvent)
+    }
+  },
+
   onPullDownRefresh() {
     this.load().finally(() => wx.stopPullDownRefresh())
   },
@@ -1434,60 +1443,10 @@ Page(themed({
     }
   },
 
-  async startRectification() {
+  startRectification() {
     const detail = this.data.detail
     if (!detail || !detail.id) return
-    const modal = await wx.showModal({
-      title: '发起整改',
-      editable: true,
-      placeholderText: '填写整改要求',
-      content: '',
-    } as any) as any
-    if (!modal.confirm) return
-    const requirement = String(modal.content || '').trim()
-    if (!requirement) return
-    const user = session.getUser() as any
-    let members: Array<{ id: number; real_name?: string }> = []
-    try {
-      members = await request<Array<{ id: number; real_name?: string }>>('/collaboration/members')
-    } catch { /* 成员加载失败时仍可指派给自己 */ }
-    const options = [
-      { id: Number(user?.id || 0), name: '我自己' },
-      ...members
-        .filter(m => Number(m.id) !== Number(user?.id))
-        .slice(0, 5)
-        .map(m => ({ id: Number(m.id), name: String(m.real_name || `成员${m.id}`) })),
-    ]
-    const chosen = await new Promise<number>((resolve) => {
-      wx.showActionSheet({
-        itemList: options.map(o => o.name),
-        success: (res) => resolve(res.tapIndex),
-        fail: () => resolve(-1),
-      })
-    })
-    if (chosen < 0 || !options[chosen]) return
-    const assignee = options[chosen]
-    const deadlineModal = await wx.showModal({
-      title: '整改期限（可选）',
-      editable: true,
-      placeholderText: 'YYYY-MM-DD',
-      content: '',
-    } as any) as any
-    const deadline = deadlineModal.confirm ? String(deadlineModal.content || '').trim() : ''
-    if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
-      wx.showModal({ title: '期限格式错误', content: '请使用 YYYY-MM-DD，例如 2026-12-08', showCancel: false })
-      return
-    }
-    try {
-      await request(`/work-record/${detail.id}/rectification`, {
-        method: 'POST',
-        data: { requirement, assignee_id: assignee.id, deadline },
-      })
-      wx.showToast({ title: '已发起整改', icon: 'success' })
-      await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
-    } catch (error) {
-      wx.showModal({ title: '发起整改失败', content: (error as Error).message, showCancel: false })
-    }
+    wx.navigateTo({ url: `/pages/work/rectification?id=${detail.id}` })
   },
   async respondRectification() {
     const detail = this.data.detail
