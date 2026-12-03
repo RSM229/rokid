@@ -222,6 +222,14 @@ record_field_template(record_type)
 
 结论：**四类核心记录端到端闭环全部验证**。
 
+### 7.7 自动化套件与波动
+
+- `scripts/records_e2e_suite.py` 首轮 3/4：验收在签认阶段缺 `acceptance_participants`（模型漏填，record 521）。
+- 定向重跑 record 525/doc 484 闭环（submit/approve/archive 200）。
+- 提示词新增：验收即使有照片也必须填 `acceptance_participants`；巡视 `inspector`；见证 `sampler`。
+- 结论：链路可闭环，但模型输出有波动；需要保留失败重跑与覆盖度观测。
+
+
 
 
 

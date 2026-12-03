@@ -60,6 +60,7 @@ _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的�
 16. 验收示例（仅示范字段形态，值必须来自材料）：fields={"acceptance_type":"进场验收","section":"污水管道材料进场","acceptance_participants":"中铁十二局 张三、李四","supervision_conclusion":"合格","acceptance_content":"管材规格/外观/数量核对","self_check_conclusion":"合格","photo":"已拍摄存档"}；项目名称/编号/日期不要放进追问。
 17. 模板返回的 required_ask 字段必须全部出现在 fields 里：材料写了就填对应值，确实没写才 ask_user；不能静默省略。
 18. 旁站示例（仅示范字段形态）：fields={"section":"西楼十一层A区","station_process":"混凝土浇筑","start_time":"2026-12-04 20:00","end_time":"2026-12-04 22:30","worker_count":"8","material_info":"C30混凝土，坍落度180mm","qa_onsite":"是","supervision":"质检员、安全员、施工员均到岗，浇筑过程正常","content":"混凝土浇筑及振捣，无异常","problems":"无"}。
+19. 验收记录即使有照片证据，也必须填 acceptance_participants（验收单位及人员）；不能因为有照片就省略该字段。巡视必须填 inspector，见证必须填 sampler。
 """
 
 

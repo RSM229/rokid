@@ -1,0 +1,121 @@
+{
+  "summary": "3/4",
+  "records": [
+    {
+      "name": "验收（带照片）",
+      "status": "FAIL",
+      "stage": "signoff",
+      "detail": "[{\"slot\": \"acceptor\", \"mode\": 200, \"sign\": 400, \"detail\": \"请补全文书：验收单位及人员\"}]",
+      "conversation": "e2e-验收-1796328350",
+      "kind": "验收",
+      "attachment_id": 31,
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 521,
+      "doc": {
+        "status": 200,
+        "doc_id": 480,
+        "form_code": "acceptance_record",
+        "detail": null
+      }
+    },
+    {
+      "name": "旁站（市政）",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=481 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "inspector",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-旁站-1796328360",
+      "kind": "旁站",
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 522,
+      "doc": {
+        "status": 200,
+        "doc_id": 481,
+        "form_code": "shijian_9_pangzhan",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    },
+    {
+      "name": "巡视（市政）",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=482 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "inspector",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-巡视-1796328367",
+      "kind": "巡视",
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 523,
+      "doc": {
+        "status": 200,
+        "doc_id": 482,
+        "form_code": "shijian_11_xunshi",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    },
+    {
+      "name": "见证",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=483 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "inspector",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-见证-1796328372",
+      "kind": "见证",
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 524,
+      "doc": {
+        "status": 200,
+        "doc_id": 483,
+        "form_code": "witness_record",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    }
+  ]
+}
