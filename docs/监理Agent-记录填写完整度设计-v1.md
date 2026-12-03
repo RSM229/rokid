@@ -155,3 +155,15 @@ record_field_template(record_type)
 
 结论修正：**验收类型的字段填写已修复并验证**；仍需对巡视/旁站/见证等类型做同样覆盖度测试，不能直接外推。
 
+### 7.1 旁站验证（record 507）
+
+- 模型填 9 个字段；执行成功。
+- `station_process=混凝土浇筑`、`station_start_time=20:00`、`station_end_time=22:30`、`worker_count=8`。
+- 修复：
+  - `worker_count` 字符串提取数字，避免写 Integer 列 500；
+  - 旁站分支优先用 fields 的 start/end，不再被空 event 值覆盖；
+  - 中文时间 `YYYY年M月D日H时M分` 归一化。
+
+验收 + 旁站已验证；巡视/见证待测。
+
+

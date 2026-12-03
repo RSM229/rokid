@@ -161,17 +161,38 @@ def _create_imported_record(
         "id", "record_type", "status", "creator_id", "project_id", "record_date",
         "inspection_start_time", "inspection_end_time", "created_at", "updated_at",
     }
-    field_column_aliases = {"supervision_conclusion": "acceptance_result"}
+    field_column_aliases = {
+        "supervision_conclusion": "acceptance_result",
+        "start_time": "station_start_time",
+        "end_time": "station_end_time",
+        "material_name": "witness_material_name",
+        "material_spec": "witness_material_spec",
+        "quantity": "witness_quantity",
+        "unit": "witness_unit",
+    }
     column_names = set(WorkRecord.__table__.columns.keys())
     for key, value in fields.items():
         column = field_column_aliases.get(key, key)
-        if column in column_names and column not in skip_columns:
+        if column not in column_names or column in skip_columns:
+            continue
+        if column in {"station_start_time", "station_end_time"}:
+            parsed = parse_local_datetime(value, date_text)
+            if parsed is not None:
+                setattr(record, column, parsed)
+        elif column == "worker_count":
+            digits = "".join(ch for ch in str(value) if ch.isdigit())
+            if digits:
+                setattr(record, column, int(digits))
+        else:
             setattr(record, column, value)
     if record_type == "旁站":
+        station_start = parse_local_datetime(fields.get("start_time"), date_text) or start
+        station_end = parse_local_datetime(fields.get("end_time"), date_text) or end
         record.station_project_name = project_name or None
         record.station_location = section
-        record.station_start_time = start
-        record.station_end_time = end
+        record.station_start_time = station_start
+        record.station_end_time = station_end
+        record.station_process = str(fields.get("station_process") or "").strip() or record.station_process
         record.station_content = content or None
         record.station_conclusion = treatment or None
     elif record_type == "验收":
