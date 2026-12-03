@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.agent_session_event import AgentSessionEvent
 
 SURFACE_TYPES = {"user/message", "assistant/message", "tool/result"}
@@ -183,9 +184,9 @@ def derive_messages(events: list[AgentSessionEvent], limit: int = 40) -> list[di
     return derive_history(events, limit=limit)
 
 
-COMPACT_EVENT_THRESHOLD = 80
-COMPACT_CHAR_THRESHOLD = 12000
-COMPACT_SUMMARY_CHARS = 1800
+COMPACT_EVENT_THRESHOLD = settings.agent_runtime_compact_events
+COMPACT_CHAR_THRESHOLD = settings.agent_runtime_compact_chars
+COMPACT_SUMMARY_CHARS = settings.agent_runtime_compact_summary_chars
 
 
 def needs_compact(

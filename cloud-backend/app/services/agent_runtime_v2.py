@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
 from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway
@@ -24,18 +25,15 @@ from app.services import agent_attachment_service, agent_session_events, agent_t
 logger = logging.getLogger(__name__)
 
 # 安全上限，不是语义终止条件；语义终止由“无 tool call / concluded / ask / proposal”决定。
-MAX_TOOL_CALLS = 32
-MAX_WALL_SECONDS = 300
+MAX_TOOL_CALLS = settings.agent_runtime_max_tool_calls
+MAX_WALL_SECONDS = settings.agent_runtime_max_wall_seconds
 
-# 只读工具：可用独立 session 并行；写/提案工具必须独占主 session。
-READ_CONCURRENCY = {
-    "attachment_describe", "attachment_read_text", "attachment_read_table",
-    "attachment_view_image", "attachment_search",
-    "session_search", "session_get",
-    "query_work_records", "query_documents", "query_regulation", "query_hazards",
+# 只读/提案工具集合由 ToolSpec 元数据派生，避免在 runtime 里重复维护工具名清单。
+READ_CONCURRENCY = {spec.name for spec in agent_tools.TOOLS if spec.concurrency_safe}
+PROPOSAL_TOOLS = {
+    spec.name for spec in agent_tools.TOOLS
+    if spec.risk == "write" and spec.name.startswith("proposal_")
 }
-
-PROPOSAL_TOOLS = {"proposal_create_work_records", "proposal_create_hazard"}
 
 V2_TOOLS = READ_CONCURRENCY | PROPOSAL_TOOLS | {"ask_user", "final"}
 

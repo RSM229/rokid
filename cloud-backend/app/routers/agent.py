@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
 
+from app.config import settings
 from app.db import get_db, async_session
 from app.models.user import Project, User
 from app.models.work_record import WorkRecord, WorkRecordType, WorkRecordStatus
@@ -77,7 +78,7 @@ _STREAM_META: contextvars.ContextVar = contextvars.ContextVar(
     "agent_stream_meta", default=None
 )
 
-_REASONING_SAVE_LIMIT = 12000
+_REASONING_SAVE_LIMIT = settings.agent_reasoning_save_limit
 
 
 def _new_stream_meta() -> dict[str, Any]:
