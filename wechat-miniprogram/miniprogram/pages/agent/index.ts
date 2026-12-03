@@ -1,6 +1,7 @@
 import { request, abortableRequest } from '../../services/request'
 import { progressEventView, progressScalar, type AgentProgressEventView } from '../../services/agent-progress'
 import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
+import { confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
 import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
@@ -1787,9 +1788,9 @@ Page(themed({
       })
       const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
-        .filter(a => a.url).map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+        .filter(a => a.url).map(a => ({ label: a.label, command: navigateCommand(a.url) }))
       if (result.proposal?.id) {
-        actions.push({ label: '确认创建隐患', command: `confirm-proposal:${result.proposal.id}` })
+        actions.push({ label: '确认创建隐患', command: confirmProposalCommand(result.proposal.id) })
       }
       const assistant: Message = {
         role: 'assistant', text: result.reply || '附件已读完', cards, actions,
@@ -3699,7 +3700,7 @@ Page(themed({
       : (result.card ? [result.card] : [])
     const actions: { label: string; command: string }[] = (result.actions || [])
       .filter(a => a.url)
-      .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+      .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
     if (result.undo) {
       actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
     }
@@ -4510,8 +4511,8 @@ Page(themed({
         role: 'assistant',
         text: `✅ 已生成文书《${res.title}》，并归档到「我的资料库 / 项目文件夹 / 工作记录与表单」；可在资料库中查看、签认并导出 PDF / Word。`,
         actions: [
-          { label: '查看文书', command: `navigate:/pages/documents/detail?id=${res.doc_id}` },
-          ...(archiveKbId ? [{ label: '打开我的资料库', command: `navigate:/pages/kb/detail?id=${archiveKbId}` }] : []),
+          { label: '查看文书', command: navigateCommand(`/pages/documents/detail?id=${res.doc_id}`) },
+          ...(archiveKbId ? [{ label: '打开我的资料库', command: navigateCommand(`/pages/kb/detail?id=${archiveKbId}`) }] : []),
         ],
       })
     } catch (error) {
@@ -4582,7 +4583,7 @@ Page(themed({
         : (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url)
-        .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+        .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
       if (result.undo) {
         actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
       }
@@ -4706,7 +4707,7 @@ Page(themed({
         : (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url)
-        .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+        .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
       if (result.undo) {
         actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
       }
@@ -4751,12 +4752,13 @@ Page(themed({
       return
     }
     // 智能体回执：导航到系统页面 / 撤销刚创建的对象
-    if (command.startsWith('navigate:')) {
-      this.openAgentPage(command.slice('navigate:'.length))
+    const agentCommand = parseAgentCommand(command)
+    if (agentCommand?.kind === 'navigate') {
+      this.openAgentPage(agentCommand.url)
       return
     }
-    if (command.startsWith('confirm-proposal:')) {
-      const id = Number(command.split(':')[1] || 0)
+    if (agentCommand?.kind === 'confirm-proposal') {
+      const id = agentCommand.id
       if (id) {
         wx.showLoading({ title: '确认中...', mask: true })
         request<any>(`/agent/proposals/${id}/confirm`, { method: 'POST', data: {}, timeout: AGENT_LONG_TIMEOUT_MS })

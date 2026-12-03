@@ -1,0 +1,37 @@
+/**
+ * 小程序 Agent 回执动作命令协议。
+ *
+ * 后端 actions 里的「点击跳页 / 确认提案」在聊天 UI 中统一用字符串指令表达：
+ *   - navigate:<url>
+ *   - confirm-proposal:<id>
+ *
+ * 之前这些前缀散落在 pages/agent/index.ts 的多个 map/startsWith 分支里；
+ * 集中到这里，页面只负责调用构造函数与解析器。
+ */
+export const NAVIGATE_PREFIX = 'navigate:'
+export const CONFIRM_PROPOSAL_PREFIX = 'confirm-proposal:'
+
+export function navigateCommand(url: string | undefined | null): string {
+  return `${NAVIGATE_PREFIX}${url || ''}`
+}
+
+export function confirmProposalCommand(id: number | string): string {
+  return `${CONFIRM_PROPOSAL_PREFIX}${id}`
+}
+
+export type AgentCommand =
+  | { kind: 'navigate'; url: string }
+  | { kind: 'confirm-proposal'; id: number }
+  | null
+
+export function parseAgentCommand(command: string): AgentCommand {
+  if (command.startsWith(NAVIGATE_PREFIX)) {
+    const url = command.slice(NAVIGATE_PREFIX.length).trim()
+    return url ? { kind: 'navigate', url } : null
+  }
+  if (command.startsWith(CONFIRM_PROPOSAL_PREFIX)) {
+    const id = Number(command.slice(CONFIRM_PROPOSAL_PREFIX.length))
+    return Number.isFinite(id) && id > 0 ? { kind: 'confirm-proposal', id } : null
+  }
+  return null
+}
