@@ -229,6 +229,19 @@ record_field_template(record_type)
 - 提示词新增：验收即使有照片也必须填 `acceptance_participants`；巡视 `inspector`；见证 `sampler`。
 - 结论：链路可闭环，但模型输出有波动；需要保留失败重跑与覆盖度观测。
 
+### 7.8 第二轮回归 4/4
+
+规则 19 部署后重跑四类套件：
+
+| 类型 | record | doc |
+|---|---|---|
+| 验收 | 526 | 485 |
+| 旁站 | 527 | 486 |
+| 巡视 | 528 | 487 |
+| 见证 | 529 | 488 |
+
+全部 submit/approve/archive 200。首轮验收漏 participants 的问题未复现；仍需持续回归观测，不能把单次 PASS 当稳定。
+
 
 
 
