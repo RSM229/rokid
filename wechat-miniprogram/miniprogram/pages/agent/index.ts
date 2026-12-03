@@ -34,6 +34,8 @@ interface AgentProgressTraceResponse {
 
 let progressPollTimer: number | null = null
 let progressClockTimer: number | null = null
+/** runtime 附件接口可用性缓存：生产后端未部署 /agent/runtime/chat 时回退 legacy，只探测一次。 */
+let runtimeAttachmentsAvailable: boolean | null = null
 /** 用户主动「新建对话」后，页面重建时不要自动把上一次会话拉回来（2026-11-27 实测）。 */
 let skipRestoreOnce = false
 let progressWriteQueue: Promise<void> = Promise.resolve()
@@ -1835,6 +1837,9 @@ Page(themed({
 
   /** 多附件识别：先读水印，再交视觉模型逐张识别，文件交文档解析 */
   async sendAttachments(items: Attachment[], note: string) {
+    if (runtimeAttachmentsAvailable === false) {
+      return this.sendAttachmentsLegacy(items, note)
+    }
     return this.sendRuntimeAttachments(items, note)
   },
 
@@ -1903,9 +1908,20 @@ Page(themed({
         assistant.reviewProgress = this.reviewProgress(plan)
       }
       this.setData({ messages: [...messages, assistant] })
+      runtimeAttachmentsAvailable = true
       await this.finishAgentProgress(requestId, result.review_plan || result.proposal ? 'waiting' : 'completed',
         result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
     } catch (error) {
+      const statusCode = (error as { statusCode?: number }).statusCode
+      if ((statusCode === 404 || statusCode === 405) && runtimeAttachmentsAvailable !== false) {
+        // 生产后端还没部署 runtime 附件接口：标记不可用并回退 legacy，避免每次附件都 404。
+        runtimeAttachmentsAvailable = false
+        await this.finishAgentProgress(requestId, 'skipped', 'runtime 附件接口不可用，回退旧链路', {
+          error: (error as Error).message,
+        })
+        this.setData({ messages: messages.slice(0, -1), loading: false })
+        return this.sendAttachmentsLegacy(items, note)
+      }
       this.setData({ messages: [...messages, {
         role: 'assistant', text: `附件处理失败：${(error as Error).message}`,
         timeText: formatMessageTime(),
