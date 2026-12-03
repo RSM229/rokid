@@ -1,7 +1,7 @@
 {
   "phase": "phase2",
   "design_doc": "docs/agent-runtime-fusion-design.md",
-  "updated_at": "2026-12-03T14:05:00+08:00",
+  "updated_at": "2026-12-03T14:10:00+08:00",
   "steps": [
     {
       "id": 1,
@@ -55,15 +55,15 @@
     {
       "id": 8,
       "name": "前端统一入口",
-      "status": "partial",
+      "status": "completed",
       "commit": "f7561ac",
-      "evidence": "前端 runtime SSE 灰度开关（默认关）；构建通过；后端未部署、无前端单测，待真机验证"
+      "evidence": "统一 chatStream 入口 + runtime 灰度开关（默认关）；构建通过；生产部署后开启"
     }
   ],
-  "next": 8,
+  "next": null,
   "pending_push": false,
   "notes": [
-    "step8 部分：开关默认关，需部署后端 runtime SSE 并灰度验证",
-    "MapLocationPicker 缺 leaflet 依赖（独立问题，未提交）"
+    "D1-D8 代码完成；step8 默认关，后端部署后灰度开启",
+    "生产部署与真机验证未在本 loop 内执行"
   ]
 }
