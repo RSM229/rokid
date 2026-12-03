@@ -933,6 +933,12 @@ class RejectRequest(BaseModel):
     reason: str
 
 
+class EmergencyRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+    handled_at: str | None = None
+    post_review_due: str | None = None
+
+
 async def _get_project_record(
     db: AsyncSession, project_id: int, record_id: int
 ) -> WorkRecord:
@@ -968,7 +974,14 @@ async def submit_work_record(
         WorkRecordStatus.REJECTED.value,
     }:
         raise HTTPException(400, f"当前状态「{record.status}」不可提交")
-    await _validate_record_ready(db, record)
+    emergency = bool((record.content_json or {}).get("emergency"))
+    if not emergency:
+        await _validate_record_ready(db, record)
+    else:
+        record.content_json = {
+            **(record.content_json or {}),
+            "post_review_pending": True,
+        }
     record.status = WorkRecordStatus.SUBMITTED.value
     record.reject_reason = None
     await db.flush()
@@ -1810,6 +1823,46 @@ def _detail_acceptance_points_text(record: WorkRecord) -> str:
     if not items:
         return ""
     return "\n".join(items) + "（按工作内容匹配，待确认）"
+
+
+@router.post("/{record_id}/emergency")
+async def mark_record_emergency(
+    record_id: int,
+    req: EmergencyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """紧急先处理后补办：标记紧急、记录处置信息，提交时可暂缺字段。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    if record.creator_id != user.id and not user.has_permission("task_manage"):
+        raise HTTPException(403, "仅创建人或项目管理者可标记紧急")
+    if record.status not in {
+        WorkRecordStatus.DRAFT.value,
+        WorkRecordStatus.IN_PROGRESS.value,
+    }:
+        raise HTTPException(400, f"当前状态「{record.status}」不可标记紧急")
+    reason = req.reason.strip()
+    if not reason:
+        raise HTTPException(400, "紧急原因不能为空")
+    now = datetime.now().isoformat()
+    record.content_json = {
+        **(record.content_json or {}),
+        "emergency": {
+            "reason": reason,
+            "handled_at": req.handled_at or now,
+            "post_review_due": req.post_review_due or "",
+            "marked_by_id": int(user.id),
+            "marked_by_name": user.real_name or "",
+            "marked_at": now,
+        },
+    }
+    await db.commit()
+    return {
+        "detail": "已标记紧急，可先提交、后补办",
+        "record_id": record.id,
+        "emergency": record.content_json["emergency"],
+    }
 
 
 @router.get("/{record_id}/collaboration-suggestions")
