@@ -1,7 +1,7 @@
 import { request, abortableRequest } from '../../services/request'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
-import { confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
+import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
 import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
@@ -769,7 +769,7 @@ Page(themed({
       { icon: 'ic-mic', text: '说一句，记一条现场工作', command: '工作记录', needProject: true },
       { icon: 'ic-book', text: '查规范、问施工要求', command: '知识库', needProject: false },
       { icon: 'ic-camera', text: '拍照识别安全隐患', command: 'hazard-capture', needProject: true },
-      { icon: 'ic-doc', text: '加入项目（填邀请码）', command: 'join-project', needProject: false, onlyNoProject: true },
+      { icon: 'ic-doc', text: '加入项目（填邀请码）', command: JOIN_PROJECT_COMMAND, needProject: false, onlyNoProject: true },
     ] as { icon: string; text: string; command: string; needProject: boolean; onlyNoProject?: boolean }[],
     /** 实际渲染的快捷动作：无项目时写业务的卡**降级展示**（加后缀、点击引导
      *  加项目），读类的照常，并补一个「加入项目」入口——入口可见性 ≠ 权限。 */
@@ -4733,12 +4733,12 @@ Page(themed({
   /** 空态建议按钮：一律在当前聊天框内引导用户完成，不跳转到其它页面 */
   handleActionTap(event: WechatMiniprogram.TouchEvent) {
     const command = event.currentTarget.dataset.command as string
-    if (command === 'show-form') {
+    if (command === SHOW_FORM_COMMAND) {
       this.setData({ input: '' })
       return
     }
     // 🔴 无项目用户的「加入项目」快捷入口：直接去 join-project 页填邀请码
-    if (command === 'join-project') {
+    if (command === JOIN_PROJECT_COMMAND) {
       wx.navigateTo({ url: '/pages/join-project/index' })
       return
     }
@@ -4758,53 +4758,53 @@ Page(themed({
       }
       return
     }
-    if (command.startsWith('agent-undo:')) {
+    if (command.startsWith(AGENT_UNDO_PREFIX)) {
       const [, entity, id] = command.split(':')
       void this.undoTabCreated(entity, Number(id))
       return
     }
     // 智能体追问的快速候选值：直连 agent 链路（不经 matchCommand，避免「巡视」被当成跳页指令）
-    if (command.startsWith('agent-chip:')) {
-      const value = command.slice('agent-chip:'.length)
+    if (command.startsWith(AGENT_CHIP_PREFIX)) {
+      const value = commandValue(command, AGENT_CHIP_PREFIX)
       if (!value || this.data.loading) return
       this.handleLlmChat(value, { role: 'user', text: value, timeText: formatMessageTime() })
       return
     }
     // 工作记录卡「补充照片」：选图 → /media/images 挂到该记录
-    if (command.startsWith('attach-photo:')) {
-      const recordId = Number(command.slice('attach-photo:'.length))
+    if (command.startsWith(ATTACH_PHOTO_PREFIX)) {
+      const recordId = Number(commandValue(command, ATTACH_PHOTO_PREFIX))
       if (recordId) void this.attachPhotoToRecord(recordId)
       return
     }
     // 工作记录卡「生成文书」：渲染省统表文书并同步到我的资料库
-    if (command.startsWith('gen-doc:')) {
-      const recordId = Number(command.slice('gen-doc:'.length))
+    if (command.startsWith(GEN_DOC_PREFIX)) {
+      const recordId = Number(commandValue(command, GEN_DOC_PREFIX))
       if (recordId) void this.generateDocFromRecord(recordId)
       return
     }
     // 工作记录：点选字段候选值 / 选择自己填写 / 补拍照片
-    if (command.startsWith('work-field-manual:')) {
+    if (command.startsWith(WORK_FIELD_MANUAL_PREFIX)) {
       const field = command.split(':')[1]
       const label = this.data.workMissing.find(m => m.field === field)?.label || field
       this.setData({ input: '', canSend: false })
       this.addMessage({ role: 'assistant', text: `请在下方输入框填写「${label}」，或按住麦克风说一句，我会自动带上。` })
       return
     }
-    if (command.startsWith('work-field:')) {
+    if (command.startsWith(WORK_FIELD_PREFIX)) {
       this.fillWorkField(command)
       return
     }
-    if (command === 'work-photo-now') {
+    if (command === WORK_PHOTO_NOW_COMMAND) {
       this.captureWorkPhoto('正在生成工作记录…', true)
       return
     }
-    if (command === 'work-photo-skip') {
+    if (command === WORK_PHOTO_SKIP_COMMAND) {
       void this.autoCreateWorkSession()
       return
     }
     // 空态引导卡的分步选项：继续在本页对话里带用户往下走，不跳页
-    if (command.startsWith('work-guide:')) {
-      this.continueWorkGuide(command.slice('work-guide:'.length))
+    if (command.startsWith(WORK_GUIDE_PREFIX)) {
+      this.continueWorkGuide(commandValue(command, WORK_GUIDE_PREFIX))
       return
     }
     switch (command) {
@@ -4944,8 +4944,8 @@ Page(themed({
       role: 'assistant',
       text: '是否需要补齐现场照片？',
       actions: [
-        { label: '现在补拍', command: 'work-photo-now' },
-        { label: '暂不补', command: 'work-photo-skip' },
+        { label: '现在补拍', command: WORK_PHOTO_NOW_COMMAND },
+        { label: '暂不补', command: WORK_PHOTO_SKIP_COMMAND },
       ],
     })
     return true

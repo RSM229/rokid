@@ -10,6 +10,22 @@
  */
 export const NAVIGATE_PREFIX = 'navigate:'
 export const CONFIRM_PROPOSAL_PREFIX = 'confirm-proposal:'
+export const AGENT_UNDO_PREFIX = 'agent-undo:'
+export const AGENT_CHIP_PREFIX = 'agent-chip:'
+export const ATTACH_PHOTO_PREFIX = 'attach-photo:'
+export const GEN_DOC_PREFIX = 'gen-doc:'
+export const WORK_FIELD_MANUAL_PREFIX = 'work-field-manual:'
+export const WORK_FIELD_PREFIX = 'work-field:'
+export const WORK_GUIDE_PREFIX = 'work-guide:'
+
+export const SHOW_FORM_COMMAND = 'show-form'
+export const JOIN_PROJECT_COMMAND = 'join-project'
+export const WORK_PHOTO_NOW_COMMAND = 'work-photo-now'
+export const WORK_PHOTO_SKIP_COMMAND = 'work-photo-skip'
+
+export function commandValue(command: string, prefix: string): string {
+  return command.slice(prefix.length)
+}
 
 export function navigateCommand(url: string | undefined | null): string {
   return `${NAVIGATE_PREFIX}${url || ''}`
