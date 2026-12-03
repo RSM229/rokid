@@ -335,6 +335,7 @@
         <button class="doc-btn ghost" bindtap="editDetailRecord">编辑修改</button>
         <button wx:if="{{detail.generated_doc_id}}" class="doc-btn" bindtap="openRecordDocument">查看文书</button>
         <button wx:elif="{{detailType === 'record' || detailType === 'hazard'}}" class="doc-btn" bindtap="generateRecordDocument" loading="{{generatingDoc}}">生成文书</button>
+        <button wx:if="{{detailType === 'record' && (detail.status === '已审批' || detail.status === '已提交')}}" class="doc-btn" bindtap="archiveRecord">归档</button>
       </view>
     </scroll-view>
   </view>

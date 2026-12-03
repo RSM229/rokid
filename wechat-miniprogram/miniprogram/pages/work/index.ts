@@ -1561,6 +1561,24 @@ Page(themed({
     })
   },
 
+  async archiveRecord() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    const confirm = await wx.showModal({
+      title: '归档记录',
+      content: '归档后记录进入台账，不再作为草稿修改。',
+    })
+    if (!confirm.confirm) return
+    try {
+      await request(`/work-record/${detail.id}/archive`, { method: 'POST' })
+      wx.showToast({ title: '已归档', icon: 'success' })
+      await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+      await this.load()
+    } catch (error) {
+      wx.showModal({ title: '归档失败', content: (error as Error).message, showCancel: false })
+    }
+  },
+
   openCollaboration() {
     if (this.data.detailType !== 'record' || !this.data.detail.id) return
     wx.navigateTo({ url: `/pages/todo/compose?type=work_record&id=${this.data.detail.id}` })
