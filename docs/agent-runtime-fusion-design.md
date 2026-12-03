@@ -85,7 +85,7 @@
 
 | # | 对方 | 我方 | 差距 | 影响 | 结论 |
 |---|---|---|---|---|---|
-| F1 | 两家只有一套 agent loop | 附件走 `/agent/runtime/chat`；纯文本仍走 `/agent/chat`；runtime 已具备流式适配 `agent_runtime_v2.py:482` | 双 runtime 双协议仍在；runtime 已可流式跑工具循环 | 入口未切，行为仍不一致 | 部分采纳（step7a） |
+| F1 | 两家只有一套 agent loop | 附件走 `/agent/runtime/chat`；runtime SSE 入口已提供 `/agent/runtime/chat/stream` `agent.py:3676`；纯文本前端仍走 `/agent/chat/stream` | 双 runtime 双协议仍在；runtime 已具备流式入口 | 前端未切，行为仍不一致 | 部分采纳（step7b） |
 | F2 | 两家模型直接选工具 | 旧 `/agent/chat` 有 `_hazard_intent`、`_RECORD_HINTS`、`_TASK_HINTS` | 关键词意图分类仍在旧路径 | “记录巡视工作”类问题会复现 | 采纳移除旧意图路由（兼容期只读） |
 
 ---
@@ -208,7 +208,7 @@ turn:
 
 ### D8. 纯文本与附件统一入口
 
-> 阶段二 step7a：runtime 已可用 `_stream_message()` 消费流式 tool_call；入口切换（`/agent/runtime/chat/stream`、前端）待 step7b。
+> 阶段二 step7b：runtime SSE 入口 `/agent/runtime/chat/stream` 已提供并落历史；前端切换（step8）后旧 `/agent/chat/stream` 仅作回退。
 
 来源：
 - Codex `turn.rs:151`（所有输入进入同一 turn loop）
@@ -256,7 +256,7 @@ turn:
 | 4 执行管道 | 已完成 | 68e32ed | concluded/inbox、读并行/写独占、错误 envelope、Fatal 分类、取消/并行读恢复已落地；15 单测通过 |
 | 5 流式 tool_call | 已完成 | 370abfc | `_merge_tool_call_piece`/`_flush_tool_calls` + 结束兜底 flush；3 单测通过；runtime 接入留待 step7 |
 | 6 会话 surface | 已完成 | ea136e7 | `derive_messages` + 自动 compact（80 事件/12000 字符）+ request/header；17 单测通过 |
-| 7 纯文本统一入口 | 部分 | 6a1549c | runtime 流式适配 `_stream_message` 落地；`/agent/runtime/chat` 流式入口与前端切换待做 |
+| 7 纯文本统一入口 | 已完成 | 本轮提交 | `/agent/runtime/chat/stream` SSE + 历史落库；旧 `/agent/chat/stream` 保留回退；前端切换留 step8 |
 | 8 前端统一入口 | 待开始 | - | - |
 
 

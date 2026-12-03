@@ -3672,6 +3672,91 @@ async def agent_runtime_chat(
     return result
 
 
+@router.post("/runtime/chat/stream")
+async def agent_runtime_chat_stream(
+    req: AgentRuntimeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Runtime v2 流式入口：reasoning/answer 逐块推送，done 回完整回执。
+
+    旧 /agent/chat/stream 保留为兼容/回退；本端点复用 runtime 的流式适配，
+    并把最终回执写入会话历史（前端历史可恢复）。
+    """
+    from app.services import agent_runtime_v2
+
+    conversation_id = (req.conversation_id or "").strip()[:64]
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="conversation_id 不能为空")
+    try:
+        scope = await agent_scope.resolve_agent_scope(db, user, conversation_id)
+    except agent_scope.ConversationProjectMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    project = await db.get(Project, scope.project_id) if scope.project_id else None
+
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def emit(event: dict[str, Any]) -> None:
+        await queue.put(event)
+
+    async def runner() -> None:
+        try:
+            result = await agent_runtime_v2.run(
+                db, user=user, project=project, project_id=scope.project_id,
+                conversation_id=conversation_id, message=(req.message or "").strip(),
+                attachment_ids=req.attachment_ids, provider=req.provider,
+                model=req.model, stream=True, emit=emit,
+            )
+            try:
+                await agent_tools.append_conversation_response(
+                    db, user.id, conversation_id, result, project_id=scope.project_id,
+                )
+                await db.commit()
+            except Exception:  # noqa: BLE001 —— 历史保存失败不影响本轮回执
+                logger.exception("runtime stream 保存会话回复失败")
+                await db.rollback()
+            await queue.put({"type": "done", "result": result})
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as exc:
+            await queue.put({"type": "error", "message": str(exc.detail)})
+        except model_gateway.ModelGatewayError as exc:
+            await queue.put({"type": "error", "message": str(exc)})
+        except Exception:  # noqa: BLE001
+            logger.exception("runtime stream failed")
+            await queue.put({"type": "error", "message": "服务异常，请稍后重试。"})
+
+    async def event_stream():
+        task = asyncio.create_task(runner())
+        _DETACHED_TASKS.add(task)
+        task.add_done_callback(_DETACHED_TASKS.discard)
+        yield _sse_pack("meta", {
+            "conversation_id": conversation_id,
+            "request_id": req.request_id,
+            "runtime": "v2",
+        })
+        while True:
+            event = await queue.get()
+            kind = str(event.get("type") or "message")
+            if kind == "done":
+                yield _sse_pack("done", event.get("result") or {})
+                break
+            if kind == "error":
+                yield _sse_pack("error", {"message": event.get("message") or "服务异常"})
+                break
+            yield _sse_pack(kind, event)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 @router.post("/proposals/{proposal_id}/confirm")
 async def confirm_agent_proposal(
     proposal_id: int,
