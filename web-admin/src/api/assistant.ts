@@ -156,9 +156,11 @@ export async function chatStream(
   payload: AgentChatPayload,
   handlers: AgentStreamHandlers,
   signal?: AbortSignal,
+  options: { runtime?: boolean } = {},
 ): Promise<void> {
   const token = localStorage.getItem('token') || ''
-  const response = await fetch('/api/agent/chat/stream', {
+  const endpoint = options.runtime ? '/api/agent/runtime/chat/stream' : '/api/agent/chat/stream'
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
