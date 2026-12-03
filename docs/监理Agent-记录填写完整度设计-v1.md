@@ -206,6 +206,14 @@ record_field_template(record_type)
 - 但市政监-9 模板没有 `station_process` 字段，签认/提交仍报“旁站关键工序”——模板与校验口径不一致，未闭环。
 - 不能把施工内容伪装成关键工序；需补模板字段或按表式区分校验。
 
+### 7.6 旁站闭环与巡视缺口
+
+- 市政监-9 校验改为表式感知：不再要求独立 `station_process`，用 `section`（部位或工序）满足。
+- record 518：doc 477 签认 → submit/approve/archive 全 200，**市政旁站闭环完成**。
+- 巡视 record 519 顶层 `inspector=张三`，但表式生成仍报缺“巡视人”——校验未读 `content_json.inspector`，未闭环。
+- 见证待测。
+
+
 
 
 

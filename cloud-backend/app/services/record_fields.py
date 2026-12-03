@@ -85,7 +85,10 @@ def validate_record(record, project):
     elif rtype == "旁站":
         if not (record.station_location or record.section):
             missing.append("旁站关键部位")
-        if not record.station_process:
+        from app.services import form_routing
+
+        if (not record.station_process
+                and form_routing.default_record_form("旁站", project) != "shijian_9_pangzhan"):
             missing.append("旁站关键工序")
     elif rtype == "验收":
         if not record.section:
@@ -369,7 +372,10 @@ def validate_document(doc):
             except (TypeError, ValueError, OverflowError):
                 raise HTTPException(400, "施工人数须为非负整数")
     elif doc.doc_type == "旁站记录":
-        required += [("station_process", "旁站关键工序")]
+        # 市政监-9 的「旁站监理的部位或工序」合并在一栏（section）；
+        # 房建 GD-B-212 才有独立的「旁站关键工序」栏。
+        if getattr(doc, "form_code", "") != "shijian_9_pangzhan":
+            required += [("station_process", "旁站关键工序")]
     elif doc.doc_type == "验收记录":
         required += [("section", "验收部位"), ("acceptance_content", "验收内容"), ("acceptance_participants", "验收单位及人员")]
         if c.get("acceptance_result") not in ACCEPTANCE_RESULTS:
