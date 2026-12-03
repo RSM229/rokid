@@ -1868,26 +1868,47 @@ Page(themed({
         ids.push(uploaded.id)
       }
       const selModel = this.data.models.find(m => m.id === this.data.currentModel)
+      const requestData = {
+        message: userMsg.text,
+        request_id: requestId,
+        conversation_id: conversationId,
+        attachment_ids: ids,
+        mentions: this.buildChatMentions(),
+        mode: this.data.mode,
+        provider: selModel?.provider || undefined,
+        model: selModel?.model || undefined,
+      }
       const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
-        data: {
-          message: userMsg.text,
-          request_id: requestId,
-          conversation_id: conversationId,
-          attachment_ids: ids,
-          mentions: this.buildChatMentions(),
-          mode: this.data.mode,
-          provider: selModel?.provider || undefined,
-          model: selModel?.model || undefined,
-        },
+        data: requestData,
         timeout: AGENT_CHAT_TIMEOUT_MS,
       })
-      this.applyAgentReply(result, messages)
+      // 旧 /agent/chat 是单步执行：首步常停在 attachment_describe，只返回句柄。
+      // 这里自动续读一次，让模型继续选择 view_image / read_text / read_table。
+      let finalResult = result
+      if (result.tool === 'attachment_describe') {
+        try {
+          void this.reportAgentProgress(requestId, 'attachment_read', 'running', '继续读取附件内容', {})
+          const follow = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+            method: 'POST',
+            data: {
+              ...requestData,
+              request_id: newOperationId('agent-handle-read'),
+              message: '请继续读取这些附件的内容：图片请查看图片内容，文件请读取文字，并直接回答。',
+            },
+            timeout: AGENT_CHAT_TIMEOUT_MS,
+          })
+          if (follow && follow.tool !== 'attachment_describe') finalResult = follow
+        } catch {
+          // 续读失败时保留首次结果，不影响首轮回复。
+        }
+      }
+      this.applyAgentReply(finalResult, messages)
       await this.finishAgentProgress(
         requestId,
-        result.need_more?.length || result.form ? 'waiting' : 'completed',
-        result.need_more?.length || result.form ? 'Agent 需要补充信息' : 'Agent 已读完附件并回复',
-        { tool: result.tool || '', missing_fields: result.need_more || [] },
+        finalResult.need_more?.length || finalResult.form ? 'waiting' : 'completed',
+        finalResult.need_more?.length || finalResult.form ? 'Agent 需要补充信息' : 'Agent 已读完附件并回复',
+        { tool: finalResult.tool || '', missing_fields: finalResult.need_more || [] },
       )
     } catch (error) {
       await this.finishAgentProgress(requestId, 'skipped', '句柄链路不可用，回退旧附件链路', {
