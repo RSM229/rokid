@@ -1756,12 +1756,10 @@ Page(themed({
   async sendRuntimeAttachments(items: Attachment[], note: string) {
     const images = items.filter(i => i.kind === 'image')
     const files = items.filter(i => i.kind === 'file')
-    const summary = [images.length ? `${images.length} 张图片` : '', files.length ? `${files.length} 个文件` : '']
-      .filter(Boolean).join(' + ')
     const requestId = newOperationId('agent-runtime')
     const userMsg: Message = {
       role: 'user',
-      text: note || `请处理这${summary}`,
+      text: note || '我上传了附件，请先看看里面有什么。',
       images: images.map(i => i.path),
       timeText: formatMessageTime(),
     }
@@ -1773,19 +1771,18 @@ Page(themed({
     try {
       const conversationId = conversationIdFor(this.currentSessionId)
       const ids: number[] = []
-      const names: string[] = []
       for (const item of items) {
         void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
           `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
         const uploaded = await uploadAttachment<{ id: number; filename?: string }>(item.path, conversationId)
         ids.push(uploaded.id)
-        names.push(uploaded.filename || item.name || '附件')
       }
       this.setData({ loading: true })
       const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
-          message: note || `请根据这些附件整理工作记录：${names.join('、')}`,
+          // 不替模型预设任务：附件只是句柄，读什么/做什么由 runtime 的工具选择决定。
+          message: note || '我上传了附件，请先看看里面有什么，再决定怎么处理。',
           request_id: requestId,
           conversation_id: conversationId,
           attachment_ids: ids,
@@ -1844,15 +1841,11 @@ Page(themed({
   async sendAttachmentsLegacy(items: Attachment[], note: string) {
     const images = items.filter(i => i.kind === 'image')
     const files = items.filter(i => i.kind === 'file')
-    const parts: string[] = []
-    if (images.length) parts.push(`${images.length} 张图片`)
-    if (files.length) parts.push(`${files.length} 个文件`)
-    const summary = parts.join(' + ')
     const requestId = newOperationId('agent-turn')
 
     const userMsg: Message = {
       role: 'user',
-      text: note || `请识别这${summary}`,
+      text: note || '我上传了附件，请先看看里面有什么。',
       images: images.map(i => i.path),
       timeText: formatMessageTime(),
     }
@@ -2151,7 +2144,7 @@ Page(themed({
       }
 
       await this.runAgentWithMaterial(
-        note || '记录今天的工作', material, this.watermarkPrefill(wmFields), messages, wmFields,
+        note || '我上传了附件，请先看看里面有什么。', material, this.watermarkPrefill(wmFields), messages, wmFields,
         images.length > 0, images, requestPlan,
       )
     } catch (error) {
