@@ -1,7 +1,7 @@
 {
   "phase": "phase2",
   "design_doc": "docs/agent-runtime-fusion-design.md",
-  "updated_at": "2026-12-03T13:00:00+08:00",
+  "updated_at": "2026-12-03T13:12:00+08:00",
   "steps": [
     {
       "id": 1,
@@ -34,9 +34,9 @@
     {
       "id": 5,
       "name": "流式 tool_call",
-      "status": "pending",
-      "commit": null,
-      "evidence": ""
+      "status": "completed",
+      "commit": "370abfc",
+      "evidence": "流式 tool_call 归一 + 结束兜底 flush；3 单测通过；runtime 接入留待 step7"
     },
     {
       "id": 6,
@@ -60,10 +60,10 @@
       "evidence": ""
     }
   ],
-  "next": 5,
+  "next": 6,
   "pending_push": false,
   "notes": [
-    "单测 15 通过、1 跳过（真实素材不存在）",
-    "step4 完成；下一步 step5 流式 tool_call delta"
+    "step5 网关完成；runtime 仍非流式（step7 接入）",
+    "custom/tool_search 工具形态未解析（E1 partial）"
   ]
 }
