@@ -90,6 +90,84 @@ def rule_eval(facts: dict[str, Any], pack: dict[str, Any] | None = None) -> dict
     }
 
 
+def record_resolve(text: str, pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    value = str(text or "").strip()
+    candidates: list[dict[str, Any]] = []
+    routing = resolve_routing(value, pack.get("rules", []))
+    for route in routing:
+        candidates.append({
+            "record_type": route["record_type"], "score": 0.95,
+            "reason": "分类路由命中工序", "form_no": route.get("form_no"),
+            "source_locator": route.get("source_locator"),
+        })
+    record_types = sorted({field.get("record_type") for field in pack.get("objects", {}).get("fields", [])
+                           if field.get("record_type")})
+    for record in record_types:
+        short = str(record).replace("记录", "").replace("工程", "")
+        if short and short in value:
+            candidates.append({"record_type": record, "score": 0.7,
+                               "reason": f"文本包含「{short}」", "form_no": None})
+    for case in pack.get("objects", {}).get("cases", []):
+        process = str(case.get("process") or "")
+        if process and process in value:
+            candidates.append({"record_type": case.get("record_type"), "score": 0.8,
+                               "reason": f"范本工序「{process}」", "case_id": case.get("case_id")})
+    deduped: dict[tuple, dict[str, Any]] = {}
+    for item in candidates:
+        key = (item["record_type"], item.get("form_no"))
+        if key not in deduped or item["score"] > deduped[key]["score"]:
+            deduped[key] = item
+    ordered = sorted(deduped.values(), key=lambda item: item["score"], reverse=True)
+    return {
+        "ok": bool(ordered),
+        "reply": (f"候选记录类型 {len(ordered)} 个；请按材料选择，不要强行归类。"
+                  if ordered else "没有从材料中识别出记录类型，请补充工序/日期/部位。"),
+        "data": {"candidates": ordered},
+        "citations": _citations([item.get("source_locator") for item in ordered]),
+    }
+
+
+def process_path(start: str, pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    needle = str(start or "").strip()
+    if not needle:
+        return {"ok": False, "reply": "需要起点（记录类型/输入/输出）。", "data": {"paths": []}, "citations": []}
+    results = []
+    for graph in pack.get("objects", {}).get("graphs", []):
+        nodes = {node["id"]: node for node in graph.get("nodes", [])}
+        starts = [node for node in nodes.values() if needle in str(node.get("label") or "")]
+        if not starts:
+            continue
+        adjacency: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        for edge in graph.get("edges", []):
+            source, target = edge.get("source"), edge.get("target")
+            if source in nodes and target in nodes:
+                adjacency.setdefault(source, []).append((target, edge))
+                adjacency.setdefault(target, []).append((source, edge))
+        for start_node in starts[:1]:
+            queue = [start_node["id"]]
+            seen = {start_node["id"]}
+            labels = [start_node.get("label")]
+            used_edges = []
+            while queue:
+                current = queue.pop(0)
+                for neighbour, edge in adjacency.get(current, []):
+                    if neighbour in seen:
+                        continue
+                    seen.add(neighbour)
+                    queue.append(neighbour)
+                    labels.append(nodes[neighbour].get("label"))
+                    used_edges.append(edge)
+            results.append({"graph": graph.get("graph_id"), "nodes": labels,
+                            "edges": used_edges, "source_locator": graph.get("source_locator")})
+    return {
+        "ok": bool(results),
+        "reply": f"找到 {len(results)} 条流程路径。" if results else f"流程图里没有找到「{needle}」。",
+        "data": {"paths": results},
+        "citations": _citations([item.get("source_locator") for item in results]),
+    }
+
 def validate_draft(record_type: str, fields: dict[str, Any], text: str = "",
                    project_type: str = "市政", pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()

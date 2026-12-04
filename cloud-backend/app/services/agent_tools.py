@@ -3768,6 +3768,26 @@ async def _kb_validate_draft(ctx: ToolContext, args: dict) -> dict:
                citations=result.get("citations") or [])
 
 
+async def _kb_record_resolve(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    text = str(args.get("text") or args.get("message") or "").strip()
+    if not text:
+        return _need_more(["材料或工序描述"], "给我一段材料/工序，我再判断记录类型。")
+    result = runtime.record_resolve(text)
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_process_path(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    start = str(args.get("start") or "").strip()
+    result = runtime.process_path(start)
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5109,8 +5129,8 @@ TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         "record_field_template",
-        "查询某记录类型的字段模板：返回 key/canonical/label/required/kind/options。"
-        "生成记录前先调用；fields 按模板填写，材料里能找到的必填项必须填满。",
+        "查询系统内置记录字段模板（旧模板，key/canonical/label/required）。"
+        "仅用于其自身表单；监理统表/必填字段/填格坐标请用 template_get，不要用它回答统表字段。",
         {"*record_type": "记录类型，例如 验收/旁站/巡视/见证"},
         None, "read", _record_field_template,
         ("验收记录要填哪些字段",),
@@ -5422,6 +5442,22 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "record_resolve",
+        "根据材料/工序判断候选记录类型；不要强行归类，返回候选与依据。",
+        {"*text": "材料摘要或工序描述"},
+        "work_record", "read", _kb_record_resolve,
+        ("水泥搅拌桩施工算什么记录", "深基坑开挖算什么记录"),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "process_path",
+        "在记录分流/审批流程图里查找从某个起点出发的路径。",
+        {"*start": "起点，如 工作台录入/记录/审批"},
+        "work_record", "read", _kb_process_path,
+        ("工作台录入之后怎么分流",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5462,7 +5498,7 @@ _READ_TOOL_NAMES = {
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
-    "record_type_catalog", "record_field_template",
+    "record_resolve", "process_path", "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {

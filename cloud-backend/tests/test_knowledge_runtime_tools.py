@@ -43,6 +43,18 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(result["data"]["missing_fields"])
         self.assertIn("forbidden_pattern", [item["type"] for item in result["data"]["content_issues"]])
 
+    def test_record_resolve_routing(self):
+        deep = runtime.record_resolve("深基坑开挖，支护已完成")
+        types = [item["record_type"] for item in deep["data"]["candidates"]]
+        self.assertIn("危大巡视", types)
+        piling = runtime.record_resolve("水泥搅拌桩施工")
+        self.assertIn("旁站", [item["record_type"] for item in piling["data"]["candidates"]])
+
+    def test_process_path(self):
+        result = runtime.process_path("工作台录入")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["data"]["paths"])
+
     def test_validate_draft_problem_format(self):
         result = runtime.validate_draft("巡视记录", {}, "问题：积水")
         types = [item["type"] for item in result["data"]["content_issues"]]
@@ -59,7 +71,7 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         self.ctx = SimpleNamespace(user=FakeUser(), db=None, project_id=None)
 
     def test_registered_and_safe(self):
-        for name in ("template_get", "rule_eval", "validate_draft"):
+        for name in ("template_get", "rule_eval", "validate_draft", "record_resolve", "process_path"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 
