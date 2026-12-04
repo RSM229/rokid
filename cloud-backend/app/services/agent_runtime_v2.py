@@ -820,7 +820,7 @@ async def run(
                 signatures.add(signature)
                 tool_calls_total += 1
             results = await _execute_calls(ctx, tool_calls)
-            terminal = None
+            terminals: list[dict[str, Any]] = []
             for call, result in zip(tool_calls, results):
                 function = call.get("function") or {}
                 tool_name = str(function.get("name") or "")
@@ -838,7 +838,7 @@ async def run(
                 )
                 if result.get("review_plan") or result.get("proposal") or result.get("ask_user") \
                         or result.get("final") or result.get("concluded"):
-                    terminal = result
+                    terminals.append(result)
                 for context in result.get("contexts") or []:
                     text = str(context or "").strip()
                     if text:
@@ -866,7 +866,17 @@ async def run(
                     cards=[], actions=[], model=model or "",
                 )
             await _step_end(db, user, project_id, conversation_id, turn, step)
-            if terminal is not None:
+            if terminals:
+                terminal = dict(terminals[0])
+                for extra in terminals[1:]:
+                    for key in ("review_plan", "proposal", "ask_user", "final", "concluded"):
+                        if extra.get(key) and not terminal.get(key):
+                            terminal[key] = extra[key]
+                    terminal["cards"] = list(terminal.get("cards") or []) + list(extra.get("cards") or [])
+                    terminal["actions"] = list(terminal.get("actions") or []) + list(extra.get("actions") or [])
+                    extra_reply = str(extra.get("reply") or "").strip()
+                    if extra_reply and extra_reply not in str(terminal.get("reply") or ""):
+                        terminal["reply"] = f"{str(terminal.get('reply') or '').strip()}\n{extra_reply}".strip()
                 return await _from_tool_result(
                     db, user=user, project_id=project_id,
                     conversation_id=conversation_id, turn=turn,
