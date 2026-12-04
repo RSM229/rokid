@@ -746,6 +746,13 @@ version: 1
   - 未绑定会话 → 允许在当前项目继续
 - **INCONCLUSIVE**：HTTP 409 映射未做端到端；生产无“同用户绑定他项目”的真实会话夹具，未造库数据。
 
+### 10.19 历史写入失败韧性
+
+- 非流式 runtime：历史投影写入包 try/except；失败只 `logger.exception` + `rollback`，仍返回 Agent 回执。
+- 目的：数据库历史故障不应把已成功的 Agent 动作变成 500。
+- 正常路径复测：`kind=chat`，历史 `['user','assistant']` 2 条。
+- **INCONCLUSIVE**：未做真实 DB 故障注入；失败分支只有源码证据，没有实测。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK

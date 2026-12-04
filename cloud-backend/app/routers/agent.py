@@ -3700,15 +3700,19 @@ async def agent_runtime_chat(
         provider=req.provider, model=req.model,
     )
     client_turn_id = (req.request_id or "").strip()[:64] or None
-    await agent_tools.record_conversation_projection(
-        db, user.id, conversation_id, "user", (req.message or "").strip(),
-        project_id=scope.project_id, client_turn_id=client_turn_id,
-    )
-    await agent_tools.record_conversation_projection(
-        db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
-        project_id=scope.project_id, client_turn_id=client_turn_id, response=result,
-    )
-    await db.commit()
+    try:
+        await agent_tools.record_conversation_projection(
+            db, user.id, conversation_id, "user", (req.message or "").strip(),
+            project_id=scope.project_id, client_turn_id=client_turn_id,
+        )
+        await agent_tools.record_conversation_projection(
+            db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
+            project_id=scope.project_id, client_turn_id=client_turn_id, response=result,
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("runtime 历史投影写入失败，不影响本轮回执")
+        await db.rollback()
     return result
 
 
