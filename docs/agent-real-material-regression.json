@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-04 14:22:43",
+  "passed": 2,
+  "total": 2,
+  "results": [
+    {
+      "case": "docx_colloquial",
+      "pass": true,
+      "errors": [],
+      "plan": 199,
+      "events": 1
+    },
+    {
+      "case": "photos_only",
+      "pass": true,
+      "errors": [],
+      "kind": "chat",
+      "reply": "两张照片都已读到（p1：沙盛四路 k10-360段 过路支管施工，2026-11-01 09:24；p2：沙盛四路 ss-w44至ss-w-41 污水井施工，2026-11-01 09:33）。您要我按这两张照片整理成监理工作记录，还是判断现场是否存在安全隐患？"
+    }
+  ]
+}
