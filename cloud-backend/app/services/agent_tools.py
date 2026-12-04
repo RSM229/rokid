@@ -3663,7 +3663,7 @@ async def _knowledge_search(ctx: ToolContext, args: dict) -> dict:
         except (TypeError, ValueError):
             return _need_more(["资料库 id"], "资料库 id 不对，给我数字 id 或资料库名称。")
         if kb_id not in allowed:
-            return _error("KB_FORBIDDEN", "这个资料库你不能访问。")
+            return _ok("这个资料库你不能访问。", ok=False)
     raw = await asyncio.to_thread(
         rag_index.search, query, top_k=top_k * 3,
         source_types=(rag_index.SOURCE_TYPE_KNOWLEDGE,),
