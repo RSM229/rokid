@@ -787,6 +787,7 @@ async def run(
     messages.append({"role": "user", "content": user_content})
     started = time.monotonic()
     tool_calls_total = 0
+    citations_acc: list[dict[str, Any]] = []
     signatures: set[str] = set()
     step = 0
     # DSH next-step 收件箱：工具结果可带 contexts，下一步模型前注入。
@@ -887,7 +888,7 @@ async def run(
                 return await _finish(
                     db, user=user, project_id=project_id, conversation_id=conversation_id,
                     turn=turn, reply=reply or "这次没有得出可执行的结果。",
-                    cards=[], actions=[], model=model or "",
+                    cards=[], actions=[], model=model or "", citations=citations_acc,
                 )
 
             messages.append({
@@ -934,6 +935,9 @@ async def run(
                     text = str(context or "").strip()
                     if text:
                         inbox.append(text[:4000])
+                for cite in result.get("citations") or []:
+                    if isinstance(cite, dict) and cite not in citations_acc:
+                        citations_acc.append(cite)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call.get("id") or "",
@@ -977,6 +981,8 @@ async def run(
                     extra_reply = str(extra.get("reply") or "").strip()
                     if extra_reply and extra_reply not in str(terminal.get("reply") or ""):
                         terminal["reply"] = f"{str(terminal.get('reply') or '').strip()}\n{extra_reply}".strip()
+                if citations_acc:
+                    terminal["citations"] = citations_acc
                 return await _from_tool_result(
                     db, user=user, project_id=project_id,
                     conversation_id=conversation_id, turn=turn,
@@ -1029,6 +1035,7 @@ async def _from_tool_result(
         "proposal": result.get("proposal"),
         "proposals": result.get("proposals") or [],
         "need_more": result.get("need_more") or [],
+        "citations": result.get("citations") or [],
         "tool": (result.get("proposal") or {}).get("kind") if result.get("proposal") else None,
     }
     await agent_session_events.append_event(
@@ -1049,6 +1056,7 @@ async def _from_tool_result(
 async def _finish(
     db: AsyncSession, *, user: User, project_id: int | None, conversation_id: str,
     turn: int, reply: str, cards: list, actions: list, model: str = "",
+    citations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     await agent_session_events.append_event(
         db, user_id=int(user.id), project_id=project_id,
@@ -1065,4 +1073,5 @@ async def _finish(
     return {
         "kind": "chat", "reply": reply, "cards": cards, "actions": actions,
         "need_more": [], "model": model, "review_plan": None, "proposal": None,
+        "citations": citations or [],
     }
