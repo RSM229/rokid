@@ -3804,10 +3804,19 @@ async def confirm_agent_proposal(
     )
     if proposal.kind == "hazard":
         payload = proposal.payload_json or {}
+        image_path = ""
+        attachment_ids = payload.get("attachment_ids") or []
+        if attachment_ids:
+            from app.models.agent_attachment import AgentAttachment
+
+            attachment = await db.get(AgentAttachment, int(attachment_ids[0]))
+            if attachment is not None:
+                image_path = str(getattr(attachment, "path", "") or "")
         result = await agent_tools.dispatch(ctx, "create_hazard", {
             "description": payload.get("description") or "",
             "section": payload.get("section") or "",
             "location": payload.get("location") or "",
+            "image_path": image_path,
             "_execution_confirmed": True,
         })
     else:

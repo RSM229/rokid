@@ -2777,6 +2777,7 @@ async def _create_hazard(ctx: ToolContext, args: dict) -> dict:
         recheck_suggestion=[str(x)[:200] for x in recheck][:6],
         section=str(args.get("section") or "").strip() or None,
         location=str(args.get("location") or "").strip() or None,
+        image_path=str(args.get("image_path") or "").strip() or None,
         remark=f"[聊天录入] {desc[:400]}",
     )
     ctx.db.add(hazard)
@@ -2794,7 +2795,10 @@ async def _create_hazard(ctx: ToolContext, args: dict) -> dict:
         lines.append("证据：" + "；".join(str(x) for x in evidence[:3]))
     if recheck:
         lines.append("复查建议：" + "；".join(str(x) for x in recheck[:3]))
-    lines.append("提示：文字录入不含取证影像。要补取证照片，请到「隐患识别」页拍一张（自动识别并挂到本条）；也可稍后在隐患详情里补录。")
+    if hazard.image_path:
+        lines.append("取证影像：已挂 1 张现场照片。")
+    else:
+        lines.append("提示：文字录入不含取证影像。要补取证照片，请到「隐患识别」页拍一张（自动识别并挂到本条）；也可稍后在隐患详情里补录。")
     return _ok(
         "\n".join(lines),
         card={
@@ -4757,6 +4761,27 @@ async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
     description = str(args.get("description") or "").strip()
     if not description:
         return _ok("缺少隐患描述。")
+    attachment_ids = [
+        int(value) for value in (args.get("attachment_ids") or [])
+        if str(value).isdigit() and int(value) in getattr(ctx, "read_attachment_ids", set())
+    ]
+    if not attachment_ids:
+        # 模型漏填/本轮没重读时，用会话附件里的图片兜底，保证隐患有取证影像。
+        from sqlalchemy import select
+
+        from app.models.agent_attachment import AgentAttachment
+
+        candidates = set(getattr(ctx, "attachment_ids", []) or [])
+        if candidates:
+            rows = (await ctx.db.execute(
+                select(AgentAttachment).where(AgentAttachment.id.in_(candidates))
+            )).scalars().all()
+            attachment_ids = [
+                int(row.id) for row in rows
+                if str(getattr(row, "filename", "")).lower().endswith(
+                    (".jpg", ".jpeg", ".png", ".webp", ".heic")
+                )
+            ][:3]
     row = AgentProposal(
         user_id=int(ctx.user.id), project_id=ctx.project_id,
         conversation_id=str(ctx.conversation_id or ""), request_id="",
@@ -4765,6 +4790,7 @@ async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
             "description": description,
             "section": str(args.get("section") or ""),
             "location": str(args.get("location") or ""),
+            "attachment_ids": attachment_ids,
         },
     )
     ctx.db.add(row)
@@ -4909,7 +4935,9 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         "proposal_create_hazard",
         "把已经确认存在风险的现场情况整理成隐患提案；只能提案，不能直接写库。",
-        {"*description": "隐患描述", "section": "部位", "location": "地点"},
+        {"*description": "隐患描述", "section": "部位", "location": "地点",
+         "attachment_ids": {"type": "array", "items": {"type": "integer"},
+                            "description": "本次隐患取证所用照片附件 id（必须是本轮读过的）"}},
         "hazard_ai", "write", _proposal_create_hazard,
         ("这个边坡没有支护，记一条隐患",),
     ),
