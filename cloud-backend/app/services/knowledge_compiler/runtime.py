@@ -236,6 +236,27 @@ def case_match(process: str = "", record_type: str = "", text: str = "",
     }
 
 
+def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """生成前硬门禁：模板存在 + 内容约束；不校验 form key 必填映射。"""
+    pack = pack or load_pack()
+    rules = pack.get("rules", [])
+    templates = {item.get("form_no") for item in pack.get("templates", [])}
+    issues: list[dict[str, Any]] = []
+    for event in plan.get("events", []):
+        record = canonical_record_type(str(event.get("record_type") or ""))
+        if record in {"", "待定"}:
+            issues.append({"type": "missing_record_type", "event": event.get("id")})
+            continue
+        candidates = [rule for rule in rules if rule.get("kind") == "template_select"
+                      and rule.get("when", {}).get("record_type") == record]
+        if candidates and not any(rule.get("then", {}).get("form_no") in templates for rule in candidates):
+            issues.append({"type": "template_not_found", "record_type": record,
+                           "event": event.get("id")})
+        text = " ".join(str(event.get(key) or "") for key in ("content", "problems", "treatment"))
+        for issue in validate_text(text, {"record_type": record}, rules):
+            issues.append({**issue, "event": event.get("id")})
+    return issues
+
 def validate_draft(record_type: str, fields: dict[str, Any], text: str = "",
                    project_type: str = "市政", pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()

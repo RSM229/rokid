@@ -70,6 +70,15 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["data"]["paths"])
 
+    def test_validate_plan_gate(self):
+        good = {"events": [{"id": "e1", "record_type": "旁站", "content": "施工正常"}]}
+        self.assertEqual(runtime.validate_plan(good), [])
+        bad = {"events": [{"id": "e1", "record_type": "旁站", "content": "材料合格证号 123"}]}
+        issues = runtime.validate_plan(bad)
+        self.assertIn("forbidden_pattern", [item["type"] for item in issues])
+        unknown = {"events": [{"id": "e1", "record_type": "待定", "content": "x"}]}
+        self.assertIn("missing_record_type", [item["type"] for item in runtime.validate_plan(unknown)])
+
     def test_validate_draft_problem_format(self):
         result = runtime.validate_draft("巡视记录", {}, "问题：积水")
         types = [item["type"] for item in result["data"]["content_issues"]]
