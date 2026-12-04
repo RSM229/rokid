@@ -739,6 +739,13 @@ version: 1
 - 3/3 满来源；样本量 3，不能证明长期零波动，但夹具修正后未复现缺失。
 - 结论：此前的 evidence=1 与 chat/0 分别来自模型波动与夹具漂移，不能混为一谈。
 
+### 10.18 会话跨项目判定
+
+- `agent_scope.resolve_agent_scope` 逻辑单测 2/2：
+  - 同一用户、会话绑定其他项目 → `ConversationProjectMismatch`
+  - 未绑定会话 → 允许在当前项目继续
+- **INCONCLUSIVE**：HTTP 409 映射未做端到端；生产无“同用户绑定他项目”的真实会话夹具，未造库数据。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK
