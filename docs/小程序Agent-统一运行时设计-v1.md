@@ -689,7 +689,7 @@ version: 1
 
 - `record_conversation_projection` 增加进程内按 `(user, conversation, request_id)` 的 `asyncio.Lock`，锁字典用 `WeakValueDictionary`，避免无限增长。
 - 同一 `request_id` 并发两个 runtime 请求，实测历史仍为 `['user','assistant']` 2 条。
-- **限制**：锁只覆盖单进程；生产 uvicorn 当前单 worker。多 worker 需 DB 唯一约束/收据表，标 INCONCLUSIVE。
+- **限制**：锁只覆盖单进程；多 worker 由数据库收据表兜底（见 10.13）
 
 ### 10.11 破坏验证（Skills/MCP）
 
@@ -697,6 +697,13 @@ version: 1
 - MCP 单测 3/3：动态 list/call、manifest、**进程关闭后调用返回 ok=false 而非异常**
 - 权限过滤：无权限用户看不到带 permission 的工具，skill 仍可见
 - 结论：能力/技能外部依赖失败时隔离，不拖垮 runtime
+
+### 10.13 跨进程幂等收据表
+
+- 新增 `agent_turn_receipts`：唯一键 `(user_id, conversation_id, client_turn_id, role)`，新表由 `create_all` 创建，不改既有表。
+- `record_conversation_projection` 先插收据；`IntegrityError` 即跳过，跨 worker 也幂等。
+- 实测并发会话收据：`user=1, assistant=1`；历史仍 2 条。
+- 进程锁保留，数据库收据为权威。
 
 ### 10.12 会话 compact/派生测试
 

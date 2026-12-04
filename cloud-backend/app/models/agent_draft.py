@@ -20,7 +20,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -115,6 +115,24 @@ class AgentConversationMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, index=True,
     )
+
+
+class AgentTurnReceipt(Base):
+    """跨进程幂等收据：同一 user/conversation/client_turn_id/role 只写一次投影。"""
+    __tablename__ = "agent_turn_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "conversation_id", "client_turn_id", "role",
+            name="uq_agent_turn_receipts_turn",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    conversation_id: Mapped[str] = mapped_column(String(64), index=True)
+    client_turn_id: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
 class AgentReviewPlan(Base):

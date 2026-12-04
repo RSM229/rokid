@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 
 from sqlalchemy import delete, func, select, text as sql_text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent_draft import (
@@ -18,6 +19,7 @@ from app.models.agent_draft import (
     AgentConversationMemory,
     AgentConversationMessage,
     AgentDraft,
+    AgentTurnReceipt,
 )
 from app.models.document import Document, DocStatus
 from app.models.hazard import Hazard, HazardStatus
@@ -3997,18 +3999,15 @@ async def _write_projection(
     images: list[str] | None,
 ) -> bool:
     if client_turn_id:
-        recent = (await db.execute(select(AgentConversationMessage).where(
-            AgentConversationMessage.user_id == int(user_id),
-            AgentConversationMessage.conversation_id == conversation_id,
-            AgentConversationMessage.role == role,
-        ).order_by(AgentConversationMessage.id.desc()).limit(60))).scalars().all()
-        for row in recent:
-            try:
-                content = json.loads(row.content_json or "{}")
-            except (TypeError, ValueError):
-                continue
-            if isinstance(content, dict) and content.get("client_turn_id") == client_turn_id:
-                return False
+        try:
+            async with db.begin_nested():
+                db.add(AgentTurnReceipt(
+                    user_id=int(user_id), conversation_id=conversation_id,
+                    client_turn_id=client_turn_id, role=role,
+                ))
+                await db.flush()
+        except IntegrityError:
+            return False
     now = datetime.now()
     content: dict[str, Any] = {
         "role": role,
