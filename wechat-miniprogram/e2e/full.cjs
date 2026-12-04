@@ -270,6 +270,45 @@ async function main() {
     if ((after.messages || []).length < 2) throw new Error('历史恢复消息不足')
   })
 
+  await caseRun('14 资料库页上传', async () => {
+    const kbPage = await mp.reLaunch('/pages/kb/index')
+    await kbPage.waitFor(2500)
+    const d = await kbPage.data()
+    if (!d.canUpload) throw new Error('当前资料库不可上传')
+    const name = `e2e-kb-page-${Date.now()}.md`
+    const filePath = await mp.evaluate((fileName) => {
+      const fs = wx.getFileSystemManager()
+      const root = wx.env.USER_DATA_PATH
+      const clear = (dir) => {
+        let names = []
+        try { names = fs.readdirSync(dir) } catch (e) { return }
+        for (const item of names) {
+          const p = `${dir}/${item}`
+          try {
+            const st = fs.statSync(p)
+            if (st.isDirectory()) { clear(p); try { fs.rmdirSync(p) } catch (e) { /* ignore */ } } else fs.unlinkSync(p)
+          } catch (e) { /* ignore */ }
+        }
+      }
+      clear(root)
+      const p = `${root}/${fileName}`
+      fs.writeFileSync(p, '# 页面上传测试\n\n2026-12-05 员工总结：安全巡检先描述现场事实，再给复查建议。', 'utf8')
+      return p
+    }, name)
+    const result = await mp.evaluate((path, folder, fileName) => {
+      const pages = getCurrentPages()
+      const page = pages.find(item => item.route === 'pages/kb/index')
+      if (!page) return 'no-page'
+      return page.doUpload([{ path, name: fileName }], folder).then(() => 'ok').catch(e => String(e))
+    }, filePath, d.currentFolderId || 0, name)
+    if (result !== 'ok') throw new Error(`上传返回 ${result}`)
+    await kbPage.waitFor(2500)
+    const after = await kbPage.data()
+    const names = (after.docs || []).map(item => item.filename)
+    if (!names.includes(name)) throw new Error(`列表未见 ${name}`)
+    await openAgent()
+  })
+
   writeReport()
   await mp.disconnect()
   const pass = results.filter(r => r.ok).length
