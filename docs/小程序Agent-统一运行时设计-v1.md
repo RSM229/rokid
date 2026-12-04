@@ -753,6 +753,15 @@ version: 1
 - 正常路径复测：`kind=chat`，历史 `['user','assistant']` 2 条。
 - **INCONCLUSIVE**：未做真实 DB 故障注入；失败分支只有源码证据，没有实测。
 
+### 10.20 历史写入失败注入（staging，PASS）
+
+- 在 staging 把 `agent_turn_receipts` 临时改名为 `_bak`，发 runtime。
+- 首次 500：根因是 **staging runtime 旧版**，`run()` 不接收 `mentions`，不是韧性失效。
+- 同步最新 `agent_runtime_v2.py` 后重测：
+  - 收据表缺失 → HTTP **200**，kind=chat，正常回执
+  - 收据表已恢复 `agent_turn_receipts`
+- 结论：历史投影失败不再拖垮回执，已实测；同时暴露 staging 版本漂移，已修正。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK
