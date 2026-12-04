@@ -698,6 +698,12 @@ version: 1
 - 权限过滤：无权限用户看不到带 permission 的工具，skill 仍可见
 - 结论：能力/技能外部依赖失败时隔离，不拖垮 runtime
 
+### 10.12 会话 compact/派生测试
+
+- `tests.test_agent_session_events`：5/5 OK
+- 覆盖：derive_messages、needs_compact、summarize_surface、会话隔离搜索/compact
+- 备注：测试 teardown 有 aiomysql 连接关闭告警，但用例全通过；不影响生产 runtime
+
 ### 10.9 P6 旧路径退役（小程序完成，后端保留兼容）
 
 - 小程序移除 runtime 不可用时的旧回退调用；`sendAttachments` 只走 runtime
