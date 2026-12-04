@@ -769,6 +769,8 @@ version: 1
 - 补齐并重启后：8 项全部 **SAME**。
 - staging `/agent/tools`：`tools=31, capabilities=32, skills=['supervision-records']`。
 - 结论：staging 与生产同版，后续 staging 测试结论可信。
+- 能力数量差异说明：生产 inspector `tools=31, capabilities=31 (tool30+skill1)`；staging chief `tools=31, capabilities=32 (tool31+skill1)`。差异来自角色权限过滤，不是版本漂移。
+- staging 同步后 runtime chat 200，技能/MCP 模块导入正常。
 
 ### 10.12 会话 compact/派生测试
 
