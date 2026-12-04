@@ -69,7 +69,7 @@ test('S2-1 停止生成：请求层提供可中止请求，abort 后以 AbortErr
 })
 
 test('S2-1 停止生成：页面持有 abort 句柄，停止键只在中途 loading 时生效', () => {
-  assert.match(pageTs, /const \{ promise, abort \} = abortableRequest<AgentChatResponse>\(AGENT_CHAT_ENDPOINT/)
+  assert.match(pageTs, /const \{ promise, abort \} = abortableRequest<AgentChatResponse>\(AGENT_RUNTIME_CHAT_ENDPOINT/)
   assert.match(pageTs, /this\.activeChatAbort = abort/)
   assert.match(pageTs, /stopGeneration\(\) \{[\s\S]{0,200}if \(!this\.data\.loading\) return/)
 })

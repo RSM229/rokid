@@ -4330,7 +4330,7 @@ Page(themed({
       .map(m => ({ role: m.role, text: m.text }))
 
     // 2026-11-19「停止生成」：请求可中止，abort 后 catch 走「已停止」分支
-    const { promise, abort } = abortableRequest<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+    const { promise, abort } = abortableRequest<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
       method: 'POST',
       data: {
         // 发 token 文本（userMsg.text）而不是输入框里的「@名字」：
@@ -4346,7 +4346,7 @@ Page(themed({
         provider: selModel?.provider || undefined,
         model: selModel?.model || undefined,
       },
-      timeout: AGENT_CHAT_TIMEOUT_MS,
+      timeout: AGENT_RUNTIME_TIMEOUT_MS,
     })
     this.activeChatAbort = abort
     try {

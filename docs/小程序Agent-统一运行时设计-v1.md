@@ -635,4 +635,13 @@ version: 1
 - 实测：`kb_query=巡视记录` → 返回《市政监-11巡视记录》要求；历史 `['user','assistant']`
 - 结论：P2 不再被 mentions 阻塞；下一步可切 `handleLlmChat`
 
+### 10.5 P2 纯文字切换（代码完成，真机 INCONCLUSIVE）
+
+- `handleLlmChat` 的 `abortableRequest` 改为 `AGENT_RUNTIME_CHAT_ENDPOINT`
+- 超时改 `AGENT_RUNTIME_TIMEOUT_MS`
+- `mentions` 继续透传，runtime 已支持
+- 旧入口棘轮：`handleLlmChat` 消失，剩余 6 处（sendHandleAttachments×2、runAgentWithMaterial、submitAgentForm、startAttachmentImport、generateRecordFromFile）
+- 验证：`tsc=0`、`npm test 202/202`、CLI preview 1,558,657B 构建通过
+- **INCONCLUSIVE**：未做真机 UI 验证；停止生成、进度上报、历史恢复的页面行为需要在真机确认
+
 
