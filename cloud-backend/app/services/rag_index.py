@@ -765,7 +765,7 @@ def _collect_knowledge_files(session: Session) -> list[dict]:
         )
     ).scalars().all():
         if doc.path:
-            registered[os.path.normpath(doc.path)] = (doc.kb_id, doc.name or "")
+            registered[os.path.normpath(doc.path)] = (doc.kb_id, doc.filename or doc.name or "")
     default_kb_id = session.execute(select(KnowledgeBase.id).order_by(KnowledgeBase.id)).scalars().first()
 
     # 知识图谱实体是对文档内容的凝练。把它们作为**独立的实体摘要块**编进该文档

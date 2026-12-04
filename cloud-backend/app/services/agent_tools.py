@@ -3643,6 +3643,56 @@ def is_form_like_doc(hit: dict) -> bool:
     return any(hint in blob for hint in _FORM_LIKE_HINTS)
 
 
+async def _knowledge_search(ctx: ToolContext, args: dict) -> dict:
+    from app.services import kb_search, rag_index
+
+    query = str(args.get("query") or args.get("keyword") or "").strip()
+    if not query:
+        return _need_more(["检索关键词"], "想搜什么？给我关键词或一句话。")
+    try:
+        top_k = max(1, min(int(args.get("top_k") or 5), 10))
+    except (TypeError, ValueError):
+        top_k = 5
+    allowed = set(await kb_search.accessible_kb_ids(ctx.db, int(ctx.user.id)))
+    if not allowed:
+        return _ok("你还没有可访问的资料库，先把员工总结/报表上传到资料库再搜。")
+    kb_id = args.get("kb_id")
+    if kb_id not in (None, ""):
+        try:
+            kb_id = int(kb_id)
+        except (TypeError, ValueError):
+            return _need_more(["资料库 id"], "资料库 id 不对，给我数字 id 或资料库名称。")
+        if kb_id not in allowed:
+            return _error("KB_FORBIDDEN", "这个资料库你不能访问。")
+    raw = await asyncio.to_thread(
+        rag_index.search, query, top_k=top_k * 3,
+        source_types=(rag_index.SOURCE_TYPE_KNOWLEDGE,),
+        kb_id=kb_id if isinstance(kb_id, int) else None,
+    )
+    results = [item for item in raw if int(item.get("kb_id") or 0) in allowed][:top_k]
+    if not results:
+        return _ok(f"知识库里没有检索到「{query}」。可以换关键词、缩小资料库范围，或告诉我要找哪份材料。")
+    lines = [f"知识库检索「{query}」："]
+    citations = []
+    for index, item in enumerate(results, 1):
+        name = str(item.get("source_name") or item.get("source_id") or "")
+        snippet = str(item.get("snippet") or item.get("content") or "").strip()
+        lines.append(f"{index}. {name}\n   片段：{snippet[:500]}")
+        citations.append({
+            "kind": "knowledge",
+            "kb_id": item.get("kb_id"),
+            "source_name": name,
+            "source_id": item.get("source_id"),
+            "chunk_id": item.get("chunk_id"),
+            "score": item.get("score"),
+        })
+    return _ok(
+        "\n".join(lines),
+        citations=citations,
+        data={"query": query, "results": results},
+    )
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5256,6 +5306,14 @@ TOOLS: tuple[ToolSpec, ...] = (
         ("有没有监理月报",),
     ),
     ToolSpec(
+        "knowledge_search",
+        "在员工总结/报表等资料库中按语义检索历史和经验；问「以前怎么做的/有没有类似总结/资料库里怎么写的」时用。",
+        {"*query": "检索关键词或一句话", "top_k": "可选，返回条数 1-10", "kb_id": "可选，限定资料库 id"},
+        "knowledge_base", "read", _knowledge_search,
+        ("资料库里以前安全巡检怎么做的", "搜一下员工总结里关于验收的经验"),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5295,7 +5353,7 @@ _READ_TOOL_NAMES = {
     "attachment_describe", "attachment_read_text", "attachment_read_table",
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
-    "record_type_catalog", "record_field_template",
+    "knowledge_search", "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
