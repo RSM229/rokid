@@ -91,6 +91,10 @@ class RuntimeTest(unittest.TestCase):
         xunshi = {"events": [{"id": "e1", "record_type": "巡视", "content": "现场正常"}]}
         issues = runtime.validate_plan(xunshi)
         self.assertFalse([item for item in issues if item.get("severity") == "error"])
+        witness = {"events": [{"id": "e1", "record_type": "见证记录", "content": "送检",
+                               "fields": {"witness_record": {"acceptance_result": "待定"}}}]}
+        self.assertIn("witness_conclusion_pending",
+                      [item["type"] for item in runtime.validate_plan(witness)])
 
     def test_validate_draft_problem_format(self):
         result = runtime.validate_draft("巡视记录", {}, "问题：积水")

@@ -255,6 +255,15 @@ def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> l
         text = " ".join(str(event.get(key) or "") for key in ("content", "problems", "treatment"))
         for issue in validate_text(text, {"record_type": record}, rules):
             issues.append({**issue, "severity": "error", "event": event.get("id")})
+        if record in {"见证", "见证记录"}:
+            flattened: dict[str, Any] = {}
+            for form_fields in (event.get("fields") or {}).values():
+                if isinstance(form_fields, dict):
+                    flattened.update(form_fields)
+            conclusion = str(flattened.get("acceptance_result") or flattened.get("witness_accept_result") or "").strip()
+            if conclusion in {"", "待定", "待检", "未出"}:
+                issues.append({"type": "witness_conclusion_pending", "severity": "error",
+                               "event": event.get("id"), "value": conclusion})
     return issues
 
 def text_search(query: str, limit: int = 10, pack: dict[str, Any] | None = None) -> dict[str, Any]:

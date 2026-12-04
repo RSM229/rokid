@@ -137,7 +137,7 @@ async function main() {
   })
 
   await caseRun('04 旁站记录', async () => {
-    await textRecord('旁站', '2026-12-03 09:00-11:20 旁站基础垫层混凝土浇筑 dxw8-9段，8个工人，旁站人员张三，质检员、安全员、施工员均已到岗，浇筑正常', ['已整理', '旁站'])
+    await textRecord('旁站', '2026-12-03 09:00-11:20 旁站基础垫层混凝土浇筑 dxw8-9段，8个工人，旁站人员张三，质检员、安全员、施工员均已到岗，施工单位中铁十二局，浇筑正常', ['已整理', '旁站'])
   })
 
   await caseRun('05 验收记录', async () => {
@@ -165,7 +165,7 @@ async function main() {
 
   await caseRun('09 隐患提案', async () => {
     await newChat()
-    const reply = await say('楼面积水还有碎石，有滑倒风险，记一条隐患')
+    const reply = await say('3#楼二层楼面有积水还有碎石，有滑倒风险，记一条隐患')
     const last = await lastAssistant()
     const candidates = last?.hazardCandidates || []
     if (!candidates.length && !/隐患/.test(reply)) throw new Error('未生成隐患候选')
