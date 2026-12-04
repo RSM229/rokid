@@ -682,6 +682,8 @@ version: 1
   - MCP 客户端 2/2（fake stdio server：list + call + manifest）
   - runtime 未配置 MCP 冒烟：kind=chat，正常回复
 - **INCONCLUSIVE**：未接真实外部 MCP server；配置/权限/密钥/生产开关未验证
+- **已补测（fake MCP runtime）**：临时容器 6099 配置 fake stdio server，runtime 成功发现 `mcp__fake__echo` 并调用，返回 `echo:hello`；临时容器已删除
+- 真实外部 MCP、生产密钥/权限仍 INCONCLUSIVE
 
 ### 10.9 P6 旧路径退役（小程序完成，后端保留兼容）
 
