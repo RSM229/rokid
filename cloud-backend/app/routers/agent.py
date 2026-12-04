@@ -3811,7 +3811,7 @@ async def confirm_agent_proposal(
 
             attachment = await db.get(AgentAttachment, int(attachment_ids[0]))
             if attachment is not None:
-                image_path = str(getattr(attachment, "path", "") or "")
+                image_path = str(getattr(attachment, "storage_path", "") or "")
         result = await agent_tools.dispatch(ctx, "create_hazard", {
             "description": payload.get("description") or "",
             "section": payload.get("section") or "",
