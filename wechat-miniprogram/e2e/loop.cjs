@@ -102,15 +102,85 @@ async function waitForAssistant(pattern, timeout = 30000) {
   return ''
 }
 
+async function lastAssistant() {
+  const d = await page.data()
+  return [...(d.messages || [])].reverse().find(m => m.role === 'assistant') || null
+}
+
+async function confirmReviewPlan(timeout = 90000) {
+  const started = Date.now()
+  let clicked = false
+  while (Date.now() - started < timeout) {
+    const last = await lastAssistant()
+    const plan = last?.reviewPlan
+    if (plan && plan.status === 'executed') return last.text || '已建档'
+    if (plan && !last.reviewCanConfirm) {
+      const issues = last.reviewIssues || []
+      throw new Error(`计划有待确认项：${issues[0] || '未知'}`)
+    }
+    if (plan && last.reviewCanConfirm && !clicked) {
+      const buttons = await page.$$('.chat-generate-btn')
+      if (buttons.length) {
+        await buttons[buttons.length - 1].tap()
+        clicked = true
+        await page.waitFor(1200)
+        continue
+      }
+    }
+    await page.waitFor(1200)
+  }
+  throw new Error('等待执行计划超时')
+}
+
+async function checkHistory() {
+  const left = await page.$('.nav-left')
+  if (!left) throw new Error('找不到历史入口 .nav-left')
+  await left.tap()
+  await page.waitFor(900)
+  const d = await page.data()
+  if (!d.showHistory) throw new Error('历史面板未打开')
+  const items = await page.$$('.history-item')
+  if (!items.length) throw new Error('历史列表为空')
+  await items[0].tap()
+  await page.waitFor(1600)
+  const after = await page.data()
+  if ((after.messages || []).length < 2) throw new Error('历史恢复后消息不足')
+}
+
 async function runVariant(route, variant) {
   const record = { round, route: route.name, variant: variant.id, ok: false, reply: '', error: '', shot: '' }
   try {
     await newChat()
     let reply = await say(variant.text)
-    if (!variant.expect.some(w => reply.includes(w))) {
+    if (variant.expectAnyBlocked) {
+      const hit = variant.expect.some(w => reply.includes(w))
+      const last = await lastAssistant()
+      const blockedPlan = Boolean(last?.reviewPlan) && !last.reviewCanConfirm
+      if (!hit && !blockedPlan) {
+        throw new Error(`既未追问也未拦截：${reply.slice(0, 80)} plan=${Boolean(last?.reviewPlan)} canConfirm=${last?.reviewCanConfirm}`)
+      }
+      reply = `${reply}｜${blockedPlan ? '计划已拦截' : '已追问'}`
+    } else if (variant.expectBlocked) {
+      const last = await lastAssistant()
+      if (!last?.reviewPlan) throw new Error('缺少 review_plan')
+      if (last.reviewCanConfirm) {
+        const digest = (last.reviewPlan.events || []).slice(0, 2).map(e => ({
+          date: e.date,
+          start: e.fields?.shijian_11_xunshi?.start_time || e.fields?.start_time || '',
+          section: e.section,
+        }))
+        throw new Error(`缺关键字段却允许确认 ${JSON.stringify(digest)}`)
+      }
+      reply = `${last.text || ''}｜待确认：${(last.reviewIssues || [])[0] || ''}`.slice(0, 200)
+    } else if (!variant.expect.some(w => reply.includes(w))) {
       throw new Error(`未命中 ${variant.expect.join('/')}：${reply.slice(0, 80)}`)
     }
-    if (route.confirm && variant.confirm !== false) {
+    if (route.confirm === 'review' && variant.confirm !== false) {
+      reply = await confirmReviewPlan()
+      const last = await lastAssistant()
+      if (last?.reviewPlan?.status !== 'executed') throw new Error('计划未执行')
+      reply = `${reply}｜${last?.text || ''}`.slice(0, 200)
+    } else if (route.confirm && variant.confirm !== false) {
       let after = await say(route.confirm)
       if (!/已记录|已生成|已创建/.test(after)) {
         after = await waitForAssistant(/已记录|已生成|已创建/, 30000) || after
@@ -216,6 +286,14 @@ async function connect() {
       if (blocked) {
         if (!(await reconnect())) throw new Error('重连失败，停止循环')
         continue
+      }
+      try {
+        await checkHistory()
+        results.push({ round, route: '历史恢复', variant: 'H1', ok: true, reply: '历史列表可打开并恢复', error: '', shot: '' })
+        log('✓ H1 历史恢复')
+      } catch (e) {
+        results.push({ round, route: '历史恢复', variant: 'H1', ok: false, reply: '', error: e.message, shot: '' })
+        log(`✗ H1 历史恢复：${e.message}`)
       }
       writeReport()
       execFile('D:/xm/rokid/cloud-backend/.venv/Scripts/python.exe', [path.join(__dirname, 'make_xlsx.py')], () => {})

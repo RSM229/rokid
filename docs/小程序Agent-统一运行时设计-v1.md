@@ -772,6 +772,16 @@ version: 1
 - 能力数量差异说明：生产 inspector `tools=31, capabilities=31 (tool30+skill1)`；staging chief `tools=31, capabilities=32 (tool31+skill1)`。差异来自角色权限过滤，不是版本漂移。
 - staging 同步后 runtime chat 200，技能/MCP 模块导入正常。
 
+### 10.22 页面自动化覆盖（PASS）
+
+- e2e 路线重构为当前 review_plan 流程：13 变体，确认改为点 `.chat-generate-btn`。
+- 覆盖：四类记录、多记录、隐患、知识问答、历史恢复，以及“缺字段不瞎填”的负向用例。
+- 结果：`MP_ROUNDS=3` → **39/39 PASS**。
+- 发现并修复：
+  1. 纯文字 `applyAgentReply` 未挂 `review_plan`，无生成按钮；
+  2. `上午/下午` 被当合法时间且可确认 → 服务端加时间格式校验。
+- 产物：`e2e/artifacts/loop-2026-12-04T14-18-43/report.html`
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK

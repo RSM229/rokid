@@ -292,6 +292,21 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
 
         form_code = form_routing.default_record_form(record_type, ctx.project) or ""
         event_fields = {form_code: fields} if form_code and fields else {}
+        for form_key, form_values in event_fields.items():
+            for field_key, field_value in (form_values or {}).items():
+                if "time" not in field_key and "时间" not in field_key:
+                    continue
+                text_value = str(field_value or "").strip()
+                if not text_value:
+                    continue
+                if re.search(r"上午|下午|晚上|中午|凌晨", text_value) and not re.search(
+                    r"\d{1,2}\s*[:：]\s*\d{2}", text_value,
+                ):
+                    return _error(
+                        "INVALID_TIME",
+                        f"字段 {field_key} 只写了「{text_value}」，需要具体到时分（如 09:00）。"
+                        "请从材料找具体时间；找不到就问用户，不能把上午/下午当时间。",
+                    )
         evidence_ids: list[str] = []
         if ctx.attachment_ids:
             sources = item.get("sources")

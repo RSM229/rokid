@@ -3927,6 +3927,19 @@ Page(themed({
     // 只要这一轮回了「工作记录」卡，就把本会话待挂的现场照片补关联上（异步，不阻塞气泡）。
     void this.attachPendingPhotosFromReply(result)
     const reply = this.agentReplyToMessage(result)
+    if (result.review_plan) {
+      const plan = reviewPlanFromServer(result.review_plan)
+      const issues = reviewIssues(plan)
+      reply.reviewPlan = plan
+      reply.reviewEvents = this.inlineReviewEvents(plan)
+      reply.reviewUnassignedEvidence = this.inlineReviewUnassignedEvidence(plan)
+      reply.reviewMergeSelection = []
+      reply.reviewEventOptions = this.inlineReviewEventOptions(plan)
+      reply.reviewIssues = issues
+      reply.reviewCanConfirm = issues.length === 0
+      reply.reviewResult = ''
+      reply.reviewProgress = this.reviewProgress(plan)
+    }
     const progressIndex = messages.length - 1
     const progress = messages[progressIndex]
     if (progress?.role === 'assistant' && progress.progressRequestId && !progress.text) {
