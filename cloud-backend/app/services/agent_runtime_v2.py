@@ -167,8 +167,13 @@ def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = Fal
         schemas.append(agent_tools.openai_tool_schema(spec) if hasattr(agent_tools, "openai_tool_schema") else _fallback_schema(spec))
         seen.add(spec.name)
     for schema in _EXTRA_SCHEMAS:
-        if schema["function"]["name"] in names and schema["function"]["name"] not in seen:
-            schemas.append(schema)
+        name = schema["function"]["name"]
+        if name not in names or name in seen:
+            continue
+        spec = agent_tools.TOOL_BY_NAME.get(name)
+        if spec is not None and spec.permission and not user.has_permission(spec.permission):
+            continue
+        schemas.append(schema)
     return schemas
 
 

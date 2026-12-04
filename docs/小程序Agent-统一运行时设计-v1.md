@@ -705,6 +705,15 @@ version: 1
 - 实测并发会话收据：`user=1, assistant=1`；历史仍 2 条。
 - 进程锁保留，数据库收据为权威。
 
+### 10.14 权限可见性缺陷修复
+
+- 发现：`_available_schemas` 对 `_EXTRA_SCHEMAS` 未做权限过滤，无权限用户仍能看到 proposal 工具 schema。
+- 已修：extras 追加前查对应 ToolSpec 的 permission，无权限跳过。
+- 测试：`test_agent_runtime_visibility` 2/2
+  - DeniedUser：仅无权限要求的工具 + skill 工具
+  - AllowedUser：包含 proposal_create_work_records / proposal_create_hazard
+- 结论：schema 可见性与执行权限一致，不再泄漏写工具目录。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK
