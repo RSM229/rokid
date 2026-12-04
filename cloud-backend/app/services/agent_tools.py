@@ -3693,6 +3693,37 @@ async def _knowledge_search(ctx: ToolContext, args: dict) -> dict:
     )
 
 
+async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
+    from app.services import kb_search, rag_index
+
+    source_id = str(args.get("source_id") or "").strip()
+    if not source_id:
+        return _need_more(["source_id"], "要读哪份资料？先用 knowledge_search 拿到 source_id。")
+    try:
+        max_chars = int(args.get("max_chars") or 8000)
+    except (TypeError, ValueError):
+        max_chars = 8000
+    doc = await asyncio.to_thread(rag_index.read_source, source_id, max_chars=max_chars)
+    if not doc:
+        return _ok("资料库里没有这份文档，可能已删除或索引未更新；可以重新搜索一次。")
+    allowed = set(await kb_search.accessible_kb_ids(ctx.db, int(ctx.user.id)))
+    if int(doc.get("kb_id") or 0) not in allowed:
+        return _ok("这份资料你不能访问。", ok=False)
+    name = str(doc.get("source_name") or source_id)
+    text = str(doc.get("text") or "")
+    return _ok(
+        f"《{name}》全文（{doc.get('chunks')} 段）：\n{text[:max_chars]}",
+        citations=[{
+            "kind": "knowledge",
+            "kb_id": doc.get("kb_id"),
+            "source_name": name,
+            "source_id": source_id,
+            "chunk_id": None,
+        }],
+        data={"source_id": source_id, "source_name": name, "kb_id": doc.get("kb_id"), "chunks": doc.get("chunks")},
+    )
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5314,6 +5345,14 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "knowledge_read",
+        "读取 knowledge_search 命中的资料全文；需要看完整总结/报表而不是片段时用。",
+        {"*source_id": "knowledge_search 返回的 source_id", "max_chars": "可选，最多读取字符数"},
+        "knowledge_base", "read", _knowledge_read,
+        ("读一下 employee_summary.md 全文",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5353,7 +5392,7 @@ _READ_TOOL_NAMES = {
     "attachment_describe", "attachment_read_text", "attachment_read_table",
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
-    "knowledge_search", "record_type_catalog", "record_field_template",
+    "knowledge_search", "knowledge_read", "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {

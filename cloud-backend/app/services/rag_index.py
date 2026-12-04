@@ -628,6 +628,39 @@ def search(
 
 # ---------------------------------------------------------------- 建索引
 
+def read_source(source_id: str, *, max_chars: int = 8000) -> dict | None:
+    """按索引里的 source_id 读回整篇（分块拼接），供知识库读取工具使用。
+
+    只接受索引中真实存在的来源，避免调用方传任意路径。
+    """
+    wanted = str(source_id or "").strip()
+    if not wanted:
+        return None
+    try:
+        entries = _get_entries()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("RAG 索引不可用：%s", exc)
+        return None
+    rows = [
+        e for e in entries
+        if e.get("source_type") == SOURCE_TYPE_KNOWLEDGE and e.get("source_id") == wanted
+    ]
+    if not rows:
+        return None
+    content_rows = [e for e in rows if int(e.get("chunk_index") or 0) >= 0]
+    if content_rows:
+        rows = content_rows
+    rows.sort(key=lambda item: int(item.get("chunk_index") or 0))
+    text = "\n".join(str(item.get("content") or "") for item in rows).strip()
+    return {
+        "source_id": wanted,
+        "source_name": rows[0].get("source_name"),
+        "kb_id": rows[0].get("kb_id"),
+        "chunks": len(rows),
+        "text": text[:max(500, min(int(max_chars or 8000), 20000))],
+    }
+
+
 def index_source(
     session: Session,
     *,

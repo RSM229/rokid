@@ -1021,6 +1021,17 @@ async def _step_end(
     )
 
 
+def _filter_citations(citations: list[dict[str, Any]], reply: str) -> list[dict[str, Any]]:
+    """只回传正文实际提到的来源；一个都没提到时保持原列表。"""
+    text = str(reply or "")
+    mentioned = [
+        item for item in citations
+        if str(item.get("source_name") or "").strip()
+        and str(item.get("source_name") or "").strip() in text
+    ]
+    return mentioned or citations
+
+
 async def _from_tool_result(
     db: AsyncSession, *, user: User, project_id: int | None, conversation_id: str,
     turn: int, result: dict[str, Any], model: str,
@@ -1035,7 +1046,7 @@ async def _from_tool_result(
         "proposal": result.get("proposal"),
         "proposals": result.get("proposals") or [],
         "need_more": result.get("need_more") or [],
-        "citations": result.get("citations") or [],
+        "citations": _filter_citations(result.get("citations") or [], reply),
         "tool": (result.get("proposal") or {}).get("kind") if result.get("proposal") else None,
     }
     await agent_session_events.append_event(
@@ -1073,5 +1084,5 @@ async def _finish(
     return {
         "kind": "chat", "reply": reply, "cards": cards, "actions": actions,
         "need_more": [], "model": model, "review_plan": None, "proposal": None,
-        "citations": citations or [],
+        "citations": _filter_citations(citations or [], reply),
     }
