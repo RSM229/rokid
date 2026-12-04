@@ -1,0 +1,187 @@
+{
+  "markdown": [
+    {
+      "file": "旁站记录范本汇编（19类工序）.md",
+      "lines": 331,
+      "chars": 6901,
+      "headings": 21,
+      "h2": 20,
+      "h3": 0,
+      "table_rows": 0,
+      "bullets": 165,
+      "numbered": 0,
+      "numbered_h2": 19,
+      "letter_h3": 0
+    },
+    {
+      "file": "每日资料生成_填表映射.md",
+      "lines": 165,
+      "chars": 4884,
+      "headings": 9,
+      "h2": 8,
+      "h3": 0,
+      "table_rows": 67,
+      "bullets": 0,
+      "numbered": 5,
+      "numbered_h2": 0,
+      "letter_h3": 0
+    },
+    {
+      "file": "每日资料生成规则.md",
+      "lines": 109,
+      "chars": 4451,
+      "headings": 10,
+      "h2": 7,
+      "h3": 2,
+      "table_rows": 27,
+      "bullets": 15,
+      "numbered": 8,
+      "numbered_h2": 0,
+      "letter_h3": 0
+    },
+    {
+      "file": "工程影像资料分类标准.md",
+      "lines": 308,
+      "chars": 8343,
+      "headings": 19,
+      "h2": 10,
+      "h3": 8,
+      "table_rows": 66,
+      "bullets": 9,
+      "numbered": 35,
+      "numbered_h2": 0,
+      "letter_h3": 8
+    },
+    {
+      "file": "工程影像资料分类标准(1).md",
+      "lines": 318,
+      "chars": 9594,
+      "headings": 19,
+      "h2": 10,
+      "h3": 8,
+      "table_rows": 66,
+      "bullets": 12,
+      "numbered": 35,
+      "numbered_h2": 0,
+      "letter_h3": 8
+    },
+    {
+      "file": "统表资料收集清单.md",
+      "lines": 45,
+      "chars": 1701,
+      "headings": 6,
+      "h2": 5,
+      "h3": 0,
+      "table_rows": 9,
+      "bullets": 2,
+      "numbered": 0,
+      "numbered_h2": 0,
+      "letter_h3": 0
+    }
+  ],
+  "xlsx": [
+    {
+      "file": "监理通各记录关键字（草稿）(1).xlsx",
+      "sheets": [
+        {
+          "name": "字段清单",
+          "rows": 126,
+          "cols": 8,
+          "nonempty_cells": 523,
+          "nonempty_rows": 126
+        },
+        {
+          "name": "说明",
+          "rows": 33,
+          "cols": 2,
+          "nonempty_cells": 27,
+          "nonempty_rows": 27
+        },
+        {
+          "name": "房建",
+          "rows": 184,
+          "cols": 16384,
+          "nonempty_cells": 601,
+          "nonempty_rows": 184
+        },
+        {
+          "name": "市政",
+          "rows": 142,
+          "cols": 16384,
+          "nonempty_cells": 515,
+          "nonempty_rows": 142
+        }
+      ]
+    },
+    {
+      "file": "关键工序监理验收要点表-修1.xlsx",
+      "sheets": [
+        {
+          "name": "附件1-房屋建筑工程",
+          "rows": 184,
+          "cols": 4,
+          "nonempty_cells": 601,
+          "nonempty_rows": 184
+        },
+        {
+          "name": "附件2-市政基础设施工程",
+          "rows": 142,
+          "cols": 5,
+          "nonempty_cells": 515,
+          "nonempty_rows": 142
+        },
+        {
+          "name": "统计汇总",
+          "rows": 69,
+          "cols": 3,
+          "nonempty_cells": 140,
+          "nonempty_rows": 69
+        }
+      ]
+    }
+  ],
+  "html": [
+    {
+      "file": "多记录生成文书与审批分流图.html",
+      "rect_nodes": 7,
+      "text_nodes": 13,
+      "arrow_edges": 8,
+      "title": "多记录生成文书与审批分流"
+    },
+    {
+      "file": "个人工作记录生成与兜底规则图.html",
+      "rect_nodes": 7,
+      "text_nodes": 12,
+      "arrow_edges": 7,
+      "title": "个人工作记录生成与兜底规则"
+    },
+    {
+      "file": "记录分流总图.html",
+      "rect_nodes": 10,
+      "text_nodes": 15,
+      "arrow_edges": 9,
+      "title": "记录分流总图"
+    },
+    {
+      "file": "监理日志项目级自动任务机制图.html",
+      "rect_nodes": 6,
+      "text_nodes": 12,
+      "arrow_edges": 4,
+      "title": "监理日志项目级自动任务机制"
+    },
+    {
+      "file": "七类资料分类图.html",
+      "rect_nodes": 11,
+      "text_nodes": 12,
+      "arrow_edges": 0,
+      "title": "七类资料分类"
+    },
+    {
+      "file": "智慧监理系统_工作记录原型_记录分流版.html",
+      "rect_nodes": 0,
+      "text_nodes": 0,
+      "arrow_edges": 0,
+      "title": "智慧监理系统 · 工作记录原型（记录分流版）"
+    }
+  ]
+}
