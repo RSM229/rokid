@@ -35,6 +35,43 @@ from app.services import acceptance_ask_together, work_record_field_view, split_
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+
+def _required_record_permission(record_type: str) -> str | None:
+    """记录类型对应的“专业能力”；建档不检查，提交/审批才检查。"""
+    from app.services.agent_review_execute import RECORD_PERMISSIONS
+
+    return RECORD_PERMISSIONS.get(str(record_type or ""))
+
+
+def _validate_optional_date(value: str | None, label: str) -> None:
+    if not value:
+        return
+    try:
+        date.fromisoformat(value.strip())
+    except ValueError as exc:
+        raise HTTPException(400, f"{label}格式应为 YYYY-MM-DD") from exc
+
+
+async def _ensure_assigned_approver(db, record, user) -> None:
+    """审批必须由被指派的协作人完成；项目管理者可兜底。"""
+    if user.has_permission("task_manage"):
+        return
+    from app.models.collaboration import CollaborationItem
+
+    assigned = await db.scalar(select(CollaborationItem.id).where(
+        CollaborationItem.project_id == record.project_id,
+        CollaborationItem.object_type == "work_record",
+        CollaborationItem.object_id == record.id,
+        CollaborationItem.action_type == "approve",
+        CollaborationItem.recipient_id == user.id,
+        CollaborationItem.status == "pending",
+    ))
+    if not assigned:
+        raise HTTPException(
+            403,
+            "你不是该记录的指派审批人；如需审批，请由发起人转派，或联系项目管理者",
+        )
+
 # ---- 工作记录的可见范围 ----------------------------------------------------
 # 业务口径（2026-11-27 用户确认）：工作记录是**个人台账**，默认只有创建人本人
 # 能看。项目内共享的是文书与项目资料库，不是工作记录。
@@ -449,19 +486,8 @@ async def create_work_record_with_photos(
         "other": "待定",
         "待定": "待定",
     }
-    permission_map = {
-        "inspection": "inspection",
-        "acceptance": "acceptance",
-        "witness": "witness",
-        "station": "station",
-        "other": None,
-        "待定": None,
-    }
     if record_type not in type_map:
         raise HTTPException(400, "不支持的工作记录类型")
-    required_permission = permission_map[record_type]
-    if required_permission and not user.has_permission(required_permission):
-        raise HTTPException(403, "当前角色无权创建该类工作记录")
     if len(photos) > 9:
         raise HTTPException(400, "现场照片最多上传 9 张")
     try:
@@ -937,6 +963,28 @@ class RejectRequest(BaseModel):
     reason: str
 
 
+class EmergencyRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+    handled_at: str | None = None
+    post_review_due: str | None = None
+
+
+class RectificationRequest(BaseModel):
+    requirement: str = Field(min_length=1, max_length=4000)
+    deadline: str | None = None
+    assignee_id: int
+
+
+class RectificationRespondRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=4000)
+    image_urls: list[str] = Field(default_factory=list, max_length=9)
+
+
+class RectificationVerifyRequest(BaseModel):
+    result: str
+    note: str = Field(default="", max_length=4000)
+
+
 async def _get_project_record(
     db: AsyncSession, project_id: int, record_id: int
 ) -> WorkRecord:
@@ -972,7 +1020,14 @@ async def submit_work_record(
         WorkRecordStatus.REJECTED.value,
     }:
         raise HTTPException(400, f"当前状态「{record.status}」不可提交")
-    await _validate_record_ready(db, record)
+    emergency = bool((record.content_json or {}).get("emergency"))
+    if not emergency:
+        await _validate_record_ready(db, record)
+    else:
+        record.content_json = {
+            **(record.content_json or {}),
+            "post_review_pending": True,
+        }
     record.status = WorkRecordStatus.SUBMITTED.value
     record.reject_reason = None
     await db.flush()
@@ -997,6 +1052,14 @@ async def submit_work_record(
     approver_rows = await project_members_with_permission(
         db, project_id, "document_approve"
     )
+    required_permission = _required_record_permission(record.record_type)
+    if required_permission:
+        capable = [
+            (member, member_user) for member, member_user in approver_rows
+            if member_user.has_permission(required_permission)
+        ]
+        if capable:
+            approver_rows = capable
     await upsert_action_items(
         db,
         project_id=project_id,
@@ -1051,6 +1114,14 @@ async def approve_work_record(
     record = await _get_project_record(db, project_id, record_id)
     if record.status != WorkRecordStatus.SUBMITTED.value:
         raise HTTPException(400, f"仅已提交状态可审批，当前状态「{record.status}」")
+    required_permission = _required_record_permission(record.record_type)
+    if required_permission and not user.has_permission(required_permission):
+        raise HTTPException(
+            403,
+            f"审批“{record.record_type}”记录需要 {required_permission} 专业能力；"
+            "请转交具备该能力的审批人",
+        )
+    await _ensure_assigned_approver(db, record, user)
     await _validate_record_ready(db, record)
     record.status = WorkRecordStatus.APPROVED.value
     record.approved_by = user.id
@@ -1098,6 +1169,14 @@ async def reject_work_record(
     record = await _get_project_record(db, project_id, record_id)
     if record.status != WorkRecordStatus.SUBMITTED.value:
         raise HTTPException(400, f"仅已提交状态可驳回，当前状态「{record.status}」")
+    required_permission = _required_record_permission(record.record_type)
+    if required_permission and not user.has_permission(required_permission):
+        raise HTTPException(
+            403,
+            f"驳回“{record.record_type}”记录需要 {required_permission} 专业能力；"
+            "请转交具备该能力的审批人",
+        )
+    await _ensure_assigned_approver(db, record, user)
     record.status = WorkRecordStatus.REJECTED.value
     record.reject_reason = req.reason.strip()
     record.approved_by = user.id
@@ -1792,6 +1871,234 @@ def _detail_acceptance_points_text(record: WorkRecord) -> str:
     if not items:
         return ""
     return "\n".join(items) + "（按工作内容匹配，待确认）"
+
+
+@router.post("/{record_id}/emergency")
+async def mark_record_emergency(
+    record_id: int,
+    req: EmergencyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """紧急先处理后补办：标记紧急、记录处置信息，提交时可暂缺字段。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    if record.creator_id != user.id and not user.has_permission("task_manage"):
+        raise HTTPException(403, "仅创建人或项目管理者可标记紧急")
+    if record.status not in {
+        WorkRecordStatus.DRAFT.value,
+        WorkRecordStatus.IN_PROGRESS.value,
+    }:
+        raise HTTPException(400, f"当前状态「{record.status}」不可标记紧急")
+    reason = req.reason.strip()
+    if not reason:
+        raise HTTPException(400, "紧急原因不能为空")
+    _validate_optional_date(req.post_review_due, "补办期限")
+    now = datetime.now().isoformat()
+    record.content_json = {
+        **(record.content_json or {}),
+        "emergency": {
+            "reason": reason,
+            "handled_at": req.handled_at or now,
+            "post_review_due": req.post_review_due or "",
+            "marked_by_id": int(user.id),
+            "marked_by_name": user.real_name or "",
+            "marked_at": now,
+        },
+    }
+    await db.commit()
+    return {
+        "detail": "已标记紧急，可先提交、后补办",
+        "record_id": record.id,
+        "emergency": record.content_json["emergency"],
+    }
+
+
+@router.post("/{record_id}/rectification")
+async def start_rectification(
+    record_id: int,
+    req: RectificationRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """发起整改：记录要求、期限、责任人，并给责任人发协作项。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    if record.creator_id != user.id and not user.has_permission("task_manage"):
+        raise HTTPException(403, "仅创建人或项目管理者可发起整改")
+    if record.status == WorkRecordStatus.ARCHIVED.value:
+        raise HTTPException(400, "已归档记录不能发起整改")
+    from app.models.project_member import ProjectMember
+
+    member_id = await db.scalar(select(ProjectMember.id).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id == req.assignee_id,
+        ProjectMember.left_at.is_(None),
+    ))
+    assignee = await db.get(User, req.assignee_id)
+    if not member_id or not assignee or not assignee.is_active:
+        raise HTTPException(400, "整改责任人必须是当前项目的有效成员")
+    _validate_optional_date(req.deadline, "整改期限")
+    now = datetime.now().isoformat()
+    rectification = {
+        "requirement": req.requirement.strip(),
+        "deadline": req.deadline or "",
+        "assignee_id": int(req.assignee_id),
+        "assignee_name": assignee.real_name or "",
+        "status": "待整改",
+        "created_by_id": int(user.id),
+        "created_by_name": user.real_name or "",
+        "created_at": now,
+        "history": [{
+            "action": "created", "by_id": int(user.id),
+            "by_name": user.real_name or "", "at": now,
+            "note": req.requirement.strip(),
+        }],
+    }
+    record.content_json = {**(record.content_json or {}), "rectification": rectification}
+    await db.flush()
+    from app.services.collaboration import upsert_action_items
+
+    await upsert_action_items(
+        db, project_id=project_id, sender_id=user.id,
+        recipient_ids=[int(req.assignee_id)], object_type="work_record",
+        object_id=record.id, action_type="process",
+        title=f"整改：{record.record_type}记录",
+        description=req.requirement.strip()[:200],
+        source_prefix="workflow", retire_missing=True,
+        metadata={"deadline": req.deadline or ""},
+    )
+    await db.commit()
+    return {"detail": "已发起整改", "record_id": record.id, "rectification": rectification}
+
+
+@router.post("/{record_id}/rectification/respond")
+async def respond_rectification(
+    record_id: int,
+    req: RectificationRespondRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """责任方回复整改完成情况，进入待复查。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    rectification = (record.content_json or {}).get("rectification")
+    if not isinstance(rectification, dict):
+        raise HTTPException(400, "该记录没有进行中的整改")
+    if int(rectification.get("assignee_id") or 0) != int(user.id) and not user.has_permission("task_manage"):
+        raise HTTPException(403, "仅整改责任人或项目管理者可回复")
+    if rectification.get("status") not in {"待整改", "整改中"}:
+        raise HTTPException(400, f"当前整改状态「{rectification.get('status')}」不可回复")
+    now = datetime.now().isoformat()
+    rectification = {
+        **rectification,
+        "status": "待复查",
+        "responded_at": now,
+        "responded_by_id": int(user.id),
+        "responded_by_name": user.real_name or "",
+        "response_note": req.note.strip(),
+        "response_images": list(req.image_urls or [])[:9],
+        "history": [
+            *(rectification.get("history") or []),
+            {
+                "action": "responded", "by_id": int(user.id),
+                "by_name": user.real_name or "", "at": now,
+                "note": req.note.strip(),
+                "images": list(req.image_urls or [])[:9],
+            },
+        ],
+    }
+    record.content_json = {**(record.content_json or {}), "rectification": rectification}
+    from app.services.collaboration import complete_action_items
+
+    await complete_action_items(
+        db, object_type="work_record", object_id=record.id,
+        action_type="process", actor_id=user.id, detail="整改回复已提交",
+    )
+    await db.commit()
+    return {"detail": "整改回复已提交，等待复查", "record_id": record.id, "rectification": rectification}
+
+
+@router.post("/{record_id}/rectification/verify")
+async def verify_rectification(
+    record_id: int,
+    req: RectificationVerifyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """复查整改：合格→已闭环；不合格→整改中。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    rectification = (record.content_json or {}).get("rectification")
+    if not isinstance(rectification, dict):
+        raise HTTPException(400, "该记录没有进行中的整改")
+    if not user.has_permission("task_manage") and not user.has_permission("document_approve"):
+        raise HTTPException(403, "复查需要 task_manage 或 document_approve 能力")
+    if rectification.get("status") != "待复查":
+        raise HTTPException(400, f"当前整改状态「{rectification.get('status')}」不可复查")
+    if req.result not in {"合格", "不合格"}:
+        raise HTTPException(400, "复查结果只能是 合格/不合格")
+    now = datetime.now().isoformat()
+    status = "已闭环" if req.result == "合格" else "整改中"
+    rectification = {
+        **rectification,
+        "status": status,
+        "verified_at": now,
+        "verified_by_id": int(user.id),
+        "verified_by_name": user.real_name or "",
+        "verify_result": req.result,
+        "verify_note": req.note.strip(),
+        "history": [
+            *(rectification.get("history") or []),
+            {
+                "action": "verified", "by_id": int(user.id),
+                "by_name": user.real_name or "", "at": now,
+                "result": req.result, "note": req.note.strip(),
+            },
+        ],
+    }
+    record.content_json = {**(record.content_json or {}), "rectification": rectification}
+    await db.commit()
+    return {"detail": f"整改复查{req.result}", "record_id": record.id, "rectification": rectification}
+
+
+@router.get("/{record_id}/collaboration-suggestions")
+async def work_record_collaboration_suggestions(
+    record_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """按记录类型给出建议复核/签认/审批人；只建议，不强制，最终仍校验能力。"""
+    project_id = require_project_id(user)
+    record = await _get_project_record(db, project_id, record_id)
+    from app.services.permissions import project_members_with_permission
+
+    required = _required_record_permission(record.record_type)
+    approvers = await project_members_with_permission(db, project_id, "document_approve")
+    if required:
+        capable = [
+            (member, member_user) for member, member_user in approvers
+            if member_user.has_permission(required)
+        ]
+        if capable:
+            approvers = capable
+    signers = await project_members_with_permission(db, project_id, "signature_manage")
+    reviewers = await project_members_with_permission(db, project_id, "task_manage")
+
+    def pack(rows):
+        return [
+            {"id": int(member_user.id), "name": member_user.real_name or ""}
+            for _, member_user in rows
+        ]
+
+    return {
+        "record_id": record.id,
+        "record_type": record.record_type,
+        "required_capability": required,
+        "approvers": pack(approvers),
+        "signers": pack(signers),
+        "reviewers": pack(reviewers),
+    }
 
 
 @router.get("/{record_id}")

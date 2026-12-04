@@ -297,6 +297,110 @@ async def chat_completion(
             await http_client.aclose()
 
 
+async def chat_completion_message(
+    messages: list[dict],
+    *,
+    temperature: float = 0.7,
+    max_tokens: int = 2048,
+    response_format: dict | None = None,
+    client: httpx.AsyncClient | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    thinking: bool | None = None,
+    tools: list[dict] | None = None,
+    tool_choice: str | dict | None = None,
+) -> tuple[dict, ModelConfig]:
+    """返回完整 assistant message（含 tool_calls），供 agent runtime 使用。
+
+    与 chat_completion 的差异：content 允许为空；不丢弃 tool_calls；
+    参数 JSON 解析交给运行时，网关只负责传输。
+    """
+    config = await get_runtime_model_config("llm")
+    override = _provider_override(provider)
+    if override is not None:
+        config = override
+    _apply_model_override(config, override, provider, model)
+    _require_available(config)
+    payload: dict = {
+        "model": config.model_id,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    if response_format:
+        payload["response_format"] = response_format
+    if thinking is not None:
+        payload["enable_thinking"] = bool(thinking)
+    if tools:
+        payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+    owns_client = client is None
+    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(180.0))
+    try:
+        response = await http_client.post(
+            _join_api_path(config.base_url, "chat/completions"),
+            headers={**_headers(config), "Content-Type": "application/json"},
+            json=payload,
+        )
+        if response.status_code >= 400:
+            raise ModelGatewayError(_provider_http_error(response))
+        body = response.json()
+        choices = body.get("choices") if isinstance(body, dict) else None
+        message = choices[0].get("message") if isinstance(choices, list) and choices else None
+        if not isinstance(message, dict):
+            raise ModelGatewayError("文本模型返回格式错误")
+        return message, config
+    except ModelGatewayError:
+        raise
+    except httpx.TimeoutException as exc:
+        logger.warning("LLM 供应商调用超时: %s", type(exc).__name__)
+        raise ModelGatewayError("文本模型调用超时，请稍后重试。") from exc
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+        logger.warning("LLM 供应商调用失败: %s", type(exc).__name__)
+        raise ModelGatewayError("文本模型网络调用失败，请稍后重试。") from exc
+    finally:
+        if owns_client:
+            await http_client.aclose()
+
+
+def _merge_tool_call_piece(fragments: dict[int, dict], piece: dict) -> None:
+    """把一条 OpenAI 兼容 tool_call delta 拼进按 index 分槽的累积器。
+
+    - index 缺省按 0；id/type 首片到达即可；
+    - name 只接受一次（部分供应商每片重复全名，不能重复拼接）；
+    - arguments 按分片顺序拼接，JSON 解析留给调用方。
+    """
+    idx = int(piece.get("index") or 0)
+    slot = fragments.setdefault(idx, {
+        "id": "", "type": "function", "function": {"name": "", "arguments": ""},
+    })
+    if piece.get("id"):
+        slot["id"] = str(piece["id"])
+    function = piece.get("function") or {}
+    if isinstance(function, dict):
+        name = str(function.get("name") or "")
+        if name:
+            current = slot["function"]["name"]
+            if not current:
+                slot["function"]["name"] = name
+            elif current != name and not current.endswith(name):
+                slot["function"]["name"] += name
+        arguments = function.get("arguments")
+        if isinstance(arguments, str):
+            slot["function"]["arguments"] += arguments
+
+
+def _flush_tool_calls(fragments: dict[int, dict]) -> list[dict]:
+    """按 index 顺序输出已拼完整的工具调用，并清空累积器。"""
+    if not fragments:
+        return []
+    merged = [fragments[key] for key in sorted(fragments)]
+    fragments.clear()
+    return merged
+
+
 async def stream_chat_completion(
     messages: list[dict],
     *,
@@ -389,28 +493,18 @@ async def stream_chat_completion(
                 deltas = delta.get("tool_calls")
                 if isinstance(deltas, list):
                     for piece in deltas:
-                        if not isinstance(piece, dict):
-                            continue
-                        idx = int(piece.get("index") or 0)
-                        slot = tool_call_fragments.setdefault(idx, {
-                            "id": "", "type": "function", "function": {
-                                "name": "", "arguments": "",
-                            },
-                        })
-                        if piece.get("id"):
-                            slot["id"] = str(piece["id"])
-                        fn = piece.get("function") or {}
-                        if isinstance(fn, dict):
-                            if fn.get("name"):
-                                slot["function"]["name"] += str(fn["name"])
-                            args = fn.get("arguments")
-                            if isinstance(args, str):
-                                slot["function"]["arguments"] += args
+                        if isinstance(piece, dict):
+                            _merge_tool_call_piece(tool_call_fragments, piece)
                 finish_reason = choices[0].get("finish_reason")
-                if finish_reason == "tool_calls" and tool_call_fragments:
-                    merged = [tool_call_fragments[k] for k in sorted(tool_call_fragments)]
-                    yield {"type": "tool_calls", "tool_calls": merged}
-                    tool_call_fragments = {}
+                if finish_reason == "tool_calls":
+                    merged = _flush_tool_calls(tool_call_fragments)
+                    if merged:
+                        yield {"type": "tool_calls", "tool_calls": merged}
+            # 有的供应商以 stop/[DONE] 结束而不回 finish_reason=tool_calls；
+            # 流结束后兜底吐出已拼完整的工具调用，避免整段丢失。
+            merged = _flush_tool_calls(tool_call_fragments)
+            if merged:
+                yield {"type": "tool_calls", "tool_calls": merged}
     except ModelGatewayError:
         raise
     except httpx.TimeoutException as exc:

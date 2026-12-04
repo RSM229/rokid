@@ -47,7 +47,7 @@ test('hero actions degrade instead of hiding for projectless users', () => {
 test('history restores the latest unfinished review plan instead of orphaning it', () => {
   assert.match(agentPage, /restorePendingReviewPlan\(detail\.conversation_id\)/)
   assert.match(agentPage, /listReviewPlans\(conversationId\)/)
-  assert.match(agentPage, /已恢复上次未完成的记录草稿/)
+  assert.match(agentPage, /接着上次那笔记录继续写/)
 })
 
 test('review-purpose replies append the user message only once', () => {

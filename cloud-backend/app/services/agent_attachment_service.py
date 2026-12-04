@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.agent_attachment import AgentAttachment
 
-ALLOWED = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md"}
-MAX_BYTES = 10 * 1024 * 1024
+ALLOWED = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md", ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
+MAX_BYTES = 25 * 1024 * 1024
 
 
 def _scope(stmt, *, user_id: int, project_id: int | None, conversation_id: str):
@@ -111,7 +111,7 @@ def handle_text(row: AgentAttachment) -> str:
     return (
         f"【附件句柄】{row.filename}｜id={row.id}｜{row.size}B｜"
         f"sha256={row.sha256[:12]}｜path={row.storage_path}｜meta={meta}\n"
-        "这是当前会话的不可变附件。不要假设内容或版式；用 attachment_* 工具按需读取。"
+        f"这是当前会话的不可变附件。调用 attachment_* 时必须使用 id={row.id}（见上方），不要向用户追问编号；不要假设内容或版式，按需读取。"
     )
 
 
@@ -192,3 +192,27 @@ async def search(row: AgentAttachment, query: str, limit: int = 8) -> dict[str, 
             if len(hits) >= limit:
                 break
     return {"query": query, "hits": hits, "total_chars": text_result["total_chars"]}
+
+
+async def view_image(row: AgentAttachment) -> dict[str, Any]:
+    """让模型按需看图：返回水印 OCR + 通用画面观察，不写业务表。"""
+    if row.ext not in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}:
+        raise ValueError("这个附件不是图片")
+    data = _read_data(row)
+    watermark = {}
+    try:
+        from app.services.watermark_ocr import recognize_watermark
+
+        watermark = await recognize_watermark(data)
+    except Exception:  # noqa: BLE001
+        watermark = {"available": False}
+    observation = ""
+    try:
+        from app.services import model_gateway
+
+        observation = await model_gateway.observe_image(
+            data, content_type="image/jpeg",
+        )
+    except Exception as exc:  # noqa: BLE001
+        observation = f"（视觉观察不可用：{type(exc).__name__}）"
+    return {"watermark": watermark, "observation": observation}

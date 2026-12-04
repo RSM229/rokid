@@ -143,6 +143,14 @@ def parse_local_datetime(value: Any, event_date: Any = None) -> datetime | None:
     if not text:
         return None
     text = _fix_dot_time(text)
+    chinese_datetime = re.search(
+        r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*"
+        r"(\d{1,2})\s*[时点]\s*(\d{1,2})?\s*分?",
+        text,
+    )
+    if chinese_datetime:
+        year, month, day, hour, minute = chinese_datetime.groups()
+        text = f"{int(year):04d}-{int(month):02d}-{int(day):02d} {int(hour):02d}:{int(minute or 0):02d}"
     if not _TIME_MARKER.search(text):
         return None
 

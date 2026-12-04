@@ -310,6 +310,24 @@
         <button class="doc-btn" bindtap="openTypeModal">修改记录类型</button>
       </view>
 
+      <view wx:if="{{detailType === 'record' && detail.content_json && detail.content_json.rectification}}" class="detail-section">
+        <view class="detail-row"><text class="detail-label">整改状态</text><text class="detail-value">{{detail.content_json.rectification.status}}</text></view>
+        <view class="detail-row"><text class="detail-label">整改要求</text><text class="detail-value">{{detail.content_json.rectification.requirement}}</text></view>
+        <view class="detail-row"><text class="detail-label">责任人</text><text class="detail-value">{{detail.content_json.rectification.assignee_name || '-'}}</text></view>
+        <view wx:if="{{detail.content_json.rectification.response_images.length}}">
+          <view class="detail-row"><text class="detail-label">整改照片</text></view>
+          <view class="photo-grid">
+            <image wx:for="{{detail.content_json.rectification.response_images}}" wx:key="*this" src="{{item}}" mode="aspectFill" style="width:120rpx;height:120rpx;margin:8rpx;border-radius:8rpx;" bindtap="previewRectificationPhoto" data-url="{{item}}"/>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{detailType === 'record'}}" class="doc-btn-row">
+        <button wx:if="{{!detail.content_json || !detail.content_json.rectification || detail.content_json.rectification.status === '已闭环'}}" class="doc-btn ghost" bindtap="startRectification">发起整改</button>
+        <button wx:if="{{detail.content_json && detail.content_json.rectification && (detail.content_json.rectification.status === '待整改' || detail.content_json.rectification.status === '整改中')}}" class="doc-btn ghost" bindtap="respondRectification">回复整改</button>
+        <button wx:if="{{detail.content_json && detail.content_json.rectification && detail.content_json.rectification.status === '待复查'}}" class="doc-btn ghost" bindtap="verifyRectification">复查整改</button>
+      </view>
+
       <!-- 🔴 2026-11-17 改：去掉"按需选表式"折叠区 → 用户点"生成文书"按钮，
            后端 effective_record_form_code() 自动判断：工程类型（房建/市政）+ 记录类型 + 是否危大 → 对应表式 -->
       <view class="doc-btn-row">
@@ -317,6 +335,7 @@
         <button class="doc-btn ghost" bindtap="editDetailRecord">编辑修改</button>
         <button wx:if="{{detail.generated_doc_id}}" class="doc-btn" bindtap="openRecordDocument">查看文书</button>
         <button wx:elif="{{detailType === 'record' || detailType === 'hazard'}}" class="doc-btn" bindtap="generateRecordDocument" loading="{{generatingDoc}}">生成文书</button>
+        <button wx:if="{{detailType === 'record' && (detail.status === '已审批' || detail.status === '已提交')}}" class="doc-btn" bindtap="archiveRecord">归档</button>
       </view>
     </scroll-view>
   </view>

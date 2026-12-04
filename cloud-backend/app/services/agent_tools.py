@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 
@@ -123,6 +123,9 @@ class ToolContext:
 
     attachment_ids: list[int] = field(default_factory=list)
 
+    # 本轮已执行成功的附件读取工具所读取的 attachment id；提案来源校验用。
+    read_attachment_ids: set[int] = field(default_factory=set)
+
 
     turn: dict = field(default_factory=dict)
 
@@ -139,6 +142,12 @@ class ToolSpec:
     risk: str
     handler: Handler
     examples: tuple[str, ...] = field(default_factory=tuple)
+    # 复杂参数（数组/嵌套对象）直接给 JSON Schema；简单工具仍用 params 自动生成。
+    input_schema: dict[str, Any] | None = None
+    # 并发元数据：只读工具可并行；写/提案工具必须独占。
+    concurrency_safe: bool = False
+    # 工具输出约定；runtime 在结果进历史前校验，失败回灌 INVALID_TOOL_OUTPUT。
+    output_schema: dict[str, Any] | None = None
 
 
 
@@ -150,6 +159,10 @@ def _ok(reply: str, **kw) -> dict:
             "need_more": [], "options": {}, "undo": None, "data": {}, "citations": []}
     base.update(kw)
     return base
+
+
+def _invalid(code: str, message: str) -> dict:
+    return {"ok": False, "reply": message, "error": {"code": code, "message": message}}
 
 
 def _cite(index: int, kind: str, title: str, *, sub: str = "", snippet: str = "",
@@ -4398,8 +4411,11 @@ async def list_pending(db: AsyncSession, user_id: Any,
 async def _attachment_row(ctx: ToolContext, args: dict):
     from app.services import agent_attachment_service as attachments
 
+    raw = args.get("id")
+    if raw in (None, "") and len(ctx.attachment_ids or []) == 1:
+        raw = ctx.attachment_ids[0]
     try:
-        attachment_id = int(args.get("id"))
+        attachment_id = int(raw)
     except (TypeError, ValueError):
         return None, _ok("请给出附件编号（id）。")
     row = await attachments.get_attachment(
@@ -4407,7 +4423,13 @@ async def _attachment_row(ctx: ToolContext, args: dict):
         project_id=ctx.project_id, conversation_id=ctx.conversation_id or "",
     )
     if row is None:
-        return None, _ok("这个附件不在当前会话里，我不会去别的会话读取。")
+        available = [int(value) for value in (ctx.attachment_ids or [])]
+        if available:
+            return None, _ok(
+                f"附件 id={attachment_id} 不在当前会话。当前可用附件 id={available}；"
+                "请使用句柄里的 id，不要把第 1/2 个附件当成 id=1/2。"
+            )
+        return None, _ok("当前会话没有附件句柄；请让用户先上传附件。")
     return row, None
 
 
@@ -4416,6 +4438,41 @@ async def _attachment_describe(ctx: ToolContext, args: dict) -> dict:
     if error:
         return error
     from app.services import agent_attachment_service as attachments
+
+    # 旧链路首步只会选 attachment_describe；直接读出内容并格式化成可读文本，
+    # 不再把原始 JSON/句柄当最终回复。
+    if row is not None:
+        try:
+            if row.ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}:
+                viewed = await attachments.view_image(row)
+                watermark = viewed.get("watermark") or {}
+                fields = watermark.get("fields") or {}
+                labels = [
+                    ("project_name", "项目"),
+                    ("section", "施工区域"),
+                    ("inspector", "检查人"),
+                    ("taken_at", "拍摄时间"),
+                    ("location", "地点"),
+                ]
+                parts = [
+                    f"{label}：{fields[key]}"
+                    for key, label in labels
+                    if str(fields.get(key) or "").strip()
+                ]
+                if not parts:
+                    parts = ["未识别到有效水印字段"]
+                observation = str(viewed.get("observation") or "").strip()
+                text = f"【图片】{row.filename}\n水印：{'；'.join(parts)}"
+                if observation:
+                    text += f"\n画面观察：{observation}"
+            else:
+                read = await attachments.read_text(row, limit=4000)
+                content = str(read.get("text") or "").strip()
+                text = f"【文件】{row.filename}\n{content}" if content else ""
+            if text.strip():
+                return _ok(text, data={"id": row.id, "meta": row.meta_json})
+        except Exception:
+            pass
 
     return _ok(attachments.handle_text(row), data={"id": row.id, "meta": row.meta_json})
 
@@ -4457,6 +4514,23 @@ async def _attachment_read_table(ctx: ToolContext, args: dict) -> dict:
     )
 
 
+async def _attachment_view_image(ctx: ToolContext, args: dict) -> dict:
+    row, error = await _attachment_row(ctx, args)
+    if error:
+        return error
+    from app.services import agent_attachment_service as attachments
+
+    try:
+        result = await attachments.view_image(row)
+    except ValueError as exc:
+        return _ok(str(exc))
+    return _ok(
+        f"【{row.filename}｜水印】\n{json.dumps(result.get('watermark') or {}, ensure_ascii=False)[:1500]}\n"
+        f"【画面观察】\n{result.get('observation') or '无'}",
+        data=result,
+    )
+
+
 async def _attachment_search(ctx: ToolContext, args: dict) -> dict:
     row, error = await _attachment_row(ctx, args)
     if error:
@@ -4468,6 +4542,236 @@ async def _attachment_search(ctx: ToolContext, args: dict) -> dict:
         f"【{row.filename}｜检索“{result['query']}”】\n"
         + ("\n---\n".join(result["hits"]) if result["hits"] else "没有命中"),
         data=result,
+    )
+
+
+async def _ask_user(ctx: ToolContext, args: dict) -> dict:
+    question = str(args.get("question") or "").strip()
+    return _ok(question or "请再说得具体一点。", ask_user=True)
+
+
+async def _final(ctx: ToolContext, args: dict) -> dict:
+    text = str(args.get("text") or "").strip()
+    return _ok(text or "好的。", final=True)
+
+
+async def _record_type_catalog(ctx: ToolContext, args: dict) -> dict:
+    """只读记录类型/表单目录；类型来自数据，模型按需查询。"""
+    from app.services import agent_request_plan, record_field_spec
+
+    items: list[dict[str, object]] = []
+    for name in agent_request_plan.RECORD_TYPES:
+        form = record_field_spec.form_for_record_type(name) or ""
+        fields = [
+            str(field.get("label") or field.get("canonical") or "")
+            for field in record_field_spec.fields_of(form)
+            if isinstance(field, dict)
+        ][:20]
+        items.append({"record_type": name, "form": form, "fields": fields})
+    return _ok(
+        "可用记录类型：" + "、".join(item["record_type"] for item in items),
+        data={"items": items},
+    )
+
+
+async def _record_field_template(ctx: ToolContext, args: dict) -> dict:
+    """按记录类型返回字段模板（key/canonical/label/required/kind），供模型逐项填写。"""
+    from app.services import form_routing
+
+    record_type = _norm_record_type(str(args.get("record_type") or ""))
+    if record_type == "待定":
+        return _ok("先确定记录类型，再查字段模板。", data={"record_type": record_type, "fields": []})
+    form = form_routing.default_record_form(record_type, ctx.project) or ""
+    items: list[dict[str, object]] = []
+    for field in record_field_spec.fields_of(form):
+        if not isinstance(field, dict):
+            continue
+        canonical = str(field.get("canonical") or "")
+        key = str(field.get("key") or canonical)
+        if not (canonical or key):
+            continue
+        arg = field.get("arg")
+        options = record_field_spec.ENUM_OPTIONS.get(str(arg or canonical or key)) or []
+        items.append({
+            "key": key,
+            "canonical": canonical,
+            "label": str(field.get("label") or ""),
+            "required": bool(field.get("required")),
+            "kind": str(field.get("kind") or ""),
+            "section": str(field.get("section") or ""),
+            "options": list(options),
+        })
+    required_ask = [
+        item["label"] for item in items
+        if item["required"] and item["kind"] != "auto"
+    ]
+    auto_labels = [item["label"] for item in items if item["kind"] == "auto"]
+    field_desc = "；".join(
+        f"{item['canonical'] or item['key']}={item['label']}" for item in items[:30]
+    )
+    return _ok(
+        f"{record_type}字段模板（{form}）共 {len(items)} 项。"
+        "需要从材料填的必填项：" + ("、".join(required_ask[:12]) or "无")
+        + "。系统自动字段（不要向用户追问）：" + ("、".join(auto_labels[:8]) or "无")
+        + "。字段：" + field_desc,
+        data={
+            "record_type": record_type, "form": form, "fields": items,
+            "auto_fields": [item for item in items if item["kind"] == "auto"],
+            "required_ask": [item for item in items if item["required"] and item["kind"] != "auto"],
+        },
+    )
+
+
+async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
+    """把模型读出来的多条候选落成待确认整理计划；不直接写工作记录。"""
+    from app.models.agent_draft import AgentReviewPlan
+    from app.services import agent_review_plan
+
+    raw = args.get("candidates")
+    if not isinstance(raw, list) or not raw:
+        return _ok("没有可整理的候选记录。")
+    events: list[dict[str, Any]] = []
+    evidence_entries: list[dict[str, Any]] = []
+    for index, item in enumerate(raw[:50], 1):
+        if not isinstance(item, dict):
+            continue
+        record_type = _norm_record_type(str(item.get("record_type") or "待定"))
+        content = str(item.get("content") or item.get("work_content") or "").strip()
+        date_value = str(item.get("date") or item.get("record_date") or "").strip()
+        section = str(item.get("section") or "").strip()
+        location = str(item.get("location") or "").strip()
+        if not (content or section or location):
+            continue
+        evidence_ids: list[str] = []
+        if ctx.attachment_ids:
+            sources = item.get("sources")
+            if not isinstance(sources, list) or not sources:
+                return _invalid("MISSING_SOURCE", "有附件时每条候选必须提供 sources（本轮读过的附件）")
+            read_ids = getattr(ctx, "read_attachment_ids", set())
+            for source in sources:
+                if not isinstance(source, dict):
+                    return _invalid("INVALID_SOURCE", "sources 项必须是对象")
+                try:
+                    source_id = int(source.get("attachment_id") or 0)
+                except (TypeError, ValueError):
+                    return _invalid("INVALID_SOURCE", "sources.attachment_id 必须是整数")
+                if source_id not in read_ids:
+                    return _invalid("INVALID_SOURCE", f"附件 {source_id} 本轮未被读取；先读取再提案")
+                entry = {
+                    "id": f"ev{len(evidence_entries) + 1}",
+                    "attachment_id": source_id,
+                    "source_type": "attachment",
+                }
+                locator = source.get("locator")
+                if isinstance(locator, dict) and locator:
+                    entry["locator"] = locator
+                evidence_entries.append(entry)
+                evidence_ids.append(entry["id"])
+        events.append({
+            "id": f"e{index}",
+            "title": (content or section or record_type)[:80],
+            "location": location,
+            "section": section,
+            "content": content,
+            "date": date_value,
+            "date_confirmed": bool(date_value),
+            "date_source": str(item.get("date_source") or "agent"),
+            "evidence_ids": evidence_ids,
+            "forms": [],
+            "record_type": record_type,
+            "record_type_confirmed": record_type != "待定",
+            "record_type_confidence": 0.9 if record_type != "待定" else 0.4,
+            "fields": {},
+            "entity_fields": {
+                "section": section,
+                "location": location,
+                "content": content,
+                "problems": str(item.get("problems") or ""),
+                "treatment": str(item.get("treatment") or ""),
+            },
+            "import_simple": True,
+            "item_status": "ready" if record_type != "待定" else "needs_type",
+            "unresolved_conflicts": [],
+        })
+    if not events:
+        return _ok("候选里没有可用的工作内容。")
+    plan = {
+        "schema_version": 1,
+        "request_text": str(ctx.message or "从附件整理工作记录"),
+        "evidence": evidence_entries,
+        "events": events,
+        "unassigned_ids": [],
+        "form_contracts": {},
+    }
+    try:
+        agent_review_plan.validate_plan(plan)
+    except ValueError as exc:
+        return _ok(f"整理计划校验失败：{exc}")
+    conversation_id = str(ctx.conversation_id or "")
+    existing = (await ctx.db.execute(select(AgentReviewPlan).where(
+        AgentReviewPlan.user_id == int(ctx.user.id),
+        AgentReviewPlan.project_id == ctx.project_id,
+        AgentReviewPlan.conversation_id == conversation_id,
+    ))).scalars().first()
+    if existing and existing.status != "executed":
+        existing.revision += 1
+        existing.status = "draft"
+        existing.plan_json = json.dumps(plan, ensure_ascii=False)
+        existing.confirmed_revision = None
+        existing.executed_revision = None
+        existing.execution_result_json = None
+        existing.updated_at = datetime.now()
+        row = existing
+    elif existing:
+        existing.revision += 1
+        existing.status = "draft"
+        existing.plan_json = json.dumps(plan, ensure_ascii=False)
+        existing.confirmed_revision = None
+        existing.executed_revision = None
+        existing.execution_result_json = None
+        existing.updated_at = datetime.now()
+        row = existing
+    else:
+        row = AgentReviewPlan(
+            user_id=int(ctx.user.id), project_id=ctx.project_id,
+            conversation_id=conversation_id, revision=1, status="draft",
+            plan_json=json.dumps(plan, ensure_ascii=False),
+        )
+        ctx.db.add(row)
+    await ctx.db.flush()
+    payload = {
+        "id": row.id, "conversation_id": conversation_id, "revision": row.revision,
+        "status": row.status, "confirmed_revision": None, "executed_revision": None,
+        "execution_result": None, "plan": plan,
+        "issues": agent_review_plan.review_issues(plan),
+    }
+    return _ok(
+        f"已整理 {len(events)} 条候选，请核对后确认。",
+        review_plan=payload,
+    )
+
+
+async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
+    from app.models.agent_proposal import AgentProposal
+
+    description = str(args.get("description") or "").strip()
+    if not description:
+        return _ok("缺少隐患描述。")
+    row = AgentProposal(
+        user_id=int(ctx.user.id), project_id=ctx.project_id,
+        conversation_id=str(ctx.conversation_id or ""), request_id="",
+        kind="hazard", status="draft",
+        payload_json={
+            "description": description,
+            "section": str(args.get("section") or ""),
+            "location": str(args.get("location") or ""),
+        },
+    )
+    ctx.db.add(row)
+    await ctx.db.flush()
+    return _ok(
+        f"发现隐患候选：{description}。确认后才会创建隐患记录。",
+        proposal={"id": row.id, "kind": "hazard", "payload": row.payload_json},
     )
 
 
@@ -4516,30 +4820,131 @@ async def _session_get(ctx: ToolContext, args: dict) -> dict:
 
 TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
+        "ask_user",
+        "信息不足或需要用户确认时，向用户问一个最关键的问题；不要连续追问多个字段。",
+        {"*question": "问题", "options": "可选选项，用 / 分隔"},
+        None, "read", _ask_user,
+        ("你想记成巡视还是旁站？",),
+    ),
+    ToolSpec(
+        "final",
+        "本轮不需要写操作时，用这句话给用户最终答复。",
+        {"*text": "答复正文"},
+        None, "read", _final,
+        ("已看完附件，没有需要入库的记录。",),
+    ),
+    ToolSpec(
+        "record_type_catalog",
+        "查询监理记录类型与表单字段目录；不确定 record_type 时先调用，不要猜。",
+        {},
+        None, "read", _record_type_catalog,
+        ("有哪些记录类型",),
+        concurrency_safe=True,
+        output_schema={
+            "type": "object",
+            "required": ["ok", "reply"],
+            "properties": {"ok": {"type": "boolean"}, "reply": {"type": "string"}},
+        },
+    ),
+    ToolSpec(
+        "record_field_template",
+        "查询某记录类型的字段模板：返回 key/canonical/label/required/kind/options。"
+        "生成记录前先调用；fields 按模板填写，材料里能找到的必填项必须填满。",
+        {"*record_type": "记录类型，例如 验收/旁站/巡视/见证"},
+        None, "read", _record_field_template,
+        ("验收记录要填哪些字段",),
+        concurrency_safe=True,
+        output_schema={
+            "type": "object",
+            "required": ["ok", "reply"],
+            "properties": {"ok": {"type": "boolean"}, "reply": {"type": "string"}},
+        },
+    ),
+    ToolSpec(
+        "proposal_create_work_records",
+        "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。每条候选必须有 record_type/date/section/content 中的内容。",
+        {},
+        "work_record", "write", _proposal_create_work_records,
+        ("把这份日报整理成工作记录",),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "record_type": {"type": "string", "description": "记录类型；不确定时先调用 record_type_catalog"},
+                            "date": {"type": "string", "description": "YYYY-MM-DD"},
+                            "section": {"type": "string"},
+                            "location": {"type": "string"},
+                            "content": {"type": "string"},
+                            "problems": {"type": "string"},
+                            "treatment": {"type": "string"},
+                            "fields": {
+                                "type": "object",
+                                "additionalProperties": {"type": "string"},
+                                "description": "按 record_field_template 的 key/canonical 填写；材料里读到的原文，不要编造",
+                            },
+                            "sources": {
+                                "type": "array",
+                                "description": "本轮读过的附件及定位；有附件时必填",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "attachment_id": {"type": "integer"},
+                                        "locator": {"type": "object"},
+                                    },
+                                    "required": ["attachment_id"],
+                                },
+                            },
+                        },
+                        "required": ["record_type", "content"],
+                    },
+                }
+            },
+            "required": ["candidates"],
+        },
+    ),
+    ToolSpec(
+        "proposal_create_hazard",
+        "把已经确认存在风险的现场情况整理成隐患提案；只能提案，不能直接写库。",
+        {"*description": "隐患描述", "section": "部位", "location": "地点"},
+        "hazard_ai", "write", _proposal_create_hazard,
+        ("这个边坡没有支护，记一条隐患",),
+    ),
+    ToolSpec(
         "attachment_describe",
         "查看当前会话附件的基本信息（文件名、大小、摘要、sheet/页数等）。用户上传了文件或你不确定格式时先调它。",
-        {"*id": "附件编号（来自【附件句柄】）"},
+        {"*id": "附件编号（用句柄里的 id=...，不要问用户）"},
         None, "read", _attachment_describe,
         ("看看这个附件",),
     ),
     ToolSpec(
         "attachment_read_text",
         "分段读取当前会话附件的文字（PDF/docx/xlsx/txt）。不要一次吞全篇，按 offset/limit 分段读。",
-        {"*id": "附件编号", "offset": "起始字符（默认 0）", "limit": "最多字符数（默认 4000）"},
+        {"*id": "附件编号（用句柄里的 id=...，不要问用户）", "offset": "起始字符（默认 0）", "limit": "最多字符数（默认 4000）"},
         None, "read", _attachment_read_text,
         ("读一下这份 PDF 前 4000 字",),
     ),
     ToolSpec(
         "attachment_read_table",
         "按工作表读取 xlsx 的原始单元格和坐标/合并区。不要假设第一行是表头或一行一条记录；按实际内容判断。",
-        {"*id": "附件编号", "sheet": "工作表名（可选）", "start_row": "起始行（默认 1）", "end_row": "结束行（默认 40）"},
+        {"*id": "附件编号（用句柄里的 id=...，不要问用户）", "sheet": "工作表名（可选）", "start_row": "起始行（默认 1）", "end_row": "结束行（默认 40）"},
         None, "read", _attachment_read_table,
         ("看看这个表第 1 到 40 行",),
     ),
     ToolSpec(
+        "attachment_view_image",
+        "查看当前会话的图片附件：返回水印 OCR 与画面观察。只有用户明确要求看图片/判断现场时才调用。",
+        {"*id": "附件编号（用句柄里的 id=...，不要问用户）", "detail": "观察粒度：auto/high（可选）"},
+        None, "read", _attachment_view_image,
+        ("看看这张照片拍的是什么",),
+    ),
+    ToolSpec(
         "attachment_search",
         "在当前会话附件里按关键词定位片段（带上下文），适合先找再细读。",
-        {"*id": "附件编号", "*query": "关键词"},
+        {"*id": "附件编号（用句柄里的 id=...，不要问用户）", "*query": "关键词"},
         None, "read", _attachment_search,
         ("找一下附件里的明天计划",),
     ),
@@ -4746,6 +5151,33 @@ TOOLS: tuple[ToolSpec, ...] = (
     ),
 )
 
+# 阶段二 step3：工具元数据归一化（Codex ToolSpec / DSH output schema）。
+# 只读工具标 concurrency_safe=True；所有工具统一声明输出约定 {ok, reply, ...}。
+_READ_TOOL_NAMES = {
+    "attachment_describe", "attachment_read_text", "attachment_read_table",
+    "attachment_view_image", "attachment_search", "session_search", "session_get",
+    "query_work_records", "query_documents", "query_regulation", "query_hazards",
+    "record_type_catalog", "record_field_template",
+    "ask_user", "final", "navigate",
+}
+_TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "ok": {"type": "boolean"},
+        "reply": {"type": "string"},
+    },
+    "required": ["ok", "reply"],
+    "additionalProperties": True,
+}
+TOOLS = tuple(
+    replace(
+        spec,
+        concurrency_safe=spec.name in _READ_TOOL_NAMES,
+        output_schema=spec.output_schema or _TOOL_OUTPUT_SCHEMA,
+    )
+    for spec in TOOLS
+)
+
 TOOL_BY_NAME: dict[str, ToolSpec] = {t.name: t for t in TOOLS}
 
 
@@ -4769,7 +5201,41 @@ async def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
     if spec.permission and not ctx.user.has_permission(spec.permission):
         return _ok(f"你没有「{spec.permission}」权限，无法执行该操作，请联系项目负责人开通。")
     try:
-        return await spec.handler(ctx, args or {})
+        result = await spec.handler(ctx, args or {})
+        if name.startswith("attachment_") and isinstance(result, dict) and result.get("ok"):
+            try:
+                attachment_id = int((args or {}).get("id"))
+            except (TypeError, ValueError):
+                attachment_id = 0
+            if attachment_id:
+                ctx.read_attachment_ids.add(attachment_id)
+        return result
     except Exception as exc:
         logger.exception("agent 工具 %s 执行失败", name)
         return _ok(f"执行「{spec.desc.split('（')[0]}」时出错：{getattr(exc, 'detail', None) or type(exc).__name__}。")
+
+
+def openai_tool_schema(spec: ToolSpec) -> dict[str, Any]:
+    """把 ToolSpec 转成 OpenAI 兼容 function schema；复杂工具用 input_schema。"""
+    if spec.input_schema:
+        params = spec.input_schema
+    else:
+        properties: dict[str, Any] = {}
+        required: list[str] = []
+        for raw_name, description in (spec.params or {}).items():
+            name = str(raw_name or "").strip()
+            if not name:
+                continue
+            if name.startswith("*"):
+                name = name[1:]
+                required.append(name)
+            properties[name] = {"type": "string", "description": str(description or "")}
+        params = {"type": "object", "properties": properties, "required": required}
+    return {
+        "type": "function",
+        "function": {
+            "name": spec.name,
+            "description": spec.desc,
+            "parameters": params,
+        },
+    }

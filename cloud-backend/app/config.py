@@ -185,6 +185,23 @@ class Settings(BaseSettings):
     # 选百炼时若前端没给具体模型名，用这个兜底。
     bailian_llm_model_id: str = os.getenv("BAILIAN_LLM_MODEL_ID", "qwen3.7-plus")
 
+    # Agent Runtime v2：安全上限/压缩预算/思考保存上限（环境变量可覆盖，避免魔法数字）
+    agent_runtime_max_tool_calls: int = int(os.getenv("AGENT_RUNTIME_MAX_TOOL_CALLS", "32"))
+    agent_runtime_max_wall_seconds: int = int(os.getenv("AGENT_RUNTIME_MAX_WALL_SECONDS", "300"))
+    agent_runtime_max_output_tokens: int = int(os.getenv("AGENT_RUNTIME_MAX_OUTPUT_TOKENS", "8192"))
+    agent_runtime_compact_events: int = int(os.getenv("AGENT_RUNTIME_COMPACT_EVENTS", "80"))
+    agent_runtime_compact_chars: int = int(os.getenv("AGENT_RUNTIME_COMPACT_CHARS", "12000"))
+    agent_runtime_compact_summary_chars: int = int(
+        os.getenv("AGENT_RUNTIME_COMPACT_SUMMARY_CHARS", "1800")
+    )
+    agent_reasoning_save_limit: int = int(os.getenv("AGENT_REASONING_SAVE_LIMIT", "12000"))
+    # 小程序 Agent 模型目录（JSON 数组）；为空时前端使用内置目录兜底。
+    agent_model_catalog_json: str = os.getenv("AGENT_MODEL_CATALOG_JSON", "")
+    # 旧 /agent/chat 的关键词意图路由开关；默认保持现状，设为 false 后交给模型/工具选择。
+    agent_legacy_keyword_routing: bool = os.getenv(
+        "AGENT_LEGACY_KEYWORD_ROUTING", "true"
+    ).lower() == "true"
+
     # 华工文本模型（小程序工作台「千问 / 华工」下拉的第二项）。
     # 未配置时前端选「华工」会自动回退默认文本模型，不会报错。
     huagong_llm_provider: str = os.getenv("HUAGONG_LLM_PROVIDER", "华工")

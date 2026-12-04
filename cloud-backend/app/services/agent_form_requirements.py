@@ -593,6 +593,9 @@ def resolve_record_form(
         "acceptance_result": getattr(record, "witness_accept_result", None) or getattr(record, "acceptance_result", None),
     }
     station_location = getattr(record, "station_location", None)
+    direct["inspector"] = content.get("inspector") or getattr(record, "inspector", None)
+    if record_type == "旁站":
+        direct["supervision"] = content.get("supervision") or getattr(record, "station_supervision_status", None)
     if record_type == "旁站" and _usable(station_location):
         direct["section"] = station_location
         direct["content"] = getattr(record, "station_content", None) or getattr(record, "work_content", None)
@@ -628,7 +631,7 @@ def resolve_record_form(
                 direct[value] = raw.isoformat(sep=" ", timespec="minutes")
     if record_type == "见证":
         direct["sample_date"] = date_text
-        direct["sampler"] = getattr(record, "acceptance_participants", None)
+        direct["sampler"] = content.get("sampler") or getattr(record, "sampler", None)
         direct["test_result"] = content.get("test_result")
     for key, value in direct.items():
         replace(key, value, "record", "user_confirmed")

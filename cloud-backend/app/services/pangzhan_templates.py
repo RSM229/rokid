@@ -20,11 +20,11 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# 用户自定义模板文件（与内置 19 类范本同目录；用户可自行增删工序）
-USER_TEMPLATE_PATH = Path(os.getenv(
-    "PANGZHAN_USER_TEMPLATE",
-    "/home/baize/rokid_glass/文档/旁站记录范本汇编（19类工序）.md",
-))
+# 用户自定义模板文件（默认取仓库/部署根目录下的文档目录，可用 PANGZHAN_USER_TEMPLATE 覆盖）
+_DEFAULT_USER_TEMPLATE = (
+    Path(__file__).resolve().parents[3] / "文档" / "旁站记录范本汇编（19类工序）.md"
+)
+USER_TEMPLATE_PATH = Path(os.getenv("PANGZHAN_USER_TEMPLATE", str(_DEFAULT_USER_TEMPLATE)))
 
 # 每类：(关键词元组, 施工情况要点列表, 监理情况检查项列表)
 TEMPLATES: list[tuple[tuple[str, ...], list[str], list[str]]] = [

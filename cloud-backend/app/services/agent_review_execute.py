@@ -126,13 +126,27 @@ def _create_imported_record(
     problems = str(event.get("problems") or "").strip()
     treatment = str(event.get("treatment") or "").strip()
     source = event.get("source") if isinstance(event.get("source"), dict) else {}
+    raw_fields = event.get("fields")
+    fields: dict[str, str] = {}
+    if isinstance(raw_fields, dict):
+        for key, value in raw_fields.items():
+            if isinstance(value, dict):
+                fields.update({
+                    str(inner_key): str(inner_value).strip()
+                    for inner_key, inner_value in value.items()
+                    if str(inner_value).strip()
+                })
+            elif str(value).strip():
+                fields[str(key)] = str(value).strip()
     content_json = {
+        **fields,
         "import": {
             **source,
             "confidence": event.get("import_confidence"),
             "missing_fields": event.get("missing_fields") or [],
             "personnel": event.get("personnel") or "",
         },
+        "fields": fields,
     }
     record = WorkRecord(
         record_type=record_type, status=WorkRecordStatus.DRAFT.value,
@@ -144,15 +158,61 @@ def _create_imported_record(
         inspection_start_time=start, inspection_end_time=end,
         content_json=content_json,
     )
+    skip_columns = {
+        "id", "record_type", "status", "creator_id", "project_id", "record_date",
+        "created_at", "updated_at",
+    }
+    field_column_aliases = {
+        "supervision_conclusion": "acceptance_result",
+        "material_name": "witness_material_name",
+        "material_spec": "witness_material_spec",
+        "quantity": "witness_quantity",
+        "unit": "witness_unit",
+        "supervision": "station_supervision_status",
+    }
     if record_type == "旁站":
+        field_column_aliases.update({
+            "start_time": "station_start_time",
+            "end_time": "station_end_time",
+        })
+    elif record_type == "巡视":
+        field_column_aliases.update({
+            "start_time": "inspection_start_time",
+            "end_time": "inspection_end_time",
+        })
+    column_names = set(WorkRecord.__table__.columns.keys())
+    for key, value in fields.items():
+        column = field_column_aliases.get(key, key)
+        if column not in column_names or column in skip_columns:
+            continue
+        if column in {"station_start_time", "station_end_time",
+                      "inspection_start_time", "inspection_end_time"}:
+            parsed = parse_local_datetime(value, date_text)
+            if parsed is not None:
+                setattr(record, column, parsed)
+        elif column == "worker_count":
+            digits = "".join(ch for ch in str(value) if ch.isdigit())
+            if digits:
+                setattr(record, column, int(digits))
+        else:
+            setattr(record, column, value)
+    if record_type == "旁站":
+        station_start = parse_local_datetime(fields.get("start_time"), date_text) or start
+        station_end = parse_local_datetime(fields.get("end_time"), date_text) or end
         record.station_project_name = project_name or None
         record.station_location = section
-        record.station_start_time = start
-        record.station_end_time = end
+        record.station_start_time = station_start
+        record.station_end_time = station_end
+        record.station_process = str(fields.get("station_process") or "").strip() or record.station_process
         record.station_content = content or None
         record.station_conclusion = treatment or None
     elif record_type == "验收":
-        record.acceptance_result = treatment or None
+        record.acceptance_result = str(
+            fields.get("acceptance_result")
+            or fields.get("supervision_conclusion")
+            or treatment
+            or ""
+        )[:32] or None
     db.add(record)
     return record
 
@@ -180,17 +240,6 @@ async def execute_confirmed_plan(
     project_id = getattr(user, "project_id", None)
     if not project_id or row.project_id != project_id:
         raise HTTPException(403, "整理计划不属于当前项目")
-    for event in plan["events"]:
-        record_type = event.get("record_type") or "待定"
-        permission = RECORD_PERMISSIONS.get(record_type)
-        if not permission:
-            raise HTTPException(422, f"工作记录类型“{record_type}”尚未确认，不能正式建档")
-        if not user.has_permission(permission):
-            raise HTTPException(
-                403,
-                f"当前角色无权创建“{record_type}”类记录（需要 {permission} 权限）；"
-                "请把该事项改为有权限的类型，或联系管理员开通后再生成",
-            )
 
     media_by_evidence = _media_ids_by_evidence(plan)
     media_ids = list(dict.fromkeys(media_by_evidence.values()))
@@ -208,6 +257,29 @@ async def execute_confirmed_plan(
     for media in media_rows:
         if media.business_id is not None:
             raise HTTPException(409, f"图片 {media.id} 已关联业务记录，不能重复建档")
+    from app.models.agent_attachment import AgentAttachment
+
+    evidence_attachment_ids = [
+        int(item.get("attachment_id") or 0)
+        for item in plan.get("evidence", [])
+        if item.get("source_type") == "attachment" and int(item.get("attachment_id") or 0)
+    ]
+    attachment_urls_by_id: dict[int, str] = {}
+    if evidence_attachment_ids:
+        attachment_rows = (await db.execute(select(AgentAttachment).where(
+            AgentAttachment.id.in_(evidence_attachment_ids),
+            AgentAttachment.user_id == int(user.id),
+            AgentAttachment.project_id == project_id,
+        ))).scalars().all()
+        for attachment in attachment_rows:
+            path = str(attachment.storage_path or "").replace("\\", "/")
+            marker = path.find("uploads/")
+            if marker >= 0:
+                path = "/" + path[marker:]
+            elif path and not path.startswith("/"):
+                path = "/" + path
+            if path:
+                attachment_urls_by_id[int(attachment.id)] = path
     project = await db.get(Project, project_id)
     if not project:
         raise HTTPException(404, "当前项目不存在")
@@ -217,6 +289,16 @@ async def execute_confirmed_plan(
         record_type = event.get("record_type") or "待定"
         event_media_ids = [media_by_evidence[item] for item in event["evidence_ids"] if item in media_by_evidence]
         urls = [media_by_id[mid].processed_path or media_by_id[mid].original_path for mid in event_media_ids]
+        urls.extend(
+            attachment_urls_by_id[attachment_id]
+            for attachment_id in (
+                int(evidence.get("attachment_id") or 0)
+                for evidence in plan.get("evidence", [])
+                if evidence.get("id") in (event.get("evidence_ids") or [])
+            )
+            if attachment_id in attachment_urls_by_id
+        )
+        urls = list(dict.fromkeys(url for url in urls if url))
         if event.get("import_simple"):
             # 文档导入的历史记录：先按草稿归档基础字段，不强制补齐省统表必填栏；
             # 用户之后可在工作记录里补全并生成正式表单。
@@ -225,6 +307,11 @@ async def execute_confirmed_plan(
                 creator_id=user.id, media_ids=event_media_ids,
             )
             await db.flush()
+            if urls:
+                if record_type == "见证":
+                    imported.witness_photos = urls
+                else:
+                    imported.inspection_photos = urls
             for media_id in event_media_ids:
                 media = media_by_id[media_id]
                 media.business_type = "work_record"

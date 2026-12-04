@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.agent_session_event import AgentSessionEvent
 
 SURFACE_TYPES = {"user/message", "assistant/message", "tool/result"}
@@ -164,6 +165,53 @@ def derive_injections(events: list[AgentSessionEvent], limit: int = 12) -> list[
             "text": text[:600],
         })
     return items[-limit:]
+
+
+def derive_history(events: list[AgentSessionEvent], limit: int = 40) -> list[dict[str, str]]:
+    """从事件派生模型历史：只保留 user/assistant surface，工具结果不进普通消息。"""
+    rows: list[dict[str, str]] = []
+    for item in derive_surface(events, limit=limit):
+        role = "user" if item["role"] == "user" else "assistant"
+        text = str(item["text"] or "").strip()
+        if not text:
+            continue
+        rows.append({"role": role, "content": text})
+    return rows
+
+
+def derive_messages(events: list[AgentSessionEvent], limit: int = 40) -> list[dict[str, str]]:
+    """阶段二 step6：模型历史统一入口（DSH deriveMessages 的等价实现）。"""
+    return derive_history(events, limit=limit)
+
+
+COMPACT_EVENT_THRESHOLD = settings.agent_runtime_compact_events
+COMPACT_CHAR_THRESHOLD = settings.agent_runtime_compact_chars
+COMPACT_SUMMARY_CHARS = settings.agent_runtime_compact_summary_chars
+
+
+def needs_compact(
+    events: list[AgentSessionEvent], *,
+    event_threshold: int = COMPACT_EVENT_THRESHOLD,
+    char_threshold: int = COMPACT_CHAR_THRESHOLD,
+) -> bool:
+    """预算触发：事件条数或可见历史字符数超阈值时压缩。"""
+    if len(events) >= event_threshold:
+        return True
+    surface = derive_surface(events, limit=200)
+    return sum(len(str(item.get("text") or "")) for item in surface) >= char_threshold
+
+
+def summarize_surface(surface: list[dict[str, Any]], *, max_chars: int = COMPACT_SUMMARY_CHARS) -> str:
+    """确定性摘要：只拼接本会话 surface，不跨会话、不编造。"""
+    parts: list[str] = []
+    for item in surface:
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        role = "用户" if item.get("role") == "user" else "助手"
+        parts.append(f"{role}: {text[:160]}")
+    summary = "【会话压缩摘要（原文事件仍保留）】" + "；".join(parts)
+    return summary[:max_chars]
 
 
 def render_context_block(

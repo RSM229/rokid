@@ -34,7 +34,7 @@ test('待办入口在底部 tab 第 1 格，智能体页只保留待办数供问
   assert.doesNotMatch(agentTemplate, /class="todo-drawer-badge"/)
   // 待办数仍要被拉取，并真正参与问候语（否则这个字段就是死数据）
   assert.match(agentPage, /request<\{ pending_count: number \}>\('\/collaboration\/inbox\?view=action'\)/)
-  assert.match(agentPage, /你有 \$\{todo\} 项待办没处理/)
+  assert.match(agentPage, /你有 \$\{todo\} 项待办等着处理/)
 })
 
 test('todo count refreshes on page return and when the drawer is opened', () => {

@@ -1,0 +1,47 @@
+{
+  "at": "2026-12-03T21:08:50.385Z",
+  "routes": 383,
+  "endpoints": 147,
+  "okCount": 144,
+  "ignored": [
+    {
+      "endpoint": "/api/document",
+      "reason": "base 前缀，实际拼接 /{id}",
+      "files": [
+        "miniprogram\\pages\\todo\\index.ts"
+      ]
+    },
+    {
+      "endpoint": "/api/work-record",
+      "reason": "base 前缀，实际拼接 /{id}",
+      "files": [
+        "miniprogram\\pages\\agent\\index.ts",
+        "miniprogram\\pages\\todo\\index.ts"
+      ]
+    }
+  ],
+  "dynamic": [
+    {
+      "endpoint": "/api/task/{param}/{param}",
+      "reason": "动态动作已校验",
+      "actions": [
+        {
+          "action": "/respond",
+          "ok": true
+        },
+        {
+          "action": "/start",
+          "ok": true
+        },
+        {
+          "action": "/complete",
+          "ok": true
+        }
+      ],
+      "files": [
+        "miniprogram\\pages\\todo\\index.ts"
+      ]
+    }
+  ],
+  "missing": []
+}

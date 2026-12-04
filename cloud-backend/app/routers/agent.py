@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
 
+from app.config import settings
 from app.db import get_db, async_session
 from app.models.user import Project, User
 from app.models.work_record import WorkRecord, WorkRecordType, WorkRecordStatus
@@ -77,7 +78,7 @@ _STREAM_META: contextvars.ContextVar = contextvars.ContextVar(
     "agent_stream_meta", default=None
 )
 
-_REASONING_SAVE_LIMIT = 12000
+_REASONING_SAVE_LIMIT = settings.agent_reasoning_save_limit
 
 
 def _new_stream_meta() -> dict[str, Any]:
@@ -197,6 +198,16 @@ _FAKE_SUCCESS_MARKERS = (
 def _sounds_like_success(text: str) -> bool:
     t = str(text or "").strip()
     return any(m in t for m in _FAKE_SUCCESS_MARKERS)
+
+
+class AgentRuntimeRequest(BaseModel):
+    message: str = ""
+    request_id: Optional[str] = None
+    conversation_id: Optional[str] = None
+    attachment_ids: list[int] = Field(default_factory=list)
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    mode: Optional[str] = None
 
 
 class AgentChatRequest(BaseModel):
@@ -1748,9 +1759,15 @@ def _record_id_from_text(*parts: Any) -> int | None:
     return found[-1] if found else None
 
 
+def _legacy_keyword_routing_enabled() -> bool:
+    return bool(getattr(settings, "agent_legacy_keyword_routing", True))
+
+
 def _refers_to_existing_record(message: str, *contexts: Any) -> bool:
     text = str(message or "")
-    if any(h in text for h in _EXISTING_RECORD_HINTS) or _record_id_from_text(text):
+    if _legacy_keyword_routing_enabled() and any(h in text for h in _EXISTING_RECORD_HINTS):
+        return True
+    if _record_id_from_text(text):
         return True
 
 
@@ -3274,7 +3291,7 @@ async def _agent_chat_impl(
 
 
     logger.info("hazard-check msg=%r intent=%s tool=%r rt=%r", str(message)[:40], _hazard_intent(message), tool, args.get("record_type"))
-    if _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
+    if _legacy_keyword_routing_enabled() and _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
         tool = "create_hazard"
         args = {"description": message.strip()}
         logger.info("hazard-check routed to create_hazard")
@@ -3634,6 +3651,172 @@ async def _agent_chat_impl(
             "cards": [], "actions": [], "need_more": [], "undo": None,
             "form": None, "model": model_id, "request_plan": incoming_plan,
             "citations": citations}
+
+
+@router.get("/model-catalog")
+async def agent_model_catalog(
+    user: User = Depends(get_current_user),
+):
+    """小程序 Agent 模型目录：服务端可配置，空/非法时返回空列表由前端兜底。"""
+    raw = (settings.agent_model_catalog_json or "").strip()
+    if not raw:
+        return {"items": []}
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        logger.warning("AGENT_MODEL_CATALOG_JSON 不是合法 JSON，回退前端内置目录")
+        return {"items": []}
+    if not isinstance(items, list):
+        return {"items": []}
+    return {"items": items}
+
+
+@router.post("/runtime/chat")
+async def agent_runtime_chat(
+    req: AgentRuntimeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Agent Runtime v2：模型原生工具循环；附件只给句柄。"""
+    from app.services import agent_runtime_v2
+
+    conversation_id = (req.conversation_id or "").strip()[:64]
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="conversation_id 不能为空")
+    try:
+        scope = await agent_scope.resolve_agent_scope(db, user, conversation_id)
+    except agent_scope.ConversationProjectMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    project = await db.get(Project, scope.project_id) if scope.project_id else None
+    result = await agent_runtime_v2.run(
+        db, user=user, project=project, project_id=scope.project_id,
+        conversation_id=conversation_id, message=(req.message or "").strip(),
+        attachment_ids=req.attachment_ids, provider=req.provider, model=req.model,
+    )
+    await db.commit()
+    return result
+
+
+@router.post("/runtime/chat/stream")
+async def agent_runtime_chat_stream(
+    req: AgentRuntimeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Runtime v2 流式入口：reasoning/answer 逐块推送，done 回完整回执。
+
+    旧 /agent/chat/stream 保留为兼容/回退；本端点复用 runtime 的流式适配，
+    并把最终回执写入会话历史（前端历史可恢复）。
+    """
+    from app.services import agent_runtime_v2
+
+    conversation_id = (req.conversation_id or "").strip()[:64]
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="conversation_id 不能为空")
+    try:
+        scope = await agent_scope.resolve_agent_scope(db, user, conversation_id)
+    except agent_scope.ConversationProjectMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    project = await db.get(Project, scope.project_id) if scope.project_id else None
+
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def emit(event: dict[str, Any]) -> None:
+        await queue.put(event)
+
+    async def runner() -> None:
+        try:
+            result = await agent_runtime_v2.run(
+                db, user=user, project=project, project_id=scope.project_id,
+                conversation_id=conversation_id, message=(req.message or "").strip(),
+                attachment_ids=req.attachment_ids, provider=req.provider,
+                model=req.model, stream=True, emit=emit,
+            )
+            try:
+                await agent_tools.append_conversation_response(
+                    db, user.id, conversation_id, result, project_id=scope.project_id,
+                )
+                await db.commit()
+            except Exception:  # noqa: BLE001 —— 历史保存失败不影响本轮回执
+                logger.exception("runtime stream 保存会话回复失败")
+                await db.rollback()
+            await queue.put({"type": "done", "result": result})
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as exc:
+            await queue.put({"type": "error", "message": str(exc.detail)})
+        except model_gateway.ModelGatewayError as exc:
+            await queue.put({"type": "error", "message": str(exc)})
+        except Exception:  # noqa: BLE001
+            logger.exception("runtime stream failed")
+            await queue.put({"type": "error", "message": "服务异常，请稍后重试。"})
+
+    async def event_stream():
+        task = asyncio.create_task(runner())
+        _DETACHED_TASKS.add(task)
+        task.add_done_callback(_DETACHED_TASKS.discard)
+        yield _sse_pack("meta", {
+            "conversation_id": conversation_id,
+            "request_id": req.request_id,
+            "runtime": "v2",
+        })
+        while True:
+            event = await queue.get()
+            kind = str(event.get("type") or "message")
+            if kind == "done":
+                yield _sse_pack("done", event.get("result") or {})
+                break
+            if kind == "error":
+                yield _sse_pack("error", {"message": event.get("message") or "服务异常"})
+                break
+            yield _sse_pack(kind, event)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@router.post("/proposals/{proposal_id}/confirm")
+async def confirm_agent_proposal(
+    proposal_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """确认 Agent 写操作提案；目前用于隐患提案，工作记录走 review-plan 执行。"""
+    from app.models.agent_proposal import AgentProposal
+
+    proposal = await db.get(AgentProposal, int(proposal_id))
+    if proposal is None or int(proposal.user_id) != int(user.id):
+        raise HTTPException(status_code=404, detail="提案不存在")
+    if proposal.status == "executed":
+        return {"ok": True, "already": True, "result": proposal.execution_result_json}
+    project_id = proposal.project_id
+    project = await db.get(Project, project_id) if project_id else None
+    ctx = agent_tools.ToolContext(
+        db=db, user=user, project_id=project_id, project=project,
+        message="", conversation_id=proposal.conversation_id,
+    )
+    if proposal.kind == "hazard":
+        payload = proposal.payload_json or {}
+        result = await agent_tools.dispatch(ctx, "create_hazard", {
+            "description": payload.get("description") or "",
+            "section": payload.get("section") or "",
+            "location": payload.get("location") or "",
+            "_execution_confirmed": True,
+        })
+    else:
+        raise HTTPException(status_code=400, detail="不支持的提案类型")
+    proposal.status = "executed"
+    proposal.confirmed_at = datetime.now()
+    proposal.execution_result_json = result
+    await db.commit()
+    return {"ok": True, "result": result}
 
 
 @router.post("/chat")

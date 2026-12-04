@@ -309,6 +309,11 @@ export function useAssistant() {
       doneReceived = true
     }
 
+    // 阶段二 step8：前端统一入口的灰度开关。默认关（生产仍走旧流），
+    // 显式 localStorage.setItem('assistantRuntimeV2','1') 才走 runtime SSE。
+    const runtimeV2 = localStorage.getItem('assistantRuntimeV2') === '1'
+      && !materialText
+
     try {
       await chatStream(payload, {
         onMeta: (meta) => {
@@ -340,7 +345,7 @@ export function useAssistant() {
           message.text = detail || '服务异常'
           message.retryText = text
         },
-      })
+      }, undefined, { runtime: runtimeV2 })
       if (!doneReceived && !message.error && !message.text) {
         await fallback()
       }

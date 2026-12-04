@@ -1,0 +1,708 @@
+"""Agent Runtime v2：工具 schema、提案边界、review plan 结构。"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+_WORKDIR = tempfile.mkdtemp(prefix="gdjl_runtime_v2_")
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///" + str(
+    Path(_WORKDIR) / "test.db").replace("\\", "/"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402
+
+from app.db import Base  # noqa: E402
+from app.models.agent_draft import AgentReviewPlan  # noqa: E402
+from app.models.agent_proposal import AgentProposal  # noqa: E402
+from app.models.agent_session_event import AgentSessionEvent  # noqa: E402
+from app.models.agent_attachment import AgentAttachment  # noqa: E402
+from app.services import agent_review_plan, agent_runtime_v2, agent_session_events, agent_tools  # noqa: E402
+
+
+class _FakeResult:
+    def scalars(self):
+        return self
+
+    def first(self):
+        return None
+
+
+class _FakeDb:
+    def __init__(self):
+        self.added = []
+
+    async def execute(self, *args, **kwargs):
+        return _FakeResult()
+
+    def add(self, row):
+        self.added.append(row)
+
+    async def flush(self):
+        return None
+
+
+def _proposal_ctx(read_ids):
+    return SimpleNamespace(
+        attachment_ids=list(read_ids), read_attachment_ids=set(read_ids),
+        message="", conversation_id="c", user=SimpleNamespace(id=1),
+        db=_FakeDb(), project_id=None,
+    )
+
+
+class RuntimeV2Test(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_async_engine(os.environ["DATABASE_URL"])
+
+    def tearDown(self):
+        asyncio.run(self.engine.dispose())
+
+    def _run(self, fn):
+        async def main():
+            async with self.engine.begin() as conn:
+                await conn.run_sync(lambda sync_conn: Base.metadata.create_all(
+                    sync_conn, tables=[AgentReviewPlan.__table__, AgentProposal.__table__, AgentSessionEvent.__table__, AgentAttachment.__table__]))
+            async with AsyncSession(self.engine) as db:
+                return await fn(db)
+        return asyncio.run(main())
+
+    def test_v2_tools_include_attachment_and_proposal_but_not_old_writes(self):
+        names = set(agent_runtime_v2.V2_TOOLS)
+        self.assertIn("attachment_read_table", names)
+        self.assertIn("attachment_view_image", names)
+        self.assertIn("proposal_create_work_records", names)
+        self.assertNotIn("create_work_record", names)
+        self.assertNotIn("create_hazard", names)
+        for spec in agent_tools.TOOLS:
+            if spec.name in names:
+                schema = agent_tools.openai_tool_schema(spec)
+                self.assertEqual(schema["type"], "function")
+                self.assertEqual(schema["function"]["name"], spec.name)
+
+    def test_proposal_creates_valid_review_plan_without_writing_records(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            ctx = agent_tools.ToolContext(
+                db=db, user=user, project_id=16, project=None,
+                message="从施工日报整理", conversation_id="C1",
+            )
+            result = await agent_tools.dispatch(ctx, "proposal_create_work_records", {
+                "candidates": [
+                    {"record_type": "巡视", "date": "2026-12-02",
+                     "section": "dxy5-6段雨水箱涵", "content": "模板、支架拆除"},
+                    {"record_type": "待定", "date": "2026-12-02",
+                     "section": "大兴路", "content": "雨水箱涵基础开挖"},
+                ],
+            })
+            self.assertTrue(result.get("review_plan"))
+            plan = result["review_plan"]["plan"]
+            agent_review_plan.validate_plan(plan)
+            self.assertEqual(len(plan["events"]), 2)
+            self.assertFalse(plan["events"][0]["evidence_ids"])
+            self.assertTrue(plan["events"][0]["import_simple"])
+            row = await db.get(AgentReviewPlan, result["review_plan"]["id"])
+            self.assertIsNotNone(row)
+            self.assertEqual(row.status, "draft")
+        self._run(inner)
+
+    def test_hazard_proposal_is_not_executed_until_confirm(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            ctx = agent_tools.ToolContext(
+                db=db, user=user, project_id=16, project=None,
+                message="边坡没有支护", conversation_id="C2",
+            )
+            result = await agent_tools.dispatch(ctx, "proposal_create_hazard", {
+                "description": "沟槽边坡未支护", "section": "dxy5-6",
+            })
+            self.assertTrue(result.get("proposal"))
+            from app.models.agent_proposal import AgentProposal
+            row = await db.get(AgentProposal, result["proposal"]["id"])
+            self.assertEqual(row.status, "draft")
+            self.assertEqual(row.kind, "hazard")
+        self._run(inner)
+
+    def test_tool_visibility_is_permission_only(self):
+        user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+        step0 = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
+            user, step=0, has_attachments=True)}
+        step1 = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
+            user, step=1, has_attachments=True)}
+        no_attachments = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
+            user, step=0, has_attachments=False)}
+        for names in (step0, step1, no_attachments):
+            self.assertIn("attachment_read_table", names)
+            # 破坏验证：旧的“step 0 不给 proposal / 无附件才给 proposal”已被删除。
+            self.assertIn("proposal_create_work_records", names)
+
+    def test_proposal_requires_sources_for_attachments(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
+            "candidates": [{"record_type": "巡视", "content": "现场巡视"}],
+        }))
+        self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
+
+    def test_proposal_rejects_unread_source(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
+            "candidates": [{
+                "record_type": "巡视", "content": "现场巡视",
+                "sources": [{"attachment_id": 9}],
+            }],
+        }))
+        self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
+
+    def test_old_proposal_requires_sources_for_attachments(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_tools._proposal_create_work_records(ctx, {
+            "candidates": [{"record_type": "巡视", "content": "现场巡视"}],
+        }))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
+
+    def test_old_proposal_rejects_unread_source(self):
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids=set(),
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=None, project_id=None,
+        )
+        result = asyncio.run(agent_tools._proposal_create_work_records(ctx, {
+            "candidates": [{
+                "record_type": "巡视", "content": "现场巡视",
+                "sources": [{"attachment_id": 9}],
+            }],
+        }))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "INVALID_SOURCE")
+
+    def test_old_proposal_accepts_read_source_and_builds_evidence(self):
+        result = asyncio.run(agent_tools._proposal_create_work_records(_proposal_ctx({9}), {
+            "candidates": [{
+                "record_type": "巡视", "content": "旧路径现场巡视",
+                "sources": [{"attachment_id": 9, "locator": {"cell": "B3"}}],
+            }],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        self.assertEqual(plan["evidence"][0]["attachment_id"], 9)
+        self.assertEqual(plan["evidence"][0]["locator"], {"cell": "B3"})
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+        class FakeResult:
+            def scalars(self):
+                return self
+
+            def first(self):
+                return None
+
+        class FakeDb:
+            def __init__(self):
+                self.added = []
+
+            async def execute(self, *args, **kwargs):
+                return FakeResult()
+
+            def add(self, row):
+                self.added.append(row)
+
+            async def flush(self):
+                return None
+
+        ctx = SimpleNamespace(
+            attachment_ids=[9], read_attachment_ids={9},
+            message="", conversation_id="c", user=SimpleNamespace(id=1),
+            db=FakeDb(), project_id=None,
+        )
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
+            "candidates": [{
+                "record_type": "巡视", "content": "现场巡视",
+                "sources": [{"attachment_id": 9, "locator": {"page": 1}}],
+            }],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        self.assertEqual(plan["evidence"][0]["attachment_id"], 9)
+        self.assertEqual(plan["evidence"][0]["locator"], {"page": 1})
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+
+    def test_proposal_supports_multiple_candidates_and_sources(self):
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx({9, 12}), {
+            "candidates": [
+                {"record_type": "巡视", "content": "现场巡视 A",
+                 "sources": [{"attachment_id": 9, "locator": {"page": 2}}]},
+                {"record_type": "旁站", "content": "旁站记录 B",
+                 "sources": [{"attachment_id": 12, "locator": {"row": 3}}]},
+            ],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        self.assertEqual([item["attachment_id"] for item in plan["evidence"]], [9, 12])
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+        self.assertEqual(plan["events"][1]["evidence_ids"], ["ev2"])
+
+    def test_proposal_allows_same_attachment_in_multiple_candidates(self):
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx({9}), {
+            "candidates": [
+                {"record_type": "巡视", "content": "候选 A",
+                 "sources": [{"attachment_id": 9}]},
+                {"record_type": "旁站", "content": "候选 B",
+                 "sources": [{"attachment_id": 9}]},
+            ],
+        }))
+        self.assertTrue(result["ok"])
+        plan = result["review_plan"]["plan"]
+        # 同一附件被两条候选引用时，生成独立 evidence，避免 assigned 长度校验失败。
+        self.assertEqual([item["id"] for item in plan["evidence"]], ["ev1", "ev2"])
+        self.assertEqual(plan["events"][0]["evidence_ids"], ["ev1"])
+        self.assertEqual(plan["events"][1]["evidence_ids"], ["ev2"])
+
+    def test_record_type_catalog_is_a_read_tool(self):
+        spec = agent_tools.TOOL_BY_NAME["record_type_catalog"]
+        self.assertTrue(spec.concurrency_safe)
+        result = asyncio.run(agent_tools._record_type_catalog(None, {}))
+        self.assertTrue(result["ok"])
+        items = result["data"]["items"]
+        self.assertTrue(items)
+        self.assertTrue(all(item["record_type"] for item in items))
+
+    def test_tool_metadata_has_concurrency_and_output_schema(self):
+        read = agent_tools.TOOL_BY_NAME["attachment_read_table"]
+        write = agent_tools.TOOL_BY_NAME["proposal_create_work_records"]
+        self.assertTrue(read.concurrency_safe)
+        self.assertFalse(write.concurrency_safe)
+        self.assertIsNotNone(read.output_schema)
+        self.assertIsNotNone(write.output_schema)
+        self.assertEqual(read.output_schema["required"], ["ok", "reply"])
+
+    def test_invalid_tool_output_is_rejected(self):
+        schema = agent_tools.TOOL_BY_NAME["attachment_read_table"].output_schema
+        self.assertIn("reply", agent_runtime_v2._validate_output(schema, {"ok": True}) or "")
+        self.assertIsNone(agent_runtime_v2._validate_output(schema, {"ok": True, "reply": "ok"}))
+
+    def test_tool_guidance_lives_in_schema_not_system_prompt(self):
+        prompt = agent_runtime_v2._system_prompt()
+        self.assertNotIn("先 attachment_describe", prompt)
+        self.assertIn("不要假设", agent_tools.TOOL_BY_NAME["attachment_read_table"].desc)
+        self.assertIn("只有用户明确要求", agent_tools.TOOL_BY_NAME["attachment_view_image"].desc)
+
+    def test_final_tool_call_terminates_turn(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_final", "type": "function",
+                        "function": {"name": "final", "arguments": '{"text":"已完成"}'},
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C6", message="收尾", attachment_ids=[],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(result["reply"], "已完成")
+        self._run(inner)
+
+    def test_concluded_result_ends_turn(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_read", "type": "function",
+                        "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            async def fake_dispatch(ctx, name, args):
+                return {"ok": True, "reply": "材料已处理完", "concluded": True}
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_dispatch = agent_runtime_v2.agent_tools.dispatch
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2.agent_tools.dispatch = fake_dispatch
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C7", message="读完就结束", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2.agent_tools.dispatch = original_dispatch
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(result["reply"], "材料已处理完")
+        self._run(inner)
+
+    def test_tool_contexts_enter_next_step_inbox(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+            seen_messages = []
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                seen_messages.append(list(messages))
+                if calls["n"] == 1:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [{
+                            "id": "call_ctx", "type": "function",
+                            "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                        }],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "好的", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            async def fake_dispatch(ctx, name, args):
+                return {"ok": True, "reply": "读取完成", "contexts": ["OCR: 3号楼二层"]}
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_dispatch = agent_runtime_v2.agent_tools.dispatch
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2.agent_tools.dispatch = fake_dispatch
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C8", message="读附件", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2.agent_tools.dispatch = original_dispatch
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(result["reply"], "好的")
+            self.assertTrue(any(
+                message.get("role") == "system"
+                and "OCR: 3号楼二层" in str(message.get("content") or "")
+                for message in seen_messages[1]
+            ))
+        self._run(inner)
+
+    def test_fatal_tool_error_terminates_turn(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_bad", "type": "function",
+                        "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            async def fake_dispatch(ctx, name, args):
+                return {
+                    "ok": False, "reply": "工具输出坏了",
+                    "error": {"code": "INVALID_TOOL_OUTPUT", "message": "missing reply",
+                              "retryable": False, "fatal": True},
+                }
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_dispatch = agent_runtime_v2.agent_tools.dispatch
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2.agent_tools.dispatch = fake_dispatch
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C9", message="跑坏工具", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2.agent_tools.dispatch = original_dispatch
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(result["reply"], "工具输出坏了")
+        self._run(inner)
+
+    def test_parallel_read_failure_is_recorded_and_turn_continues(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call_ok", "type": "function",
+                                "function": {"name": "attachment_read_text", "arguments": '{"id":"1"}'},
+                            },
+                            {
+                                "id": "call_boom", "type": "function",
+                                "function": {"name": "attachment_search", "arguments": '{"id":"1","query":"x"}'},
+                            },
+                        ],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "好的", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            async def fake_read(ctx, name, args):
+                if name == "attachment_search":
+                    raise RuntimeError("boom")
+                return {"ok": True, "reply": "读到了"}
+
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_read = agent_runtime_v2._run_read_tool
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2._run_read_tool = fake_read
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C10", message="并行读", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2._run_read_tool = original_read
+            # 失败被恢复成 tool/result，循环继续到第二轮；否则会直接 500 文本。
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(result["reply"], "好的")
+        self._run(inner)
+
+    def test_auto_compact_when_history_exceeds_budget(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            for index in range(90):
+                await agent_session_events.append_event(
+                    db, user_id=7, project_id=16, conversation_id="C11",
+                    type_="user/message" if index % 2 == 0 else "assistant/message",
+                    data={"text": f"第{index}条会话内容"},
+                    source_kind="user" if index % 2 == 0 else "agent",
+                )
+
+            async def fake_message(messages, **kwargs):
+                return {"role": "assistant", "content": "压缩后继续", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C11", message="继续", attachment_ids=[],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertEqual(result["reply"], "压缩后继续")
+            events = await agent_session_events.load_events(
+                db, user_id=7, project_id=16, conversation_id="C11",
+            )
+            compacts = [event for event in events if event.type == "session/compact"]
+            self.assertEqual(len(compacts), 1)
+            self.assertIn("会话压缩摘要", str(compacts[0].data_json.get("summary") or ""))
+            self.assertGreater(len(compacts[0].data_json.get("shadowed_seqs") or []), 80)
+        self._run(inner)
+
+    def test_needs_compact_respects_char_threshold(self):
+        user_events = [
+            SimpleNamespace(
+                seq=index + 1, turn=1, type="user/message", source_kind="user",
+                data_json={"text": "长" * 400}, source_event_seqs=[],
+            )
+            for index in range(40)
+        ]
+        self.assertTrue(agent_session_events.needs_compact(user_events, event_threshold=999))
+        self.assertFalse(agent_session_events.needs_compact(user_events[:2], event_threshold=999))
+
+    def test_stream_message_accumulates_and_emits(self):
+        async def inner(db):
+            async def fake_stream(messages, **kwargs):
+                yield {"type": "config", "config": SimpleNamespace(model_id="fake")}
+                yield {"type": "reasoning", "text": "想一想"}
+                yield {"type": "content", "text": "答复"}
+                yield {"type": "tool_calls", "tool_calls": [{
+                    "id": "call_s", "type": "function",
+                    "function": {"name": "final", "arguments": '{"text":"答复"}'},
+                }]}
+
+            events = []
+
+            async def emit(event):
+                events.append(event)
+
+            original = agent_runtime_v2.model_gateway.stream_chat_completion
+            agent_runtime_v2.model_gateway.stream_chat_completion = fake_stream
+            try:
+                message = await agent_runtime_v2._stream_message(
+                    [{"role": "user", "content": "hi"}], [], emit, None, None,
+                )
+            finally:
+                agent_runtime_v2.model_gateway.stream_chat_completion = original
+            self.assertEqual(message["content"], "答复")
+            self.assertEqual(message["tool_calls"][0]["function"]["name"], "final")
+            self.assertEqual([event["type"] for event in events], ["reasoning", "answer"])
+        self._run(inner)
+
+    def test_runtime_loop_executes_tool_then_returns_proposal(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [{
+                            "id": "call_1", "type": "function",
+                            "function": {
+                                "name": "proposal_create_work_records",
+                                "arguments": '{"candidates":[{"record_type":"巡视","date":"2026-12-02","section":"dxy5-6","content":"模板拆除"}]}',
+                            },
+                        }],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "已整理 1 条，请核对。"}, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C3", message="整理附件",
+                    attachment_ids=[],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertTrue(result.get("review_plan"))
+            self.assertEqual(result["review_plan"]["plan"]["events"][0]["content"], "模板拆除")
+            events = (await db.execute(__import__("sqlalchemy").select(AgentSessionEvent))).scalars().all()
+            types = [event.type for event in events]
+            self.assertIn("user/message", types)
+            self.assertIn("assistant/tool_call", types)
+            self.assertIn("tool/result", types)
+            self.assertIn("assistant/message", types)
+            self.assertIn("step/start", types)
+            self.assertIn("step/end", types)
+            self.assertIn("request/header", types)
+        self._run(inner)
+
+
+    def test_runtime_reads_real_xlsx_via_tool_then_proposes(self):
+        from app.config import settings
+        from app.models.agent_attachment import AgentAttachment
+        from app.services import agent_attachment_service
+
+        base = Path(r"C://Users//NJHTR//Desktop//DesktopDocument//素材")
+        path = base / "沙盛四路等4条道路工程施工日报11月29日.xlsx"
+        if not path.exists():
+            self.skipTest("真实素材不存在")
+        settings.upload_dir = Path(_WORKDIR) / "uploads"
+
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            attachment = await agent_attachment_service.store_attachment(
+                db, user_id=7, project_id=16, conversation_id="C4",
+                filename=path.name, data=path.read_bytes(),
+            )
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [{
+                            "id": "call_read", "type": "function",
+                            "function": {
+                                "name": "attachment_read_table",
+                                "arguments": json.dumps({"id": attachment.id, "start_row": 1, "end_row": 25}),
+                            },
+                        }],
+                    }, SimpleNamespace(model_id="fake")
+                if calls["n"] == 2:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [{
+                            "id": "call_prop", "type": "function",
+                            "function": {
+                                "name": "proposal_create_work_records",
+                                "arguments": json.dumps({"candidates": [{
+                                    "record_type": "巡视", "date": "2026-11-29",
+                                    "section": "沙盛四路", "content": "SS-w26沉井壁墙，模板安装",
+                                }]}),
+                            },
+                        }],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "已整理 1 条。"}, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C4", message="整理这份施工日报",
+                    attachment_ids=[attachment.id],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertTrue(result.get("review_plan"))
+            events = (await db.execute(__import__("sqlalchemy").select(AgentSessionEvent))).scalars().all()
+            tool_results = [e for e in events if e.type == "tool/result" and e.conversation_id == "C4"]
+            self.assertTrue(tool_results)
+            first = tool_results[0].data_json
+            self.assertEqual(first["tool"], "attachment_read_table")
+            self.assertIn("SS-w26", json.dumps(first, ensure_ascii=False))
+        self._run(inner)
+
+
+    def test_repeated_tool_call_stops_without_infinite_loop(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+
+            async def fake_message(messages, **kwargs):
+                return {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "id": "call_same", "type": "function",
+                        "function": {
+                            "name": "attachment_describe",
+                            "arguments": '{"id":"999"}',
+                        },
+                    }],
+                }, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id="C5", message="看看附件", attachment_ids=[1],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertIn("重复调用", result["reply"])
+        self._run(inner)
+
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

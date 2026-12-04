@@ -401,6 +401,6 @@ test('控制台噪音治理：401 预检、404 无条件停轮询、Map 不进 d
   assert.match(page, /if \(statusCode === 404 \|\| statusCode === 403\) \{/)
   assert.match(page, /if \(!isActive \|\| elapsed >= PROGRESS_404_GRACE_MS\)/)
   // 3) 恢复轮询前先判断轮次是否新鲜，过期轮次直接标记结束
-  assert.match(page, /const FRESH_MS = 3 \* 60 \* 1000/)
+  assert.match(page, /const FRESH_MS = AGENT_PROGRESS_RESUME_FRESH_MS/)
   assert.match(page, /Date\.now\(\) - startedAt > FRESH_MS/)
 })

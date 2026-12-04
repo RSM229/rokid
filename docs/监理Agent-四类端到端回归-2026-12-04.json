@@ -1,0 +1,134 @@
+{
+  "summary": "4/4",
+  "records": [
+    {
+      "name": "验收（带照片）",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=485 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "acceptor",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-验收-1796329118",
+      "kind": "验收",
+      "attachment_id": 33,
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 526,
+      "doc": {
+        "status": 200,
+        "doc_id": 485,
+        "form_code": "acceptance_record",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    },
+    {
+      "name": "旁站（市政）",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=486 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "inspector",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-旁站-1796329133",
+      "kind": "旁站",
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 527,
+      "doc": {
+        "status": 200,
+        "doc_id": 486,
+        "form_code": "shijian_9_pangzhan",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    },
+    {
+      "name": "巡视（市政）",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=487 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "inspector",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-巡视-1796329140",
+      "kind": "巡视",
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 528,
+      "doc": {
+        "status": 200,
+        "doc_id": 487,
+        "form_code": "shijian_11_xunshi",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    },
+    {
+      "name": "见证",
+      "status": "PASS",
+      "stage": "done",
+      "detail": "doc=488 submit=200 approve=200 archive=200",
+      "slots": [
+        {
+          "slot": "inspector",
+          "mode": 200,
+          "sign": 200,
+          "detail": null
+        }
+      ],
+      "conversation": "e2e-见证-1796329145",
+      "kind": "见证",
+      "runtime": {
+        "status": 200,
+        "kind": "action"
+      },
+      "record_id": 529,
+      "doc": {
+        "status": 200,
+        "doc_id": 488,
+        "form_code": "witness_record",
+        "detail": null
+      },
+      "lifecycle": {
+        "submit": 200,
+        "approve": 200,
+        "archive": 200
+      }
+    }
+  ]
+}

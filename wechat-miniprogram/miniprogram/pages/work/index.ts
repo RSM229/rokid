@@ -5,6 +5,7 @@ import { getCached, CACHE_KEYS, invalidateCache } from '../../services/cache'
 import { requireLogin } from '../../utils/guard'
 import { themed } from '../../utils/theme'
 import { ensurePrivacy } from '../../utils/privacy'
+import { uploadImage } from '../../services/upload'
 
 // 获取北京时间
 function beijingNow(): Date {
@@ -436,6 +437,15 @@ Page(themed({
           currentTarget: { dataset: { id: sharedId, type: sharedType } },
         } as unknown as WechatMiniprogram.TouchEvent)
       })
+    }
+  },
+
+  onShow() {
+    const detail = this.data.detail
+    if (this.data.showDetail && detail && detail.id && this.data.detailType === 'record') {
+      void this.openDetail({
+        currentTarget: { dataset: { type: 'record', id: detail.id } },
+      } as unknown as WechatMiniprogram.TouchEvent)
     }
   },
 
@@ -1430,6 +1440,105 @@ Page(themed({
       wx.hideLoading()
       this.setData({ savingType: false })
       wx.showToast({ title: (error as Error).message || '修改失败', icon: 'none' })
+    }
+  },
+
+  startRectification() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    wx.navigateTo({ url: `/pages/work/rectification?id=${detail.id}` })
+  },
+  async respondRectification() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    const modal = await wx.showModal({
+      title: '回复整改',
+      editable: true,
+      placeholderText: '说明整改完成情况',
+      content: '',
+    } as any) as any
+    if (!modal.confirm) return
+    const note = String(modal.content || '').trim()
+    if (!note) return
+    let imageUrls: string[] = []
+    try {
+      const chosen = await wx.chooseMedia({
+        count: 9,
+        mediaType: ['image'],
+        sourceType: ['camera', 'album'],
+      })
+      for (const file of chosen.tempFiles) {
+        const uploaded = await uploadImage<{ url?: string }>(file.tempFilePath, {})
+        if (uploaded?.url) imageUrls.push(uploaded.url)
+      }
+    } catch (error) {
+      const message = String((error as any)?.errMsg || (error as Error).message || '')
+      if (!/cancel/i.test(message)) {
+        wx.showModal({ title: '照片上传失败', content: message, showCancel: false })
+        return
+      }
+    }
+    try {
+      await request(`/work-record/${detail.id}/rectification/respond`, {
+        method: 'POST',
+        data: { note, image_urls: imageUrls },
+      })
+      wx.showToast({ title: '已提交，等待复查', icon: 'success' })
+      await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+    } catch (error) {
+      wx.showModal({ title: '回复失败', content: (error as Error).message, showCancel: false })
+    }
+  },
+  previewRectificationPhoto(event: WechatMiniprogram.TouchEvent) {
+    const current = String(event.currentTarget.dataset.url || '')
+    const images = (this.data.detail?.content_json?.rectification?.response_images || []) as string[]
+    if (!current || !images.length) return
+    wx.previewImage({ current, urls: images })
+  },
+
+  verifyRectification() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    wx.showActionSheet({
+      itemList: ['合格（闭环）', '不合格（继续整改）'],
+      success: async (res) => {
+        const result = res.tapIndex === 0 ? '合格' : '不合格'
+        const modal = await wx.showModal({
+          title: `复查${result}`,
+          editable: true,
+          placeholderText: '复查意见（可选）',
+          content: '',
+        } as any) as any
+        if (!modal.confirm) return
+        try {
+          await request(`/work-record/${detail.id}/rectification/verify`, {
+            method: 'POST',
+            data: { result, note: String(modal.content || '').trim() },
+          })
+          wx.showToast({ title: result === '合格' ? '整改已闭环' : '已退回继续整改', icon: 'success' })
+          await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+        } catch (error) {
+          wx.showModal({ title: '复查失败', content: (error as Error).message, showCancel: false })
+        }
+      },
+    })
+  },
+
+  async archiveRecord() {
+    const detail = this.data.detail
+    if (!detail || !detail.id) return
+    const confirm = await wx.showModal({
+      title: '归档记录',
+      content: '归档后记录进入台账，不再作为草稿修改。',
+    })
+    if (!confirm.confirm) return
+    try {
+      await request(`/work-record/${detail.id}/archive`, { method: 'POST' })
+      wx.showToast({ title: '已归档', icon: 'success' })
+      await this.openDetail({ currentTarget: { dataset: { type: 'record', id: detail.id } } } as any)
+      await this.load()
+    } catch (error) {
+      wx.showModal({ title: '归档失败', content: (error as Error).message, showCancel: false })
     }
   },
 

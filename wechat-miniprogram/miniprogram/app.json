@@ -17,6 +17,7 @@
     "pages/preferences/index",
     "pages/project-memory/index",
     "pages/work/index",
+    "pages/work/rectification",
     "pages/dashboard/index",
     "pages/todo/index",
     "pages/todo/compose",

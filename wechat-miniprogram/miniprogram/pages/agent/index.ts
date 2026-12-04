@@ -1,4 +1,7 @@
 import { request, abortableRequest } from '../../services/request'
+import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
+import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
+import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
 import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
@@ -9,22 +12,12 @@ import { ensurePrivacy } from '../../utils/privacy'
 import { themed } from '../../utils/theme'
 import { cleanMarkdown } from '../../utils/markdown'
 import { normalizeDateTimeInput, resolveDateTimeRange } from '../../utils/date-time-picker'
-import { MODEL_CATALOG_UNIQUE } from '../../services/modelCatalog'
+import { DEFAULT_MODEL_ID, MODEL_CATALOG_UNIQUE, fetchModelCatalog } from '../../services/modelCatalog'
 import { FORM_CODE_BY_LABEL, createReviewPlan, saveReviewPlan, listReviewPlans, confirmReviewPlan, executeReviewPlan, editEvent, editFormField, editEvidenceWatermark, addEvidenceWatermark, confirmPlan, reviewIssues, evidenceTargetConflicts, reviewPlanFromItemPlan, reviewPlanFromServer, mergeEvents, splitEvidence, releaseEvidence, assignEvidence, addEvent, removeEvent, type ReviewPlan, type RequestPlanItemPlan } from '../../services/work-review'
 
 const INLINE_RECORD_TYPES = ['巡视', '验收', '见证', '旁站', '平行检验', '起重机械安拆检查', '待定']
 
-interface AgentProgressEventView {
-  eventId: string
-  sequence: number
-  status: 'running' | 'completed' | 'failed' | 'waiting' | 'skipped' | string
-  title: string
-  detailText: string
-  createdAt: string
-  /** 思维链标记：think / tool / result（2026-11-27 材料收集链路） */
-  chainKind?: string
-  chainLabel?: string
-}
+
 
 interface AgentProgressTraceResponse {
   progress_events?: Array<Record<string, unknown>>
@@ -34,6 +27,10 @@ interface AgentProgressTraceResponse {
 
 let progressPollTimer: number | null = null
 let progressClockTimer: number | null = null
+/** runtime 附件接口可用性缓存：生产后端未部署 /agent/runtime/chat 时回退 legacy，只探测一次。 */
+let runtimeAttachmentsAvailable: boolean | null = null
+/** legacy OCR/类型分流兜底改为显式 opt-in；默认关，句柄链路失败时提示重试。 */
+const ATTACHMENT_LEGACY_FALLBACK = wx.getStorageSync('gdjl_agent_attachment_legacy_fallback') === '1'
 /** 用户主动「新建对话」后，页面重建时不要自动把上一次会话拉回来（2026-11-27 实测）。 */
 let skipRestoreOnce = false
 let progressWriteQueue: Promise<void> = Promise.resolve()
@@ -43,98 +40,7 @@ let activeProgressSequence = 0
 let activeProgressPollInFlight = false
 /** 进度轮询遇到 404/403 的宽限期：新建轮次的首个 GET 可能早于 POST 建追踪（竞态），
  *  追踪会在毫秒级出现，故仅在「已开始超过该时长仍 404/403」才判定失效并停轮询。 */
-const PROGRESS_404_GRACE_MS = 8000
-
-const PROGRESS_FIELD_LABELS: Record<string, string> = {
-  record_date: '业务日期', date: '日期', start_time: '开始时间', end_time: '结束时间',
-  inspection_start_time: '巡视开始时间', inspection_end_time: '巡视结束时间',
-  station_start_time: '旁站开始时间', station_end_time: '旁站结束时间',
-  record_type: '记录类型', project: '项目', project_name: '项目', location: '地点',
-  section: '工程部位', work_content: '工作内容', content: '内容', inspector: '检查人员',
-  construction_unit: '施工单位', supervision_unit: '监理单位', weather: '天气',
-  worker_count: '作业人数', material_name: '材料名称', material_spec: '规格型号',
-  sample_date: '取样日期', acceptance_result: '验收结论', problems: '发现问题',
-  treatment: '处理情况',
-}
-
-function progressScalar(value: unknown): string {
-  if (value == null) return ''
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
-  try { return JSON.stringify(value) } catch { return String(value) }
-}
-
-function progressFieldEntries(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.slice(0, 24).flatMap((item: any) => {
-    if (!item || typeof item !== 'object') return []
-    const field = String(item.field || item.canonical || item.label || '').trim()
-    const fieldValue = progressScalar(item.value).trim()
-    if (!field || !fieldValue) return []
-    const label = PROGRESS_FIELD_LABELS[field] || field
-    const source = String(item.source || '').trim()
-    return [`${label}：${fieldValue}${source ? `（${source}）` : ''}`]
-  })
-}
-
-function progressDetailText(detail: unknown): string {
-  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return progressScalar(detail).slice(0, 900)
-  const data = detail as Record<string, unknown>
-  const parts: string[] = []
-  for (const key of ['facts', 'explicit_user_fields', 'recognized_fields', 'provided_fields', 'extra_fields']) {
-    const entries = progressFieldEntries(data[key])
-    if (entries.length) parts.push(entries.join('；'))
-  }
-  for (const key of ['observation', 'ocr_text', 'text_excerpt', 'file_excerpt', 'response_excerpt', 'error', 'degraded_reason']) {
-    const value = progressScalar(data[key]).trim()
-    if (value) parts.push(value)
-  }
-  const labels: Record<string, string> = {
-    model: '模型', intent: '意图', action: '动作', proposed_action: '模型候选动作',
-    record_type: '记录类型', proposed_record_type: '模型候选类型', form: '表式',
-    file_name: '文件', filename: '文件', extracted_characters: '提取字符数',
-    image_index: '图片序号', image_count: '图片数', file_count: '文件数',
-    evidence_count: '证据数', recognized: '识别到字段', available: '服务可用',
-    has_json_result: '结构化结果', missing_fields: '待补字段', created_id: '创建编号',
-    created_ids: '创建编号', media_id: '资料编号', status: '状态',
-    page_count: '页数', candidate_count: '候选事项数', event_count: '事项数',
-    item_count: '字段数', duration_ms: '耗时毫秒', file_type: '文件类型',
-  }
-  for (const [key, label] of Object.entries(labels)) {
-    if (data[key] == null || data[key] === '') continue
-    const value = progressScalar(data[key])
-    if (value && !parts.some(part => part.includes(`${label}：`))) parts.push(`${label}：${value}`)
-  }
-  if (!parts.length) {
-    const rest = Object.fromEntries(
-      Object.entries(data).filter(([key]) => !key.startsWith('chain_')),
-    )
-    return JSON.stringify(rest).slice(0, 900)
-  }
-  return parts.join(' · ').slice(0, 1200)
-}
-
-function progressEventView(raw: Record<string, unknown>): AgentProgressEventView | null {
-  const eventId = String(raw.event_id || raw.eventId || '').trim()
-  if (!eventId) return null
-  const created = String(raw.created_at || raw.createdAt || '')
-  const parsed = created ? new Date(created) : new Date()
-  const createdAt = Number.isNaN(parsed.getTime())
-    ? created
-    : `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}:${String(parsed.getSeconds()).padStart(2, '0')}`
-  const detail = (raw.detail && typeof raw.detail === 'object' && !Array.isArray(raw.detail))
-    ? raw.detail as Record<string, unknown>
-    : {}
-  return {
-    eventId,
-    sequence: Number(raw.sequence || 0),
-    status: String(raw.status || 'completed'),
-    title: String(raw.title || raw.name || '处理事件'),
-    detailText: progressDetailText(raw.detail),
-    createdAt,
-    chainKind: String(detail.chain_kind || ''),
-    chainLabel: String(detail.chain_label || ''),
-  }
-}
+const PROGRESS_404_GRACE_MS = AGENT_PROGRESS_404_GRACE_MS
 
 /** 对话时间戳：完整长格式「YYYY-MM-DD HH:mm:ss」（2026-11-03 确认）。 */
 function formatMessageTime(value?: string | number | Date): string {
@@ -399,6 +305,8 @@ interface AgentChatResponse {
   model?: string
   degraded?: boolean
   request_plan?: AgentRequestPlan
+  review_plan?: any
+  proposal?: any
   /** 长期偏好沉淀建议：模型判定或重复表达检测命中时返回，前端出「记住/不用」卡片 */
   preference_suggestion?: {
     rule: string
@@ -863,7 +771,7 @@ Page(themed({
       { icon: 'ic-mic', text: '说一句，记一条现场工作', command: '工作记录', needProject: true },
       { icon: 'ic-book', text: '查规范、问施工要求', command: '知识库', needProject: false },
       { icon: 'ic-camera', text: '拍照识别安全隐患', command: 'hazard-capture', needProject: true },
-      { icon: 'ic-doc', text: '加入项目（填邀请码）', command: 'join-project', needProject: false, onlyNoProject: true },
+      { icon: 'ic-doc', text: '加入项目（填邀请码）', command: JOIN_PROJECT_COMMAND, needProject: false, onlyNoProject: true },
     ] as { icon: string; text: string; command: string; needProject: boolean; onlyNoProject?: boolean }[],
     /** 实际渲染的快捷动作：无项目时写业务的卡**降级展示**（加后缀、点击引导
      *  加项目），读类的照常，并补一个「加入项目」入口——入口可见性 ≠ 权限。 */
@@ -927,7 +835,7 @@ Page(themed({
 
     // 回答模型（2026-10-09 改版：输入区左侧「模型」下拉，可切换多个文本大模型；华工走独立供应商）
     models: CHAT_MODELS,
-    currentModel: 'deepseek-v4.1-flash-1017',
+    currentModel: DEFAULT_MODEL_ID,
     modelName: 'DeepSeek V4.1 Flash',
     modelShortName: 'DeepSeek V4.1',
     showModelMenu: false,
@@ -1085,12 +993,13 @@ Page(themed({
     wx.onKeyboardHeightChange(this.keyboardHandler)
 
     const user = session.getUser()
-    const savedModel = String(wx.getStorageSync(`gdjl_${config.storageScope}_agent_model`) || 'deepseek-v4.1-flash-1017')
+    const savedModel = String(wx.getStorageSync(`gdjl_${config.storageScope}_agent_model`) || DEFAULT_MODEL_ID)
     const saved = this.data.models.find(m => m.id === savedModel) || this.data.models[0]
     this.setData({
       currentModel: saved.id,
       modelName: saved.name,
     })
+    void this.refreshModelCatalog()
     if (user?.project_id) {
       this.setData({ projectCreated: true, noProject: false, projectName: user.project_name || '', currentProjectId: user.project_id })
     } else {
@@ -1155,6 +1064,21 @@ Page(themed({
     void this.loadTodoPendingCount()
     void this.resumeAgentProgress()
     this.refreshHeroGreeting()
+  },
+
+  /** 后端模型目录优先；未配置/未部署时保留内置目录，不影响现有选择。 */
+  async refreshModelCatalog() {
+    const remote = await fetchModelCatalog()
+    if (!remote.length) return
+    const ids = new Set(remote.map(item => item.id))
+    const current = ids.has(this.data.currentModel) ? this.data.currentModel : remote[0].id
+    const model = remote.find(item => item.id === current) || remote[0]
+    this.setData({
+      models: remote,
+      currentModel: model.id,
+      modelName: model.name,
+      modelShortName: model.shortName,
+    })
   },
 
   /** 空态问候语：按时间 + 待办/草稿/项目动态生成，一句具体的话而不是泛泛问候
@@ -1249,17 +1173,8 @@ Page(themed({
 
   upsertAgentProgressEvent(requestId: string, event: AgentProgressEventView) {
     this.updateAgentProgressMessage(requestId, message => {
-      const events = [...(message.progressEvents || [])]
-      const existingIndex = events.findIndex(item => item.eventId === event.eventId)
-      if (existingIndex >= 0) events[existingIndex] = { ...events[existingIndex], ...event }
-      else events.push(event)
-      events.sort((left, right) => {
-        if (left.sequence > 0 && right.sequence > 0) return left.sequence - right.sequence
-        return left.createdAt.localeCompare(right.createdAt)
-      })
-      const headline = [...events].reverse().find(item => item.status === 'running' || item.status === 'waiting')
-        || events[events.length - 1]
-      return { ...message, progressEvents: events, progressHeadline: headline?.title || '等待处理事件' }
+      const merged = upsertProgressEvent(message.progressEvents || [], event)
+      return { ...message, progressEvents: merged.events, progressHeadline: merged.headline }
     })
   },
 
@@ -1354,13 +1269,13 @@ Page(themed({
     void this.pollAgentProgress(requestId)
     progressPollTimer = setInterval(() => {
       if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
-    }, 1200) as unknown as number
+    }, AGENT_PROGRESS_POLL_INTERVAL_MS) as unknown as number
     progressClockTimer = setInterval(() => {
       const startedAt = this.data.messages.find(message => message.progressRequestId === requestId)?.progressStartedAt || Date.now()
       this.updateAgentProgressMessage(requestId, message => ({
-        ...message, progressElapsedSeconds: Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
+        ...message, progressElapsedSeconds: progressElapsedSeconds(startedAt),
       }))
-    }, 1000) as unknown as number
+    }, AGENT_PROGRESS_CLOCK_INTERVAL_MS) as unknown as number
   },
 
   stopAgentProgressTimers() {
@@ -1409,7 +1324,7 @@ Page(themed({
    * 用 progressStartedAt 做新鲜度判断，超过 3 分钟的直接标记结束、不发起轮询。
    */
   async resumeAgentProgress() {
-    const FRESH_MS = 3 * 60 * 1000
+    const FRESH_MS = AGENT_PROGRESS_RESUME_FRESH_MS
     const pick = (message: Message) =>
       message.progressRequestId && !message.progressTerminal ? message : null
     const candidate = this.data.loading
@@ -1831,19 +1746,220 @@ Page(themed({
     this.handleLlmChat(text, userMsg)
   },
 
-  /** 多附件识别：先读水印，再交视觉模型逐张识别，文件交文档解析 */
+  /** 附件入口：runtime（可用时）→ 句柄链路（模型自选附件工具）→ legacy（仅兜底）。 */
   async sendAttachments(items: Attachment[], note: string) {
+    if (runtimeAttachmentsAvailable === false) {
+      // runtime 不可用时优先走句柄链路（模型用 attachment_* 工具自行读取），legacy 只做最后兜底。
+      return this.sendHandleAttachments(items, note)
+    }
+    return this.sendRuntimeAttachments(items, note)
+  },
+
+  /** v2：所有附件统一存句柄，由 agent 自己选择读取工具 */
+  async sendRuntimeAttachments(items: Attachment[], note: string) {
     const images = items.filter(i => i.kind === 'image')
     const files = items.filter(i => i.kind === 'file')
-    const parts: string[] = []
-    if (images.length) parts.push(`${images.length} 张图片`)
-    if (files.length) parts.push(`${files.length} 个文件`)
-    const summary = parts.join(' + ')
+    const requestId = newOperationId('agent-runtime')
+    const userMsg: Message = {
+      role: 'user',
+      text: note || '我上传了附件，请先看看里面有什么。',
+      images: images.map(i => i.path),
+      timeText: formatMessageTime(),
+    }
+    const messages = [...this.data.messages, userMsg] as Message[]
+    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true })
+    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先看看附件里有什么', {
+      image_count: images.length, file_count: files.length,
+    })
+    try {
+      const conversationId = conversationIdFor(this.currentSessionId)
+      const ids: number[] = []
+      for (const item of items) {
+        void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
+          `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
+        const uploaded = await uploadAttachment<{ id: number; filename?: string }>(item.path, conversationId)
+        ids.push(uploaded.id)
+      }
+      this.setData({ loading: true })
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
+        method: 'POST',
+        data: {
+          // 不替模型预设任务：附件只是句柄，读什么/做什么由 runtime 的工具选择决定。
+          message: note || '我上传了附件，请先看看里面有什么，再决定怎么处理。',
+          request_id: requestId,
+          conversation_id: conversationId,
+          attachment_ids: ids,
+          mode: this.data.mode,
+        },
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
+      })
+      const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
+      const actions: { label: string; command: string }[] = (result.actions || [])
+        .filter(a => a.url).map(a => ({ label: a.label, command: navigateCommand(a.url) }))
+      if (result.proposal?.id) {
+        actions.push({ label: '确认创建隐患', command: confirmProposalCommand(result.proposal.id) })
+      }
+      const assistant: Message = {
+        role: 'assistant', text: result.reply || '附件已读完', cards, actions,
+        timeText: formatMessageTime(),
+      }
+      if (result.review_plan) {
+        const plan = reviewPlanFromServer(result.review_plan)
+        const issues = reviewIssues(plan)
+        assistant.reviewPlan = plan
+        assistant.reviewEvents = this.inlineReviewEvents(plan)
+        assistant.reviewUnassignedEvidence = this.inlineReviewUnassignedEvidence(plan)
+        assistant.reviewMergeSelection = []
+        assistant.reviewEventOptions = this.inlineReviewEventOptions(plan)
+        assistant.reviewIssues = issues
+        assistant.reviewCanConfirm = issues.length === 0
+        assistant.reviewResult = ''
+        assistant.reviewProgress = this.reviewProgress(plan)
+      }
+      this.setData({ messages: [...messages, assistant] })
+      runtimeAttachmentsAvailable = true
+      await this.finishAgentProgress(requestId, result.review_plan || result.proposal ? 'waiting' : 'completed',
+        result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
+    } catch (error) {
+      const statusCode = (error as { statusCode?: number }).statusCode
+      if ((statusCode === 404 || statusCode === 405) && runtimeAttachmentsAvailable !== false) {
+        // 生产后端还没部署 runtime 附件接口：标记不可用，改走句柄链路（仍让模型选读取工具）。
+        runtimeAttachmentsAvailable = false
+        await this.finishAgentProgress(requestId, 'skipped', 'runtime 附件接口不可用，改走句柄链路', {
+          error: (error as Error).message,
+        })
+        this.setData({ messages: messages.slice(0, -1), loading: false })
+        return await this.sendHandleAttachments(items, note)
+      }
+      this.setData({ messages: [...messages, {
+        role: 'assistant', text: `附件处理失败：${(error as Error).message}`,
+        timeText: formatMessageTime(),
+      }] })
+    } finally {
+      this.setData({ loading: false })
+      void this.loadPendingDrafts()
+    }
+  },
+
+  /**
+   * 句柄链路：附件只上传成句柄，随 /agent/chat 的 attachment_ids 交给模型；
+   * 模型自己决定 attachment_describe/read_text/read_table/view_image，前端不做类型分流。
+   * 失败才回退 legacy（旧 OCR/视觉/文档预解析）。
+   */
+  async sendHandleAttachments(items: Attachment[], note: string) {
+    const images = items.filter(i => i.kind === 'image')
+    const requestId = newOperationId('agent-handle')
+    const conversationId = conversationIdFor(this.currentSessionId)
+    const userMsg: Message = {
+      role: 'user',
+      text: note || '我上传了附件，请先看看里面有什么。',
+      images: images.map(i => i.path),
+      timeText: formatMessageTime(),
+    }
+    const messages = [...this.data.messages, userMsg] as Message[]
+    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true })
+    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先上传附件', {
+      image_count: images.length, file_count: items.length - images.length,
+    })
+    try {
+      const ids: number[] = []
+      for (const item of items) {
+        void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
+          `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
+        const uploaded = await uploadAttachment<{ id: number }>(item.path, conversationId)
+        ids.push(uploaded.id)
+      }
+      const selModel = this.data.models.find(m => m.id === this.data.currentModel)
+      const requestData = {
+        message: userMsg.text,
+        request_id: requestId,
+        conversation_id: conversationId,
+        attachment_ids: ids,
+        mentions: this.buildChatMentions(),
+        mode: this.data.mode,
+        provider: selModel?.provider || undefined,
+        model: selModel?.model || undefined,
+      }
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+        method: 'POST',
+        data: requestData,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
+      })
+      // 旧 /agent/chat 是单步执行：首步只读一个附件，剩余动作以 chips/“点下面继续”返回。
+      // 自动把 chip 文案发回去，最多 4 轮，把 N 个附件读完再合并成一条回复。
+      let finalResult = result
+      let combinedReply = String(result.reply || '')
+      let shouldContinue = result.tool === 'attachment_describe' && (
+        combinedReply.includes('【附件句柄】') ||
+        combinedReply.includes('点下面继续') ||
+        Boolean(result.chips?.length)
+      )
+      for (let round = 0; round < 4 && shouldContinue; round += 1) {
+        const chipText = (finalResult.chips || []).join('、')
+        const followMessage = chipText || '请继续读取剩余附件内容，并直接回答。'
+        try {
+          void this.reportAgentProgress(requestId, 'attachment_read', 'running',
+            `继续读取附件（${round + 1}/4）`, { message: followMessage })
+          const follow = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+            method: 'POST',
+            data: {
+              ...requestData,
+              request_id: newOperationId('agent-handle-read'),
+              message: followMessage,
+            },
+            timeout: AGENT_CHAT_TIMEOUT_MS,
+          })
+          if (!follow) break
+          const followReply = String(follow.reply || '').trim()
+          if (follow.tool === 'attachment_describe' && followReply.includes('【附件句柄】')) break
+          const base = combinedReply.replace(/已记下还要[\s\S]*?点下面继续：?\s*$/, '').trim()
+          if (!base || base.includes('【附件句柄】')) combinedReply = followReply
+          else if (followReply) combinedReply = `${base}\n\n${followReply}`
+          finalResult = { ...follow, reply: combinedReply }
+          shouldContinue = Boolean(follow.chips?.length) || followReply.includes('点下面继续')
+        } catch {
+          break
+        }
+      }
+      this.applyAgentReply(finalResult, messages)
+      await this.finishAgentProgress(
+        requestId,
+        finalResult.need_more?.length || finalResult.form ? 'waiting' : 'completed',
+        finalResult.need_more?.length || finalResult.form ? 'Agent 需要补充信息' : 'Agent 已读完附件并回复',
+        { tool: finalResult.tool || '', missing_fields: finalResult.need_more || [] },
+      )
+    } catch (error) {
+      const errMsg = (error as Error).message || '未知错误'
+      if (ATTACHMENT_LEGACY_FALLBACK) {
+        await this.finishAgentProgress(requestId, 'skipped', '句柄链路不可用，按开关回退旧附件链路', {
+          error: errMsg,
+        })
+        this.setData({ messages: messages.slice(0, -1), loading: false })
+        return await this.sendAttachmentsLegacy(items, note)
+      }
+      await this.finishAgentProgress(requestId, 'failed', '附件句柄链路失败，未回退 legacy', {
+        error: errMsg,
+      })
+      this.setData({ messages: messages.slice(0, -1), loading: false })
+      this.addMessage({
+        role: 'assistant',
+        text: `附件读取失败：${errMsg}。请重试；如果反复失败，把附件类型和时间发我排查。`,
+        timeText: formatMessageTime(),
+      })
+    } finally {
+      this.setData({ loading: false })
+      void this.loadPendingDrafts()
+    }
+  },
+
+  async sendAttachmentsLegacy(items: Attachment[], note: string) {
+    const images = items.filter(i => i.kind === 'image')
+    const files = items.filter(i => i.kind === 'file')
     const requestId = newOperationId('agent-turn')
 
     const userMsg: Message = {
       role: 'user',
-      text: note || `请识别这${summary}`,
+      text: note || '我上传了附件，请先看看里面有什么。',
       images: images.map(i => i.path),
       timeText: formatMessageTime(),
     }
@@ -2126,7 +2242,7 @@ Page(themed({
             model: selModel?.model || undefined,
             system_prompt: '你是广东建设智慧监理工程监理智能助手，请基于用户提供的图片识别结果与文件内容，给出准确、可执行、简洁的结论与建议。注意：你只负责识别与建议，记录的入库由系统完成，禁止声称「已生成记录」「已保存」「已录入」。',
           },
-          timeout: 120000,
+          timeout: AGENT_LONG_TIMEOUT_MS,
         })
         await this.appendHazardCandidateMessage(
           detections,
@@ -2142,7 +2258,7 @@ Page(themed({
       }
 
       await this.runAgentWithMaterial(
-        note || '记录今天的工作', material, this.watermarkPrefill(wmFields), messages, wmFields,
+        note || '我上传了附件，请先看看里面有什么。', material, this.watermarkPrefill(wmFields), messages, wmFields,
         images.length > 0, images, requestPlan,
       )
     } catch (error) {
@@ -2416,7 +2532,7 @@ Page(themed({
           provider: selected?.provider,
           model: selected?.model,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       plan.request_id = plan.request_id || requestId
       return plan
@@ -3340,7 +3456,7 @@ Page(themed({
               }
             }),
           },
-          timeout: 120000,
+          timeout: AGENT_LONG_TIMEOUT_MS,
         })
         applyCommitted(response)
       } catch (error) {
@@ -3616,7 +3732,7 @@ Page(themed({
       .map(m => ({ role: m.role, text: m.text }))
 
     try {
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: text,
@@ -3632,7 +3748,7 @@ Page(themed({
           provider: selModel?.provider || undefined,
           model: selModel?.model || undefined,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       // 🔴 2026-11-16 用户口径「识别的内容只保留到思考里，不需要写出来」：
       // 不再把 formatWatermark(wmFields) 逐项拼进对话。水印值仍由 wmFields /
@@ -3698,7 +3814,7 @@ Page(themed({
       : (result.card ? [result.card] : [])
     const actions: { label: string; command: string }[] = (result.actions || [])
       .filter(a => a.url)
-      .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+      .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
     if (result.undo) {
       actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
     }
@@ -4060,7 +4176,7 @@ Page(themed({
         .filter(message => message.role === 'user' || message.role === 'assistant')
         .map(message => ({ role: message.role, text: message.text }))
       const selectedModel = this.data.models.find(model => model.id === this.data.currentModel)
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: summary || '按表单补充信息',
@@ -4073,7 +4189,7 @@ Page(themed({
           provider: selectedModel?.provider,
           model: selectedModel?.model,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       this.updateAgentForm(messageIndex, current => ({ ...current, busy: false }))
       this.applyAgentReply(result, this.data.messages)
@@ -4159,7 +4275,7 @@ Page(themed({
           use_llm: true,
           knowledge_scope: this.data.knowledgeScope,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       let answer = result.answer || ''
       if (!answer && result.context_results?.length) {
@@ -4204,7 +4320,7 @@ Page(themed({
       .map(m => ({ role: m.role, text: m.text }))
 
     // 2026-11-19「停止生成」：请求可中止，abort 后 catch 走「已停止」分支
-    const { promise, abort } = abortableRequest<AgentChatResponse>('/agent/chat', {
+    const { promise, abort } = abortableRequest<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
       method: 'POST',
       data: {
         // 发 token 文本（userMsg.text）而不是输入框里的「@名字」：
@@ -4220,7 +4336,7 @@ Page(themed({
         provider: selModel?.provider || undefined,
         model: selModel?.model || undefined,
       },
-      timeout: 180000,
+      timeout: AGENT_CHAT_TIMEOUT_MS,
     })
     this.activeChatAbort = abort
     try {
@@ -4496,7 +4612,7 @@ Page(themed({
       const res = await request<{ doc_id: number; title: string }>('/form-docs/generate', {
         method: 'POST',
         data: { record_id: recordId },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       let archiveKbId = 0
       try {
@@ -4509,8 +4625,8 @@ Page(themed({
         role: 'assistant',
         text: `✅ 已生成文书《${res.title}》，并归档到「我的资料库 / 项目文件夹 / 工作记录与表单」；可在资料库中查看、签认并导出 PDF / Word。`,
         actions: [
-          { label: '查看文书', command: `navigate:/pages/documents/detail?id=${res.doc_id}` },
-          ...(archiveKbId ? [{ label: '打开我的资料库', command: `navigate:/pages/kb/detail?id=${archiveKbId}` }] : []),
+          { label: '查看文书', command: navigateCommand(`/pages/documents/detail?id=${res.doc_id}`) },
+          ...(archiveKbId ? [{ label: '打开我的资料库', command: navigateCommand(`/pages/kb/detail?id=${archiveKbId}`) }] : []),
         ],
       })
     } catch (error) {
@@ -4564,7 +4680,7 @@ Page(themed({
     const messages = [...this.data.messages, userMsg] as Message[]
     this.setData({ messages, loading: true })
     try {
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: `用户上传了附件《${filename}》。请先用 attachment_describe / attachment_read_table / attachment_read_text 查看实际内容，不要假设版式；再判断要整理成几条工作记录、分别是什么类型。只提取附件里有的事实，来源要带工作表/行号或页码。`,
@@ -4574,14 +4690,14 @@ Page(themed({
           history: [],
           mode: this.data.mode,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       const cards: AgentCard[] = result.cards && result.cards.length
         ? result.cards
         : (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url)
-        .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+        .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
       if (result.undo) {
         actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
       }
@@ -4640,7 +4756,7 @@ Page(themed({
           tables,
           request_id: newOperationId('agent-import'),
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       const plan = reviewPlanFromServer(result)
       const issues = reviewIssues(plan)
@@ -4689,7 +4805,7 @@ Page(themed({
     this.setData({ messages, loading: true })
     try {
       // 走智能体：让服务端真正落库一条工作记录（而不是只回一段文字）
-      const result = await request<AgentChatResponse>('/agent/chat', {
+      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: `请根据下面这份导入文件的内容，创建一条规范的工作记录（自动判断巡视/旁站/验收/见证）并回执给我。\n\n文件《${filename}》内容：\n${brief}`,
@@ -4698,14 +4814,14 @@ Page(themed({
           history: [],
           mode: this.data.mode,
         },
-        timeout: 180000,
+        timeout: AGENT_CHAT_TIMEOUT_MS,
       })
       const cards: AgentCard[] = result.cards && result.cards.length
         ? result.cards
         : (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url)
-        .map(a => ({ label: a.label, command: `navigate:${a.url}` }))
+        .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
       if (result.undo) {
         actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
       }
@@ -4740,67 +4856,78 @@ Page(themed({
   /** 空态建议按钮：一律在当前聊天框内引导用户完成，不跳转到其它页面 */
   handleActionTap(event: WechatMiniprogram.TouchEvent) {
     const command = event.currentTarget.dataset.command as string
-    if (command === 'show-form') {
+    if (command === SHOW_FORM_COMMAND) {
       this.setData({ input: '' })
       return
     }
     // 🔴 无项目用户的「加入项目」快捷入口：直接去 join-project 页填邀请码
-    if (command === 'join-project') {
+    if (command === JOIN_PROJECT_COMMAND) {
       wx.navigateTo({ url: '/pages/join-project/index' })
       return
     }
     // 智能体回执：导航到系统页面 / 撤销刚创建的对象
-    if (command.startsWith('navigate:')) {
-      this.openAgentPage(command.slice('navigate:'.length))
+    const agentCommand = parseAgentCommand(command)
+    if (agentCommand?.kind === 'navigate') {
+      this.openAgentPage(agentCommand.url)
       return
     }
-    if (command.startsWith('agent-undo:')) {
+    if (agentCommand?.kind === 'confirm-proposal') {
+      const id = agentCommand.id
+      if (id) {
+        wx.showLoading({ title: '确认中...', mask: true })
+        request<any>(`/agent/proposals/${id}/confirm`, { method: 'POST', data: {}, timeout: AGENT_LONG_TIMEOUT_MS })
+          .then(() => { wx.hideLoading(); wx.showToast({ title: '已创建', icon: 'success' }) })
+          .catch((error) => { wx.hideLoading(); wx.showToast({ title: `确认失败：${(error as Error).message}`, icon: 'none' }) })
+      }
+      return
+    }
+    if (command.startsWith(AGENT_UNDO_PREFIX)) {
       const [, entity, id] = command.split(':')
       void this.undoTabCreated(entity, Number(id))
       return
     }
     // 智能体追问的快速候选值：直连 agent 链路（不经 matchCommand，避免「巡视」被当成跳页指令）
-    if (command.startsWith('agent-chip:')) {
-      const value = command.slice('agent-chip:'.length)
+    if (command.startsWith(AGENT_CHIP_PREFIX)) {
+      const value = commandValue(command, AGENT_CHIP_PREFIX)
       if (!value || this.data.loading) return
       this.handleLlmChat(value, { role: 'user', text: value, timeText: formatMessageTime() })
       return
     }
     // 工作记录卡「补充照片」：选图 → /media/images 挂到该记录
-    if (command.startsWith('attach-photo:')) {
-      const recordId = Number(command.slice('attach-photo:'.length))
+    if (command.startsWith(ATTACH_PHOTO_PREFIX)) {
+      const recordId = Number(commandValue(command, ATTACH_PHOTO_PREFIX))
       if (recordId) void this.attachPhotoToRecord(recordId)
       return
     }
     // 工作记录卡「生成文书」：渲染省统表文书并同步到我的资料库
-    if (command.startsWith('gen-doc:')) {
-      const recordId = Number(command.slice('gen-doc:'.length))
+    if (command.startsWith(GEN_DOC_PREFIX)) {
+      const recordId = Number(commandValue(command, GEN_DOC_PREFIX))
       if (recordId) void this.generateDocFromRecord(recordId)
       return
     }
     // 工作记录：点选字段候选值 / 选择自己填写 / 补拍照片
-    if (command.startsWith('work-field-manual:')) {
+    if (command.startsWith(WORK_FIELD_MANUAL_PREFIX)) {
       const field = command.split(':')[1]
       const label = this.data.workMissing.find(m => m.field === field)?.label || field
       this.setData({ input: '', canSend: false })
       this.addMessage({ role: 'assistant', text: `请在下方输入框填写「${label}」，或按住麦克风说一句，我会自动带上。` })
       return
     }
-    if (command.startsWith('work-field:')) {
+    if (command.startsWith(WORK_FIELD_PREFIX)) {
       this.fillWorkField(command)
       return
     }
-    if (command === 'work-photo-now') {
+    if (command === WORK_PHOTO_NOW_COMMAND) {
       this.captureWorkPhoto('正在生成工作记录…', true)
       return
     }
-    if (command === 'work-photo-skip') {
+    if (command === WORK_PHOTO_SKIP_COMMAND) {
       void this.autoCreateWorkSession()
       return
     }
     // 空态引导卡的分步选项：继续在本页对话里带用户往下走，不跳页
-    if (command.startsWith('work-guide:')) {
-      this.continueWorkGuide(command.slice('work-guide:'.length))
+    if (command.startsWith(WORK_GUIDE_PREFIX)) {
+      this.continueWorkGuide(commandValue(command, WORK_GUIDE_PREFIX))
       return
     }
     switch (command) {
@@ -4940,8 +5067,8 @@ Page(themed({
       role: 'assistant',
       text: '是否需要补齐现场照片？',
       actions: [
-        { label: '现在补拍', command: 'work-photo-now' },
-        { label: '暂不补', command: 'work-photo-skip' },
+        { label: '现在补拍', command: WORK_PHOTO_NOW_COMMAND },
+        { label: '暂不补', command: WORK_PHOTO_SKIP_COMMAND },
       ],
     })
     return true
@@ -5451,7 +5578,7 @@ Page(themed({
         previous_text: previousText,
         auto_time: autoTime || this.currentHm(),
       },
-      timeout: 180000,
+      timeout: AGENT_CHAT_TIMEOUT_MS,
     })
   },
 
