@@ -70,6 +70,16 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["data"]["paths"])
 
+    def test_text_search_and_read_source(self):
+        hits = runtime.text_search("旁站", 5)
+        self.assertTrue(hits["ok"])
+        self.assertTrue(hits["data"]["hits"])
+        source = runtime.read_source("每日资料生成规则.md", 11)
+        self.assertTrue(source["ok"])
+        self.assertTrue(source["data"]["items"])
+        missing = runtime.read_source("不存在.md", 1)
+        self.assertFalse(missing["ok"])
+
     def test_validate_plan_gate(self):
         good = {"events": [{"id": "e1", "record_type": "旁站", "content": "施工正常"}]}
         self.assertEqual(runtime.validate_plan(good), [])
@@ -96,7 +106,7 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
 
     def test_registered_and_safe(self):
         for name in ("template_get", "rule_eval", "validate_draft", "record_resolve",
-                     "process_path", "knowledge_query", "case_match"):
+                     "process_path", "knowledge_query", "case_match", "text_search", "read_source"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 

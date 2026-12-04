@@ -257,6 +257,67 @@ def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> l
             issues.append({**issue, "event": event.get("id")})
     return issues
 
+def text_search(query: str, limit: int = 10, pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    needle = str(query or "").strip()
+    if not needle:
+        return {"ok": False, "reply": "需要检索词。", "data": {"hits": []}, "citations": []}
+    pools = [
+        ("case", pack.get("objects", {}).get("cases", [])),
+        ("field", pack.get("objects", {}).get("fields", [])),
+        ("ontology", pack.get("objects", {}).get("ontology", [])),
+        ("rule", pack.get("rules", [])),
+        ("template", pack.get("templates", [])),
+    ]
+    hits = []
+    for kind, items in pools:
+        for item in items:
+            text = json.dumps(item, ensure_ascii=False)
+            if needle in text:
+                hits.append({"kind": kind, "item": item, "locator": item.get("source_locator")})
+    sliced = hits[:max(1, min(int(limit or 10), 50))]
+    return {
+        "ok": bool(sliced),
+        "reply": f"知识包文本命中 {len(hits)} 条，返回 {len(sliced)} 条。" if sliced else "知识包里没有命中。",
+        "data": {"query": needle, "hits": sliced},
+        "citations": _citations([item.get("locator") for item in sliced]),
+    }
+
+
+def read_source(doc: str = "", line: int | None = None, sheet: str = "",
+                row: int | None = None, limit: int = 20,
+                pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    matches = []
+    pools = [
+        ("case", pack.get("objects", {}).get("cases", [])),
+        ("field", pack.get("objects", {}).get("fields", [])),
+        ("ontology", pack.get("objects", {}).get("ontology", [])),
+        ("binding", pack.get("objects", {}).get("bindings", [])),
+        ("rule", pack.get("rules", [])),
+        ("template", pack.get("templates", [])),
+    ]
+    for kind, items in pools:
+        for item in items:
+            locator = item.get("source_locator") or {}
+            if doc and locator.get("doc") != doc:
+                continue
+            if line is not None and locator.get("line") != line:
+                continue
+            if sheet and locator.get("sheet") != sheet:
+                continue
+            if row is not None and locator.get("row") != row:
+                continue
+            matches.append({"kind": kind, "item": item, "locator": locator})
+    sliced = matches[:max(1, min(int(limit or 20), 100))]
+    return {
+        "ok": bool(sliced),
+        "reply": f"按 locator 命中 {len(sliced)} 个对象。" if sliced else "没有匹配 locator 的对象。",
+        "data": {"items": sliced},
+        "citations": _citations([item.get("locator") for item in sliced]),
+    }
+
+
 def validate_draft(record_type: str, fields: dict[str, Any], text: str = "",
                    project_type: str = "市政", pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()

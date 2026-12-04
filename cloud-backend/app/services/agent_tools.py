@@ -3818,6 +3818,30 @@ async def _kb_case_match(ctx: ToolContext, args: dict) -> dict:
                citations=result.get("citations") or [])
 
 
+async def _kb_text_search(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.text_search(str(args.get("query") or ""), int(args.get("limit") or 10))
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_read_source(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    line = args.get("line")
+    row = args.get("row")
+    result = runtime.read_source(
+        str(args.get("doc") or ""),
+        int(line) if line is not None and str(line).isdigit() else None,
+        str(args.get("sheet") or ""),
+        int(row) if row is not None and str(row).isdigit() else None,
+        int(args.get("limit") or 20),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5505,6 +5529,22 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "text_search",
+        "在编译后的知识包文本中检索（案例/字段/规则/模板），返回 locator。",
+        {"*query": "检索词", "limit": "条数"},
+        "work_record", "read", _kb_text_search,
+        ("搜索旁站范本",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "read_source",
+        "按知识包 locator 回查对象（doc/line/sheet/row）。",
+        {"doc": "文件名", "line": "行号", "sheet": "工作表", "row": "行号", "limit": "条数"},
+        "work_record", "read", _kb_read_source,
+        ("读每日资料生成规则第 97 行",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5545,7 +5585,7 @@ _READ_TOOL_NAMES = {
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
-    "record_resolve", "process_path", "knowledge_query", "case_match",
+    "record_resolve", "process_path", "knowledge_query", "case_match", "text_search", "read_source",
     "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
