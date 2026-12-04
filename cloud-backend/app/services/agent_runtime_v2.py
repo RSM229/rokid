@@ -392,6 +392,24 @@ async def _proposal_hazard(ctx: agent_tools.ToolContext, args: dict[str, Any]) -
     description = str(args.get("description") or "").strip()
     if not description:
         return _error("INVALID_ARGS", "缺少隐患描述")
+    attachment_ids = [
+        int(value) for value in (args.get("attachment_ids") or [])
+        if str(value).isdigit() and int(value) in getattr(ctx, "read_attachment_ids", set())
+    ]
+    if not attachment_ids:
+        from app.models.agent_attachment import AgentAttachment
+
+        candidates = set(getattr(ctx, "attachment_ids", []) or [])
+        if candidates:
+            rows = (await ctx.db.execute(
+                select(AgentAttachment).where(AgentAttachment.id.in_(candidates))
+            )).scalars().all()
+            attachment_ids = [
+                int(row.id) for row in rows
+                if str(getattr(row, "filename", "")).lower().endswith(
+                    (".jpg", ".jpeg", ".png", ".webp", ".heic")
+                )
+            ][:3]
     row = AgentProposal(
         user_id=int(ctx.user.id), project_id=ctx.project_id,
         conversation_id=str(ctx.conversation_id or ""), request_id="",
@@ -400,6 +418,7 @@ async def _proposal_hazard(ctx: agent_tools.ToolContext, args: dict[str, Any]) -
             "description": description,
             "section": str(args.get("section") or ""),
             "location": str(args.get("location") or ""),
+            "attachment_ids": attachment_ids,
         },
     )
     ctx.db.add(row)
