@@ -10,6 +10,7 @@
 
     <view class="card">
       <button class="btn-primary" loading="{{loading}}" disabled="{{loading}}" bindtap="wechatRegister">微信授权注册（推荐）</button>
+      <button class="btn-secondary" open-type="getPhoneNumber" loading="{{loading}}" disabled="{{loading}}" bindgetphonenumber="onGetPhoneNumber">手机号快捷注册（自动带手机号）</button>
       <view class="hint">基于你的微信身份创建账号，无需手机号与短信验证码。注册后由项目负责人发放项目邀请码，你在「加入项目」中填写即可使用对应功能。</view>
     </view>
 

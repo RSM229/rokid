@@ -34,6 +34,7 @@ from app.routers.auth import (
     hash_password,
     pwd_context,
 )
+from app.services.wechat_notice import get_access_token
 
 router = APIRouter()
 
@@ -83,6 +84,9 @@ class WechatRegisterRequest(BaseModel):
     real_name: str | None = Field(default=None, max_length=64)
     # 用户在注册表单确认的微信昵称（官方「头像昵称填写能力」），可空。
     wx_nickname: str | None = Field(default=None, max_length=64)
+    # 手机号快速验证组件回调的一次性 code（button open-type="getPhoneNumber"）。
+    # 传入即视为用户同意提供手机号：服务端换取手机号写入 user.phone（可空，不传则不取）。
+    phone_code: str | None = Field(default=None, max_length=256)
 
 
 class UnbindRequest(BaseModel):
@@ -230,6 +234,45 @@ async def _exchange_code(code: str) -> tuple[str, str | None]:
             detail=f"微信登录失败：{data.get('errmsg', '未返回 openid')}",
         )
     return data["openid"], data.get("unionid")
+
+
+async def _get_phone_number_by_code(phone_code: str) -> str:
+    """用「手机号快速验证组件」回调的一次性 code 换取用户手机号。
+
+    走 ``wxa/business/getuserphonenumber``（微信按次计费，消耗付费管理里的额度）。
+    mock 模式（``WECHAT_MOCK_LOGIN_ENABLED`` 且 code 以 ``mock:`` 开头）返回
+    确定性假号，本地调试零消耗。
+    """
+    if settings.wechat_mock_login_enabled and phone_code.startswith("mock:"):
+        digest = hashlib.sha256(phone_code.encode("utf-8")).hexdigest()
+        return f"138{int(digest[:16], 16) % 10**8:08d}"
+
+    if not settings.wechat_app_id or not settings.wechat_app_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="微信手机号验证未配置，请设置 WECHAT_APP_ID/WECHAT_APP_SECRET",
+        )
+    token = await get_access_token()
+    if not token:
+        raise HTTPException(status_code=503, detail="获取微信凭证失败，请稍后重试")
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            f"{settings.wechat_api_base.rstrip('/')}/wxa/business/getuserphonenumber",
+            params={"access_token": token},
+            json={"code": phone_code},
+        )
+        response.raise_for_status()
+        data = response.json()
+    if data.get("errcode") != 0 or not data.get("phone_info"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"获取手机号失败：{data.get('errmsg', '微信未返回手机号')}",
+        )
+    phone_info = data["phone_info"]
+    phone = (phone_info.get("purePhoneNumber") or phone_info.get("phoneNumber") or "").strip()
+    if not _PHONE_RE.fullmatch(phone):
+        raise HTTPException(status_code=400, detail="微信返回的手机号格式异常")
+    return phone
 
 
 @router.post("/login")
@@ -514,12 +557,17 @@ async def wechat_register(
 
     real_name = (req.real_name or req.wx_nickname or username).strip()[:64] or username
 
+    # 用户点了「手机号快捷注册」⇒ 用一次性 code 换手机号（按次计费，仅在用户主动授权时调用）。
+    phone: str | None = None
+    if req.phone_code and req.phone_code.strip():
+        phone = await _get_phone_number_by_code(req.phone_code.strip())
+
     user = User(
         username=username,
         password_hash=hash_password(secrets.token_urlsafe(16)),
         real_name=real_name,
         role=UserRole.INSPECTOR.value,       # 主岗占位（项目岗位由加入项目决定）
-        phone=None,
+        phone=phone,
         project_id=None,
         org_id=settings.registration_default_org_id,
         org_role=None,                        # 微信注册绝不给公司级角色

@@ -1,4 +1,5 @@
 import { bindAccount, loginWithWechat, wechatRegister } from '../../services/auth'
+import { config } from '../../config'
 import { ROLE_KEYS, ROLE_LABELS } from '../../utils/role'
 import { themed } from '../../utils/theme'
 
@@ -33,6 +34,31 @@ Page(themed({
 
   /** 路径 A：微信授权即注册（零短信成本）。 */
   async wechatRegister() {
+    this.doWechatRegister(undefined)
+  },
+
+  /** 手机号快捷注册：getPhoneNumber 组件回调，授权后自动带手机号建号。 */
+  async onGetPhoneNumber(event: WechatMiniprogram.CustomEvent<{
+    errMsg?: string
+    code?: string
+  }>) {
+    if (this.data.loading) return
+    const detail = (event.detail || {}) as { errMsg?: string; code?: string }
+    let phoneCode = (detail.code || '').trim()
+    if (!phoneCode && config.mockWechatLogin) {
+      // 本地 mock 联调：synthesize 一次性 mock code，后端返回确定性假手机号，零计费消耗
+      phoneCode = `mock:phone:${Date.now()}:${Math.random()}`
+    }
+    if (!phoneCode) {
+      // 用户拒绝授权或组件不可用：回到普通微信注册路径，不拦截
+      this.setData({ error: '未获取手机号授权，可改用「微信授权注册」' })
+      return
+    }
+    this.doWechatRegister(phoneCode)
+  },
+
+  /** 公共注册流程：先 wx.login 换 bind_token，再注册（可带手机号 code）。 */
+  async doWechatRegister(phoneCode?: string) {
     if (this.data.loading) return
     this.setData({ loading: true, error: '' })
     try {
@@ -43,7 +69,7 @@ Page(themed({
         wx.reLaunch({ url: '/pages/agent/index' })
         return
       }
-      await wechatRegister()
+      await wechatRegister(phoneCode ? { phone_code: phoneCode } : undefined)
       this.setData({ loading: false })
       wx.showModal({
         title: '注册成功',

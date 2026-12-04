@@ -223,6 +223,8 @@ interface RegisterResponse {
 export async function wechatRegister(params?: {
   real_name?: string
   wx_nickname?: string
+  /** 手机号快速验证组件回调的一次性 code（button open-type="getPhoneNumber"），可选 */
+  phone_code?: string
 }): Promise<RegisterResponse> {
   const data = await request<RegisterResponse>('/miniprogram/auth/wechat-register', {
     method: 'POST',
@@ -231,6 +233,7 @@ export async function wechatRegister(params?: {
       bind_token: session.getBindToken() || undefined,
       real_name: params?.real_name ? params.real_name.trim() : undefined,
       wx_nickname: params?.wx_nickname ? params.wx_nickname.trim() : undefined,
+      phone_code: params?.phone_code ? params.phone_code.trim() : undefined,
     },
   })
   if (data.access_token) {
