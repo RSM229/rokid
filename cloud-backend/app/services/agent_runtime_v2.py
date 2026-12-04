@@ -381,12 +381,13 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
     from app.services.knowledge_compiler import runtime
 
     draft_issues = runtime.validate_plan(plan)
-    if draft_issues:
-        first = draft_issues[0]
+    errors = [issue for issue in draft_issues if issue.get("severity") != "warning"]
+    if errors:
+        first = errors[0]
         return _error(
             "DRAFT_INVALID",
             f"草稿校验未通过（{first.get('type')}）：先修正内容/表式，再生成计划。"
-            f"问题数 {len(draft_issues)}。",
+            f"问题数 {len(errors)}。",
         )
     conversation_id = str(ctx.conversation_id or "")
     existing = (await ctx.db.execute(select(AgentReviewPlan).where(

@@ -88,6 +88,9 @@ class RuntimeTest(unittest.TestCase):
         self.assertIn("forbidden_pattern", [item["type"] for item in issues])
         unknown = {"events": [{"id": "e1", "record_type": "待定", "content": "x"}]}
         self.assertIn("missing_record_type", [item["type"] for item in runtime.validate_plan(unknown)])
+        xunshi = {"events": [{"id": "e1", "record_type": "巡视", "content": "现场正常"}]}
+        issues = runtime.validate_plan(xunshi)
+        self.assertFalse([item for item in issues if item.get("severity") == "error"])
 
     def test_validate_draft_problem_format(self):
         result = runtime.validate_draft("巡视记录", {}, "问题：积水")

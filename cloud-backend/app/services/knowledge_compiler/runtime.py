@@ -245,16 +245,16 @@ def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> l
     for event in plan.get("events", []):
         record = canonical_record_type(str(event.get("record_type") or ""))
         if record in {"", "待定"}:
-            issues.append({"type": "missing_record_type", "event": event.get("id")})
+            issues.append({"type": "missing_record_type", "severity": "error", "event": event.get("id")})
             continue
         candidates = [rule for rule in rules if rule.get("kind") == "template_select"
                       and rule.get("when", {}).get("record_type") == record]
         if candidates and not any(rule.get("then", {}).get("form_no") in templates for rule in candidates):
-            issues.append({"type": "template_not_found", "record_type": record,
-                           "event": event.get("id")})
+            issues.append({"type": "template_not_found", "severity": "warning",
+                           "record_type": record, "event": event.get("id")})
         text = " ".join(str(event.get(key) or "") for key in ("content", "problems", "treatment"))
         for issue in validate_text(text, {"record_type": record}, rules):
-            issues.append({**issue, "event": event.get("id")})
+            issues.append({**issue, "severity": "error", "event": event.get("id")})
     return issues
 
 def text_search(query: str, limit: int = 10, pack: dict[str, Any] | None = None) -> dict[str, Any]:
