@@ -3788,6 +3788,36 @@ async def _kb_process_path(ctx: ToolContext, args: dict) -> dict:
                citations=result.get("citations") or [])
 
 
+async def _kb_knowledge_query(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    kind = str(args.get("kind") or "").strip()
+    filters = args.get("filters") or {}
+    if isinstance(filters, str):
+        try:
+            filters = json.loads(filters)
+        except ValueError:
+            return _need_more(["filters"], "filters 需要是 JSON 对象。")
+    if not isinstance(filters, dict):
+        return _need_more(["filters"], "filters 需要是 JSON 对象。")
+    result = runtime.knowledge_query(kind, filters, int(args.get("limit") or 20))
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_case_match(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.case_match(
+        str(args.get("process") or ""),
+        str(args.get("record_type") or ""),
+        str(args.get("text") or ""),
+        int(args.get("limit") or 5),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5458,6 +5488,23 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "knowledge_query",
+        "按 kind 查询知识包：cases/fields/ontology/rules/templates；只读、简单过滤。",
+        {"*kind": "cases/fields/ontology/rules/templates", "filters": "过滤 JSON 对象",
+         "limit": "返回条数"},
+        "work_record", "read", _kb_knowledge_query,
+        ("查旁站记录字段", "查所有范本"),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "case_match",
+        "按工序/记录类型匹配 19 类旁站范本，返回可参考的写法。",
+        {"process": "工序", "record_type": "记录类型", "text": "材料摘要", "limit": "条数"},
+        "work_record", "read", _kb_case_match,
+        ("混凝土浇筑旁站范本",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5498,7 +5545,8 @@ _READ_TOOL_NAMES = {
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
-    "record_resolve", "process_path", "record_type_catalog", "record_field_template",
+    "record_resolve", "process_path", "knowledge_query", "case_match",
+    "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {

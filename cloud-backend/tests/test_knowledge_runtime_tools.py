@@ -50,6 +50,20 @@ class RuntimeTest(unittest.TestCase):
         piling = runtime.record_resolve("水泥搅拌桩施工")
         self.assertIn("旁站", [item["record_type"] for item in piling["data"]["candidates"]])
 
+    def test_knowledge_query(self):
+        cases = runtime.knowledge_query("cases", {}, 100)
+        self.assertEqual(cases["data"]["count"], 19)
+        fields = runtime.knowledge_query("fields", {"record_type": "旁站记录"}, 100)
+        self.assertEqual(fields["data"]["count"], 18)
+        invalid = runtime.knowledge_query("unknown", {}, 10)
+        self.assertFalse(invalid["ok"])
+
+    def test_case_match(self):
+        result = runtime.case_match("混凝土施工")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["data"]["cases"][0]["process"], "混凝土施工")
+        self.assertTrue(result["citations"])
+
     def test_process_path(self):
         result = runtime.process_path("工作台录入")
         self.assertTrue(result["ok"])
@@ -71,7 +85,8 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         self.ctx = SimpleNamespace(user=FakeUser(), db=None, project_id=None)
 
     def test_registered_and_safe(self):
-        for name in ("template_get", "rule_eval", "validate_draft", "record_resolve", "process_path"):
+        for name in ("template_get", "rule_eval", "validate_draft", "record_resolve",
+                     "process_path", "knowledge_query", "case_match"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 

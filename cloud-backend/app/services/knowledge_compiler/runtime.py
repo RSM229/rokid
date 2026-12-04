@@ -168,6 +168,65 @@ def process_path(start: str, pack: dict[str, Any] | None = None) -> dict[str, An
         "citations": _citations([item.get("source_locator") for item in results]),
     }
 
+def knowledge_query(kind: str, filters: dict[str, Any] | None = None,
+                    limit: int = 20, pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    sources = {
+        "cases": pack.get("objects", {}).get("cases", []),
+        "fields": pack.get("objects", {}).get("fields", []),
+        "ontology": pack.get("objects", {}).get("ontology", []),
+        "rules": pack.get("rules", []),
+        "templates": pack.get("templates", []),
+    }
+    if kind not in sources:
+        return {"ok": False, "reply": f"不支持的 kind：{kind}；可用 {sorted(sources)}。",
+                "data": {"items": []}, "citations": []}
+    items = sources[kind]
+    for key, expected in (filters or {}).items():
+        if key == "q":
+            needle = str(expected)
+            items = [item for item in items
+                     if needle in json.dumps(item, ensure_ascii=False)]
+        else:
+            items = [item for item in items if item.get(key) == expected]
+    sliced = items[:max(1, min(int(limit or 20), 100))]
+    return {
+        "ok": True,
+        "reply": f"{kind} 命中 {len(items)} 条，返回 {len(sliced)} 条。",
+        "data": {"kind": kind, "count": len(items), "items": sliced},
+        "citations": _citations([item.get("source_locator") for item in sliced]),
+    }
+
+
+def case_match(process: str = "", record_type: str = "", text: str = "",
+               limit: int = 5, pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    needle = f"{process} {text}".strip()
+    scored = []
+    for case in pack.get("objects", {}).get("cases", []):
+        if record_type and case.get("record_type") != canonical_record_type(record_type):
+            continue
+        score = 0.0
+        case_process = str(case.get("process") or "")
+        if process and process in case_process:
+            score += 0.6
+        if case_process and case_process in needle:
+            score += 0.3
+        for observation in case.get("required_observations") or []:
+            if observation and observation in needle:
+                score += 0.05
+        if score > 0:
+            scored.append({**case, "score": round(min(score, 1.0), 3)})
+    scored.sort(key=lambda item: item["score"], reverse=True)
+    sliced = scored[:max(1, min(int(limit or 5), 19))]
+    return {
+        "ok": bool(sliced),
+        "reply": f"匹配 {len(sliced)} 个范本。" if sliced else "没有匹配的范本，请补充工序/记录类型。",
+        "data": {"cases": sliced},
+        "citations": _citations([item.get("source_locator") for item in sliced]),
+    }
+
+
 def validate_draft(record_type: str, fields: dict[str, Any], text: str = "",
                    project_type: str = "市政", pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()
