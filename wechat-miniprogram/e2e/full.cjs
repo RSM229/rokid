@@ -137,7 +137,7 @@ async function main() {
   })
 
   await caseRun('04 旁站记录', async () => {
-    await textRecord('旁站', '2026-12-03 09:00-11:20 旁站基础垫层混凝土浇筑 dxw8-9段，8个工人，旁站人员张三，浇筑正常', ['已整理', '旁站'])
+    await textRecord('旁站', '2026-12-03 09:00-11:20 旁站基础垫层混凝土浇筑 dxw8-9段，8个工人，旁站人员张三，质检员、安全员、施工员均已到岗，浇筑正常', ['已整理', '旁站'])
   })
 
   await caseRun('05 验收记录', async () => {
@@ -157,7 +157,7 @@ async function main() {
 
   await caseRun('08 缺时间被拦/追问', async () => {
     await newChat()
-    const reply = await say('整理两条巡视：2026-11-27 上午内围排水沟巡视人张三；2026-11-28 下午 k10-360 过路支管巡视人李四，都正常')
+    const reply = await say('整理两条巡视：2026-11-27 上午内围排水沟巡视人张三；2026-11-28 下午 k10-360 过路支管巡视人李四；巡视内容：现场巡查，未见异常')
     const last = await lastAssistant()
     const blocked = last?.reviewPlan && !last.reviewCanConfirm
     if (!blocked && !/时间|几点/.test(reply)) throw new Error(`既未追问也未拦截：${reply.slice(0, 60)}`)
@@ -205,7 +205,7 @@ async function main() {
       fs.writeFileSync(p, '2026-12-04 沙盛四路 巡视 内围排水沟 巡视人张三 09:00-10:00 正常', 'utf8')
       return p
     })
-    await page.setData({ attachments: [{ id: 'e2e', kind: 'file', path: filePath, name: 'e2e-probe.txt', ext: '.txt', size: 64 }], canSend: true })
+    await page.setData({ attachments: [{ id: 'e2e', kind: 'file', path: filePath, name: 'e2e-probe.txt', ext: '.txt', size: 64 }], canSend: true, input: '这份文件请整理成一条巡视记录' })
     await page.waitFor(400)
     await (await page.$('.send-fab')).tap()
     await page.waitFor(3000)
