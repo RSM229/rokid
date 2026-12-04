@@ -61,12 +61,21 @@ def template_get(record_type: str, project_type: str = "市政", pack: dict[str,
     fields = [field for field in pack.get("objects", {}).get("fields", [])
               if field.get("record_type") == record]
     required = [field["label"] for field in fields if field.get("required")]
+    locators = [matched[0].get("source_locator")]
+    locators.extend(binding.get("source_locator") for binding in template.get("bindings", []))
+    unique = []
+    seen = set()
+    for locator in locators:
+        key = json.dumps(locator, ensure_ascii=False, sort_keys=True) if locator else ""
+        if locator and key not in seen:
+            seen.add(key)
+            unique.append(locator)
     return {
         "ok": True,
         "reply": f"{record}（{project_type}）使用 {form_no}，共 {template.get('binding_count')} 个填格、{len(required)} 个必填字段。",
         "data": {"record_type": record, "project_type": project_type, "form_no": form_no,
                  "template": template, "fields": fields, "required_fields": required},
-        "citations": _citations([matched[0].get("source_locator")]),
+        "citations": _citations(unique),
     }
 
 

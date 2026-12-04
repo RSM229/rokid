@@ -23,6 +23,7 @@ from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
 from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway
+from app.services.knowledge_compiler.evidence import EvidenceLedger, verify_citation
 
 logger = logging.getLogger(__name__)
 
@@ -789,6 +790,7 @@ async def run(
     started = time.monotonic()
     tool_calls_total = 0
     citations_acc: list[dict[str, Any]] = []
+    ledger = EvidenceLedger()
     signatures: set[str] = set()
     step = 0
     # DSH next-step 收件箱：工具结果可带 contexts，下一步模型前注入。
@@ -890,6 +892,7 @@ async def run(
                     db, user=user, project_id=project_id, conversation_id=conversation_id,
                     turn=turn, reply=reply or "这次没有得出可执行的结果。",
                     cards=[], actions=[], model=model or "", citations=citations_acc,
+                    evidence=ledger.items, citation_status=verify_citation(reply, ledger),
                 )
 
             messages.append({
@@ -939,6 +942,7 @@ async def run(
                 for cite in result.get("citations") or []:
                     if isinstance(cite, dict) and cite not in citations_acc:
                         citations_acc.append(cite)
+                ledger.add_result(tool_name, result)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call.get("id") or "",
@@ -984,6 +988,8 @@ async def run(
                         terminal["reply"] = f"{str(terminal.get('reply') or '').strip()}\n{extra_reply}".strip()
                 if citations_acc:
                     terminal["citations"] = citations_acc
+                terminal["evidence"] = ledger.items
+                terminal["citation_status"] = verify_citation(terminal.get("reply") or "", ledger)
                 return await _from_tool_result(
                     db, user=user, project_id=project_id,
                     conversation_id=conversation_id, turn=turn,
@@ -1048,6 +1054,8 @@ async def _from_tool_result(
         "proposals": result.get("proposals") or [],
         "need_more": result.get("need_more") or [],
         "citations": _filter_citations(result.get("citations") or [], reply),
+        "evidence": result.get("evidence") or [],
+        "citation_status": result.get("citation_status") or {"status": "no_retrieval", "mentioned": [], "unknown": []},
         "tool": (result.get("proposal") or {}).get("kind") if result.get("proposal") else None,
     }
     await agent_session_events.append_event(
@@ -1069,6 +1077,8 @@ async def _finish(
     db: AsyncSession, *, user: User, project_id: int | None, conversation_id: str,
     turn: int, reply: str, cards: list, actions: list, model: str = "",
     citations: list[dict[str, Any]] | None = None,
+    evidence: list[dict[str, Any]] | None = None,
+    citation_status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     await agent_session_events.append_event(
         db, user_id=int(user.id), project_id=project_id,
@@ -1086,4 +1096,6 @@ async def _finish(
         "kind": "chat", "reply": reply, "cards": cards, "actions": actions,
         "need_more": [], "model": model, "review_plan": None, "proposal": None,
         "citations": _filter_citations(citations or [], reply),
+        "evidence": evidence or [],
+        "citation_status": citation_status or {"status": "no_retrieval", "mentioned": [], "unknown": []},
     }

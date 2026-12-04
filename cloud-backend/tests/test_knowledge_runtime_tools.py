@@ -27,6 +27,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(municipal["ok"])
         self.assertEqual(municipal["data"]["form_no"], "市政监-9")
         self.assertTrue(municipal["data"]["required_fields"])
+        self.assertGreaterEqual(len(municipal["citations"]), 2)
         self.assertEqual(building["data"]["form_no"], "GD-B-212")
 
     def test_rule_eval_routing(self):
