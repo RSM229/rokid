@@ -1,9 +1,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+from weakref import WeakValueDictionary
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
@@ -38,6 +40,7 @@ from app.services.record_fields import project_fields
 from app.services.time_normalization import parse_local_datetime
 
 logger = logging.getLogger(__name__)
+_projection_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 RECORD_TYPES = tuple(agent_request_plan.RECORD_TYPES) + ("待定",)
@@ -3961,7 +3964,39 @@ async def record_conversation_projection(
     if not user_id or not conversation_id:
         return False
     normalized_turn = str(client_turn_id or "").strip()[:64]
+    lock = None
     if normalized_turn:
+        lock = _projection_locks.get(f"{int(user_id)}:{conversation_id}:{normalized_turn}")
+        if lock is None:
+            lock = asyncio.Lock()
+            _projection_locks[f"{int(user_id)}:{conversation_id}:{normalized_turn}"] = lock
+    if lock is None:
+        return await _write_projection(
+            db, user_id, conversation_id, role, text,
+            project_id=project_id, client_turn_id=normalized_turn or None,
+            response=response, images=images,
+        )
+    async with lock:
+        return await _write_projection(
+            db, user_id, conversation_id, role, text,
+            project_id=project_id, client_turn_id=normalized_turn,
+            response=response, images=images,
+        )
+
+
+async def _write_projection(
+    db: AsyncSession,
+    user_id: Any,
+    conversation_id: str,
+    role: str,
+    text: str,
+    *,
+    project_id: int | None,
+    client_turn_id: str | None,
+    response: dict[str, Any] | None,
+    images: list[str] | None,
+) -> bool:
+    if client_turn_id:
         recent = (await db.execute(select(AgentConversationMessage).where(
             AgentConversationMessage.user_id == int(user_id),
             AgentConversationMessage.conversation_id == conversation_id,
@@ -3972,7 +4007,7 @@ async def record_conversation_projection(
                 content = json.loads(row.content_json or "{}")
             except (TypeError, ValueError):
                 continue
-            if isinstance(content, dict) and content.get("client_turn_id") == normalized_turn:
+            if isinstance(content, dict) and content.get("client_turn_id") == client_turn_id:
                 return False
     now = datetime.now()
     content: dict[str, Any] = {
@@ -3985,8 +4020,8 @@ async def record_conversation_projection(
         content["images"] = display_images
     if response is not None:
         content["response"] = response
-    if normalized_turn:
-        content["client_turn_id"] = normalized_turn
+    if client_turn_id:
+        content["client_turn_id"] = client_turn_id
     db.add(AgentConversationMessage(
         user_id=int(user_id), conversation_id=conversation_id,
         project_id=int(project_id) if project_id is not None else None,

@@ -685,6 +685,12 @@ version: 1
 - **已补测（fake MCP runtime）**：临时容器 6099 配置 fake stdio server，runtime 成功发现 `mcp__fake__echo` 并调用，返回 `echo:hello`；临时容器已删除
 - 真实外部 MCP、生产密钥/权限仍 INCONCLUSIVE
 
+### 10.10 历史投影幂等并发加固
+
+- `record_conversation_projection` 增加进程内按 `(user, conversation, request_id)` 的 `asyncio.Lock`，锁字典用 `WeakValueDictionary`，避免无限增长。
+- 同一 `request_id` 并发两个 runtime 请求，实测历史仍为 `['user','assistant']` 2 条。
+- **限制**：锁只覆盖单进程；生产 uvicorn 当前单 worker。多 worker 需 DB 唯一约束/收据表，标 INCONCLUSIVE。
+
 ### 10.9 P6 旧路径退役（小程序完成，后端保留兼容）
 
 - 小程序移除 runtime 不可用时的旧回退调用；`sendAttachments` 只走 runtime
