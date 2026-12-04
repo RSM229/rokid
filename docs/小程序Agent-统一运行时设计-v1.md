@@ -691,6 +691,13 @@ version: 1
 - 同一 `request_id` 并发两个 runtime 请求，实测历史仍为 `['user','assistant']` 2 条。
 - **限制**：锁只覆盖单进程；生产 uvicorn 当前单 worker。多 worker 需 DB 唯一约束/收据表，标 INCONCLUSIVE。
 
+### 10.11 破坏验证（Skills/MCP）
+
+- Skills 单测 5/5：catalog、load/reference、缺失引用、缺失技能、路径越界、权限过滤
+- MCP 单测 3/3：动态 list/call、manifest、**进程关闭后调用返回 ok=false 而非异常**
+- 权限过滤：无权限用户看不到带 permission 的工具，skill 仍可见
+- 结论：能力/技能外部依赖失败时隔离，不拖垮 runtime
+
 ### 10.9 P6 旧路径退役（小程序完成，后端保留兼容）
 
 - 小程序移除 runtime 不可用时的旧回退调用；`sendAttachments` 只走 runtime

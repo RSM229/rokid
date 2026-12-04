@@ -20,6 +20,25 @@ class AgentSkillsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent_skills.read_resource("supervision-records", "../../../etc/passwd")
 
+    def test_missing_reference_and_skill(self):
+        with self.assertRaises(ValueError):
+            agent_skills.read_resource("supervision-records", "references/missing.md")
+        with self.assertRaises(ValueError):
+            agent_skills.load_skill("not-a-skill")
+
+
+class CapabilityPermissionTest(unittest.TestCase):
+    class DeniedUser:
+        def has_permission(self, _permission):
+            return False
+
+    def test_permission_filter(self):
+        from app.services import agent_capabilities
+
+        denied = agent_capabilities.list_capabilities(self.DeniedUser())
+        self.assertTrue(all(not item["permissions"] for item in denied))
+        self.assertTrue(any(item["kind"] == "skill" for item in denied))
+
 
 if __name__ == "__main__":
     unittest.main()

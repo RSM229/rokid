@@ -31,6 +31,14 @@ class McpClientTest(unittest.IsolatedAsyncioTestCase):
         items = await self.registry.capability_manifests()
         self.assertTrue(any(item["id"] == "mcp__fake__echo" and item["kind"] == "mcp_tool" for item in items))
 
+    async def test_call_after_process_close_is_isolated(self):
+        await self.registry.list_openai_schemas()
+        for client in self.registry._clients.values():
+            await client.close()
+        result = await self.registry.call("mcp__fake__echo", {"text": "x"})
+        self.assertFalse(result.get("ok"))
+        self.assertIn("MCP 调用失败", result.get("reply") or "")
+
 
 if __name__ == "__main__":
     unittest.main()
