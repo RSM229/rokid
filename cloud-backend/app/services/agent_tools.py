@@ -3724,6 +3724,50 @@ async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
     )
 
 
+async def _kb_template_get(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.template_get(
+        str(args.get("record_type") or ""),
+        str(args.get("project_type") or "市政"),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_rule_eval(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    facts = {
+        "record_type": str(args.get("record_type") or ""),
+        "project_type": str(args.get("project_type") or "市政"),
+        "process": str(args.get("process") or ""),
+    }
+    result = runtime.rule_eval(facts)
+    return _ok(result["reply"], data=result["data"], citations=result.get("citations") or [])
+
+
+async def _kb_validate_draft(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    fields = args.get("fields") or {}
+    if isinstance(fields, str):
+        try:
+            fields = json.loads(fields)
+        except ValueError:
+            return _need_more(["fields"], "fields 需要是 JSON 对象，例如 {\"工程名称\":\"沙盛四路\"}。")
+    if not isinstance(fields, dict):
+        return _need_more(["fields"], "fields 需要是 JSON 对象。")
+    result = runtime.validate_draft(
+        str(args.get("record_type") or ""),
+        fields,
+        str(args.get("text") or ""),
+        str(args.get("project_type") or "市政"),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5353,6 +5397,31 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "template_get",
+        "按记录类型和工程类型取监理统表、填格坐标；整理记录前先确认用哪张表、有哪些必填格。",
+        {"*record_type": "记录类型，如 旁站/巡视/监理日志", "project_type": "市政/房建，默认市政"},
+        "work_record", "read", _kb_template_get,
+        ("旁站记录用哪张表", "房建监理日志用哪张表"),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "rule_eval",
+        "按记录类型/工程类型/工序求值知识库规则：生成触发、选表、分类路由。",
+        {"*record_type": "记录类型", "project_type": "市政/房建", "process": "工序或施工内容"},
+        "work_record", "read", _kb_rule_eval,
+        ("水泥搅拌桩施工按什么记录", "深基坑开挖出哪张表"),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "validate_draft",
+        "校验记录草稿：必填字段、表式、禁写内容、问题处理格式。生成正式记录前必须调用。",
+        {"*record_type": "记录类型", "fields": "字段 JSON 对象", "text": "草稿正文",
+         "project_type": "市政/房建"},
+        "work_record", "read", _kb_validate_draft,
+        ("校验这条旁站记录草稿",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5392,7 +5461,8 @@ _READ_TOOL_NAMES = {
     "attachment_describe", "attachment_read_text", "attachment_read_table",
     "attachment_view_image", "attachment_search", "session_search", "session_get",
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
-    "knowledge_search", "knowledge_read", "record_type_catalog", "record_field_template",
+    "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
+    "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
