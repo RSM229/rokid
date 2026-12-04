@@ -228,7 +228,8 @@ def extract_process_graph(path: Path) -> dict[str, Any]:
             if rect["x"] <= item["x"] <= rect["x"] + rect["w"] and rect["y"] <= item["y"] <= rect["y"] + rect["h"]:
                 label = item["text"]
                 break
-        nodes.append({"id": f"n{index}", "label": label, "x": rect["x"], "y": rect["y"]})
+        nodes.append({"id": f"n{index}", "label": label, "x": rect["x"], "y": rect["y"],
+                      "w": rect["w"], "h": rect["h"]})
     edges = []
     for match in re.finditer(r"<(line|path)\b([^>]*)>", text):
         tag, attrs = match.group(1), match.group(2)
@@ -244,6 +245,9 @@ def extract_process_graph(path: Path) -> dict[str, Any]:
             numbers = [float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", d.group(1))] if d else []
             if len(numbers) >= 4:
                 edges.append({"x1": numbers[0], "y1": numbers[1], "x2": numbers[-2], "y2": numbers[-1]})
+    for edge in edges:
+        edge["source"] = _nearest_node(nodes, edge["x1"], edge["y1"])
+        edge["target"] = _nearest_node(nodes, edge["x2"], edge["y2"])
     return {
         "graph_id": path.stem,
         "title": (re.search(r"<title>(.*?)</title>", text, re.S).group(1).strip()
@@ -252,6 +256,19 @@ def extract_process_graph(path: Path) -> dict[str, Any]:
         "edges": edges,
         "source_locator": _locator(path.name),
     }
+
+
+def _nearest_node(nodes: list[dict[str, Any]], x: float, y: float) -> str:
+    best_id = "external"
+    best_distance = float("inf")
+    for node in nodes:
+        cx = node["x"] + node.get("w", 0) / 2
+        cy = node["y"] + node.get("h", 0) / 2
+        distance = (cx - x) ** 2 + (cy - y) ** 2
+        if distance < best_distance:
+            best_distance = distance
+            best_id = node["id"]
+    return best_id
 
 
 def extract_all(md_paths: list[Path], xlsx_paths: list[Path], svg_paths: list[Path]) -> dict[str, Any]:

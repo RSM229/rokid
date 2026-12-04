@@ -1,0 +1,2524 @@
+{
+  "rules": [
+    {
+      "rule_id": "rule.generation.01",
+      "kind": "generation",
+      "when": {
+        "record_type": "监理日志"
+      },
+      "then": {
+        "action": "generate",
+        "trigger": "每天必出",
+        "merge": "一日一表",
+        "output": ".docx + .md"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 11
+      }
+    },
+    {
+      "rule_id": "rule.generation.02",
+      "kind": "generation",
+      "when": {
+        "record_type": "安全监理日志"
+      },
+      "then": {
+        "action": "generate",
+        "trigger": "每天必出",
+        "merge": "一日一表",
+        "output": ".docx"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 12
+      }
+    },
+    {
+      "rule_id": "rule.generation.03",
+      "kind": "generation",
+      "when": {
+        "record_type": "旁站记录"
+      },
+      "then": {
+        "action": "generate",
+        "trigger": "当日有旁站事项",
+        "merge": "同一部位／工序一张，跨部位分开",
+        "output": ".docx"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 13
+      }
+    },
+    {
+      "rule_id": "rule.generation.04",
+      "kind": "generation",
+      "when": {
+        "record_type": "日常巡视记录"
+      },
+      "then": {
+        "action": "generate",
+        "trigger": "当日有日常巡视",
+        "merge": "间隔一小时内的多次巡视合并一张",
+        "output": ".docx"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 14
+      }
+    },
+    {
+      "rule_id": "rule.generation.05",
+      "kind": "generation",
+      "when": {
+        "record_type": "危大工程巡视记录"
+      },
+      "then": {
+        "action": "generate",
+        "trigger": "当日有危大作业",
+        "merge": "每一危大类型一份",
+        "output": ".docx"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 15
+      }
+    },
+    {
+      "rule_id": "rule.template_select.06",
+      "kind": "template_select",
+      "when": {
+        "project_type": "市政",
+        "record_type": "监理日志"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "市政监-24"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 27
+      }
+    },
+    {
+      "rule_id": "rule.template_select.06.building",
+      "kind": "template_select",
+      "when": {
+        "project_type": "房建",
+        "record_type": "监理日志"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "GD-B-220"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 27
+      }
+    },
+    {
+      "rule_id": "rule.template_select.07",
+      "kind": "template_select",
+      "when": {
+        "project_type": "市政",
+        "record_type": "安全监理日志"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "AQSZ-J-2.2"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 28
+      }
+    },
+    {
+      "rule_id": "rule.template_select.07.building",
+      "kind": "template_select",
+      "when": {
+        "project_type": "房建",
+        "record_type": "安全监理日志"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "GDAQ_3"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 28
+      }
+    },
+    {
+      "rule_id": "rule.template_select.08",
+      "kind": "template_select",
+      "when": {
+        "project_type": "市政",
+        "record_type": "旁站记录"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "市政监-9"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 29
+      }
+    },
+    {
+      "rule_id": "rule.template_select.08.building",
+      "kind": "template_select",
+      "when": {
+        "project_type": "房建",
+        "record_type": "旁站记录"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "GD-B-212"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 29
+      }
+    },
+    {
+      "rule_id": "rule.template_select.09",
+      "kind": "template_select",
+      "when": {
+        "project_type": "市政",
+        "record_type": "日常巡视记录"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "市政监-11"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 30
+      }
+    },
+    {
+      "rule_id": "rule.template_select.09.building",
+      "kind": "template_select",
+      "when": {
+        "project_type": "房建",
+        "record_type": "日常巡视记录"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "待补"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 30
+      }
+    },
+    {
+      "rule_id": "rule.template_select.10",
+      "kind": "template_select",
+      "when": {
+        "project_type": "市政",
+        "record_type": "危大巡视"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "AQSZ-J-2.5-1～7（2022版）"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 31
+      }
+    },
+    {
+      "rule_id": "rule.template_select.10.building",
+      "kind": "template_select",
+      "when": {
+        "project_type": "房建",
+        "record_type": "危大巡视"
+      },
+      "then": {
+        "action": "select_template",
+        "form_no": "GDAQ 危大巡视检查记录表"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 31
+      }
+    },
+    {
+      "rule_id": "rule.template_path.11",
+      "kind": "template_path",
+      "when": {
+        "record_type_in": [
+          "监理日志",
+          "安全监理日志",
+          "危大巡视"
+        ]
+      },
+      "then": {
+        "action": "template_path",
+        "path": "`监理用表模板/Word版/市政/` 下对应 .docx"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 45
+      }
+    },
+    {
+      "rule_id": "rule.template_path.12",
+      "kind": "template_path",
+      "when": {
+        "record_type_in": [
+          "旁站记录"
+        ]
+      },
+      "then": {
+        "action": "template_path",
+        "path": "`监理用表模板/市政/002-市政监-9 旁站监理记录表.docx`（原表本就是 docx）"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 46
+      }
+    },
+    {
+      "rule_id": "rule.template_path.13",
+      "kind": "template_path",
+      "when": {
+        "record_type_in": [
+          "日常巡视记录"
+        ]
+      },
+      "then": {
+        "action": "template_path",
+        "path": "`监理用表模板/市政/003-市政监-11 巡视记录.docx`（待表样到位）"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 47
+      }
+    },
+    {
+      "rule_id": "rule.template_path.14",
+      "kind": "template_path",
+      "when": {
+        "record_type_in": [
+          "房建备用"
+        ]
+      },
+      "then": {
+        "action": "template_path",
+        "path": "`监理用表模板/Word版/房建/` 下对应 .docx"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 48
+      }
+    },
+    {
+      "rule_id": "rule.naming.15",
+      "kind": "naming",
+      "when": {
+        "record_type": "监理日志"
+      },
+      "then": {
+        "action": "naming",
+        "pattern": "`监理日志市政监-24_YYYYMMDD.docx` / `.md`"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 60
+      }
+    },
+    {
+      "rule_id": "rule.naming.16",
+      "kind": "naming",
+      "when": {
+        "record_type": "安全监理日志"
+      },
+      "then": {
+        "action": "naming",
+        "pattern": "`安全监理日志AQSZ-J-2.2_YYYYMMDD.docx`"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 61
+      }
+    },
+    {
+      "rule_id": "rule.naming.17",
+      "kind": "naming",
+      "when": {
+        "record_type": "旁站记录"
+      },
+      "then": {
+        "action": "naming",
+        "pattern": "`旁站记录市政监-9_YYYYMMDD_部位工序.docx`"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 62
+      }
+    },
+    {
+      "rule_id": "rule.naming.18",
+      "kind": "naming",
+      "when": {
+        "record_type": "日常巡视记录"
+      },
+      "then": {
+        "action": "naming",
+        "pattern": "`巡视记录市政监-11_YYYYMMDD_时段.docx`"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 63
+      }
+    },
+    {
+      "rule_id": "rule.naming.19",
+      "kind": "naming",
+      "when": {
+        "record_type": "危大巡视"
+      },
+      "then": {
+        "action": "naming",
+        "pattern": "`危大巡视AQSZ-J-2.5-x_YYYYMMDD_类型.docx`"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 64
+      }
+    },
+    {
+      "rule_id": "rule.content.principle.20",
+      "kind": "principle",
+      "when": {},
+      "then": {
+        "action": "note",
+        "text": "只写《建设工程监理规范》GB/T 50319 要求监理实施、且当天已完成的工作与客观事实。"
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 74
+      }
+    },
+    {
+      "rule_id": "rule.content.forbid.资料编号",
+      "kind": "forbid",
+      "when": {
+        "record_type_in": [
+          "旁站",
+          "旁站记录",
+          "巡视",
+          "巡视记录",
+          "验收",
+          "验收记录",
+          "见证",
+          "见证记录",
+          "危大巡视",
+          "危大工程巡视记录",
+          "监理日志",
+          "安全监理日志",
+          "平行检验",
+          "平行检查记录"
+        ]
+      },
+      "then": {
+        "action": "forbid_patterns",
+        "patterns": [
+          "合格证号",
+          "检验报告号",
+          "质量证明书编号",
+          "发货单号",
+          "批号",
+          "车号"
+        ]
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 75
+      }
+    },
+    {
+      "rule_id": "rule.content.forbid.系统事项",
+      "kind": "forbid",
+      "when": {
+        "record_type_in": [
+          "旁站",
+          "旁站记录",
+          "巡视",
+          "巡视记录",
+          "验收",
+          "验收记录",
+          "见证",
+          "见证记录",
+          "危大巡视",
+          "危大工程巡视记录",
+          "监理日志",
+          "安全监理日志",
+          "平行检验",
+          "平行检查记录"
+        ]
+      },
+      "then": {
+        "action": "forbid_patterns",
+        "patterns": [
+          "影像归档",
+          "影像张数",
+          "分类统计",
+          "影像台账",
+          "收方影像清单",
+          "已落档",
+          "已收施工日报"
+        ]
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 76
+      }
+    },
+    {
+      "rule_id": "rule.content.forbid.资料缺口",
+      "kind": "forbid",
+      "when": {
+        "record_type_in": [
+          "旁站",
+          "旁站记录",
+          "巡视",
+          "巡视记录",
+          "验收",
+          "验收记录",
+          "见证",
+          "见证记录",
+          "危大巡视",
+          "危大工程巡视记录",
+          "监理日志",
+          "安全监理日志",
+          "平行检验",
+          "平行检查记录"
+        ]
+      },
+      "then": {
+        "action": "forbid_patterns",
+        "patterns": [
+          "待补",
+          "待补拍",
+          "待核",
+          "未收",
+          "待实施",
+          "跟踪中",
+          "催收中",
+          "平行检验 0 次"
+        ]
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 77
+      }
+    },
+    {
+      "rule_id": "rule.content.forbid.系统事项",
+      "kind": "forbid",
+      "when": {
+        "record_type_in": [
+          "旁站",
+          "旁站记录",
+          "巡视",
+          "巡视记录",
+          "验收",
+          "验收记录",
+          "见证",
+          "见证记录",
+          "危大巡视",
+          "危大工程巡视记录",
+          "监理日志",
+          "安全监理日志",
+          "平行检验",
+          "平行检查记录"
+        ]
+      },
+      "then": {
+        "action": "forbid_patterns",
+        "patterns": [
+          "影像归档",
+          "影像张数",
+          "分类统计",
+          "影像台账",
+          "收方影像清单",
+          "已落档",
+          "已收施工日报"
+        ]
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 78
+      }
+    },
+    {
+      "rule_id": "rule.content.problem_format",
+      "kind": "problem_format",
+      "when": {
+        "record_type_in": [
+          "旁站",
+          "旁站记录",
+          "巡视",
+          "巡视记录",
+          "验收",
+          "验收记录",
+          "见证",
+          "见证记录",
+          "危大巡视",
+          "危大工程巡视记录",
+          "监理日志",
+          "安全监理日志",
+          "平行检验",
+          "平行检查记录"
+        ]
+      },
+      "then": {
+        "action": "require_problem_format",
+        "regex": "问题：.+处理情况："
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 79
+      }
+    },
+    {
+      "rule_id": "rule.content.hazard_checkbox",
+      "kind": "hazard_checkbox",
+      "when": {
+        "record_type": "危大巡视"
+      },
+      "then": {
+        "action": "require_fact_before_check",
+        "values": [
+          "符合",
+          "不符合"
+        ]
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 80
+      }
+    },
+    {
+      "rule_id": "rule.routing.taxonomy",
+      "kind": "routing",
+      "when": {},
+      "then": {
+        "action": "routes",
+        "routes": [
+          {
+            "process_in": [
+              "水泥搅拌桩",
+              "高压旋喷桩",
+              "钢板桩打拔",
+              "灌注桩",
+              "预制桩等"
+            ],
+            "record_type": "旁站",
+            "source_locator": {
+              "doc": "每日资料生成规则.md",
+              "line": 81
+            }
+          },
+          {
+            "process_in": [
+              "深基坑开挖"
+            ],
+            "record_type": "危大巡视",
+            "form_no": "AQSZ-J-2.5-2",
+            "source_locator": {
+              "doc": "每日资料生成规则.md",
+              "line": 81
+            }
+          },
+          {
+            "process_in": [
+              "一般沟槽开挖"
+            ],
+            "record_type": "巡视",
+            "form_no": "市政监-11",
+            "exclude_form": "AQSZ-J-2.5-2",
+            "source_locator": {
+              "doc": "每日资料生成规则.md",
+              "line": 81
+            }
+          },
+          {
+            "process_in": [
+              "水稳基层厚度钻芯"
+            ],
+            "record_type": "见证",
+            "exclude_record_type": "平行检验",
+            "source_locator": {
+              "doc": "每日资料生成规则.md",
+              "line": 81
+            }
+          }
+        ]
+      },
+      "priority": 100,
+      "status": "compiled",
+      "source_locator": {
+        "doc": "每日资料生成规则.md",
+        "line": 81
+      }
+    }
+  ],
+  "rule_counts": {
+    "generation": 5,
+    "template_select": 10,
+    "template_path": 4,
+    "naming": 5,
+    "principle": 1,
+    "forbid": 4,
+    "problem_format": 1,
+    "hazard_checkbox": 1,
+    "routing": 1
+  },
+  "templates": [
+    {
+      "template_id": "市政监-24",
+      "form_no": "市政监-24",
+      "heading": "三、市政监-24《监理日志》，45 行 × 28 列",
+      "bindings": [
+        {
+          "binding_id": "binding.004",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 4,
+          "col": 24,
+          "mode": "cover",
+          "content": "表号顺序号",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 53
+          }
+        },
+        {
+          "binding_id": "binding.005",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 5,
+          "col": 5,
+          "mode": "cover",
+          "content": "工程名称",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 54
+          }
+        },
+        {
+          "binding_id": "binding.006",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 5,
+          "col": 15,
+          "mode": "cover",
+          "content": "施工单位",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 55
+          }
+        },
+        {
+          "binding_id": "binding.007",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 7,
+          "col": 4,
+          "mode": "cover",
+          "content": "日期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 56
+          }
+        },
+        {
+          "binding_id": "binding.008",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 7,
+          "col": 10,
+          "mode": "cover",
+          "content": "星期 / 天气",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 57
+          }
+        },
+        {
+          "binding_id": "binding.009",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 7,
+          "col": 19,
+          "mode": "cover",
+          "content": "最高 / 最低气温",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 58
+          }
+        },
+        {
+          "binding_id": "binding.010",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 15,
+          "col": 2,
+          "mode": "cover",
+          "content": "现场巡视发现问题及处理情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 65
+          }
+        },
+        {
+          "binding_id": "binding.011",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 19,
+          "col": 2,
+          "mode": "cover",
+          "content": "工程质量情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 66
+          }
+        },
+        {
+          "binding_id": "binding.012",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 23,
+          "col": 2,
+          "mode": "cover",
+          "content": "工程材料、大型机械进退场与见证取样",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 67
+          }
+        },
+        {
+          "binding_id": "binding.013",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 27,
+          "col": 2,
+          "mode": "cover",
+          "content": "安全、文明施工情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 68
+          }
+        },
+        {
+          "binding_id": "binding.014",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 31,
+          "col": 2,
+          "mode": "cover",
+          "content": "重要人员往来、指示或通知",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 69
+          }
+        },
+        {
+          "binding_id": "binding.015",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 35,
+          "col": 2,
+          "mode": "cover",
+          "content": "监理主要工作、活动、存在问题",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 70
+          }
+        },
+        {
+          "binding_id": "binding.016",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 39,
+          "col": 2,
+          "mode": "cover",
+          "content": "设计变更、工程洽商情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 71
+          }
+        },
+        {
+          "binding_id": "binding.017",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 43,
+          "col": 2,
+          "mode": "cover",
+          "content": "其它重要事项",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 72
+          }
+        }
+      ],
+      "cells": {
+        "4,24": {
+          "binding_id": "binding.004",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 4,
+          "col": 24,
+          "mode": "cover",
+          "content": "表号顺序号",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 53
+          }
+        },
+        "5,5": {
+          "binding_id": "binding.005",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 5,
+          "col": 5,
+          "mode": "cover",
+          "content": "工程名称",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 54
+          }
+        },
+        "5,15": {
+          "binding_id": "binding.006",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 5,
+          "col": 15,
+          "mode": "cover",
+          "content": "施工单位",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 55
+          }
+        },
+        "7,4": {
+          "binding_id": "binding.007",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 7,
+          "col": 4,
+          "mode": "cover",
+          "content": "日期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 56
+          }
+        },
+        "7,10": {
+          "binding_id": "binding.008",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 7,
+          "col": 10,
+          "mode": "cover",
+          "content": "星期 / 天气",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 57
+          }
+        },
+        "7,19": {
+          "binding_id": "binding.009",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 7,
+          "col": 19,
+          "mode": "cover",
+          "content": "最高 / 最低气温",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 58
+          }
+        },
+        "15,2": {
+          "binding_id": "binding.010",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 15,
+          "col": 2,
+          "mode": "cover",
+          "content": "现场巡视发现问题及处理情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 65
+          }
+        },
+        "19,2": {
+          "binding_id": "binding.011",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 19,
+          "col": 2,
+          "mode": "cover",
+          "content": "工程质量情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 66
+          }
+        },
+        "23,2": {
+          "binding_id": "binding.012",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 23,
+          "col": 2,
+          "mode": "cover",
+          "content": "工程材料、大型机械进退场与见证取样",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 67
+          }
+        },
+        "27,2": {
+          "binding_id": "binding.013",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 27,
+          "col": 2,
+          "mode": "cover",
+          "content": "安全、文明施工情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 68
+          }
+        },
+        "31,2": {
+          "binding_id": "binding.014",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 31,
+          "col": 2,
+          "mode": "cover",
+          "content": "重要人员往来、指示或通知",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 69
+          }
+        },
+        "35,2": {
+          "binding_id": "binding.015",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 35,
+          "col": 2,
+          "mode": "cover",
+          "content": "监理主要工作、活动、存在问题",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 70
+          }
+        },
+        "39,2": {
+          "binding_id": "binding.016",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 39,
+          "col": 2,
+          "mode": "cover",
+          "content": "设计变更、工程洽商情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 71
+          }
+        },
+        "43,2": {
+          "binding_id": "binding.017",
+          "kind": "binding",
+          "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+          "row": 43,
+          "col": 2,
+          "mode": "cover",
+          "content": "其它重要事项",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 72
+          }
+        }
+      },
+      "binding_count": 14
+    },
+    {
+      "template_id": "AQSZ-J-2.2",
+      "form_no": "AQSZ-J-2.2",
+      "heading": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+      "bindings": [
+        {
+          "binding_id": "binding.018",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 5,
+          "col": 5,
+          "mode": "cover",
+          "content": "工程名称",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 82
+          }
+        },
+        {
+          "binding_id": "binding.019",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 7,
+          "col": 6,
+          "mode": "cover",
+          "content": "日期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 83
+          }
+        },
+        {
+          "binding_id": "binding.020",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 7,
+          "col": 13,
+          "mode": "cover",
+          "content": "星期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 84
+          }
+        },
+        {
+          "binding_id": "binding.021",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 7,
+          "col": 20,
+          "mode": "cover",
+          "content": "天气 上午 / 下午 / 夜间",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 85
+          }
+        },
+        {
+          "binding_id": "binding.022",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 9,
+          "col": 2,
+          "mode": "cover",
+          "content": "施工内容",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 91
+          }
+        },
+        {
+          "binding_id": "binding.023",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 13,
+          "col": 2,
+          "mode": "cover",
+          "content": "安全检查情况（含巡视监理）",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 92
+          }
+        },
+        {
+          "binding_id": "binding.024",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 17,
+          "col": 2,
+          "mode": "cover",
+          "content": "处理措施",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 93
+          }
+        },
+        {
+          "binding_id": "binding.025",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 21,
+          "col": 2,
+          "mode": "cover",
+          "content": "施工单位隐患整改情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 94
+          }
+        },
+        {
+          "binding_id": "binding.026",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 25,
+          "col": 2,
+          "mode": "cover",
+          "content": "危险性较大分部分项工程安全状况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 95
+          }
+        },
+        {
+          "binding_id": "binding.027",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 29,
+          "col": 2,
+          "mode": "cover",
+          "content": "其他",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 96
+          }
+        }
+      ],
+      "cells": {
+        "5,5": {
+          "binding_id": "binding.018",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 5,
+          "col": 5,
+          "mode": "cover",
+          "content": "工程名称",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 82
+          }
+        },
+        "7,6": {
+          "binding_id": "binding.019",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 7,
+          "col": 6,
+          "mode": "cover",
+          "content": "日期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 83
+          }
+        },
+        "7,13": {
+          "binding_id": "binding.020",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 7,
+          "col": 13,
+          "mode": "cover",
+          "content": "星期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 84
+          }
+        },
+        "7,20": {
+          "binding_id": "binding.021",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 7,
+          "col": 20,
+          "mode": "cover",
+          "content": "天气 上午 / 下午 / 夜间",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 85
+          }
+        },
+        "9,2": {
+          "binding_id": "binding.022",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 9,
+          "col": 2,
+          "mode": "cover",
+          "content": "施工内容",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 91
+          }
+        },
+        "13,2": {
+          "binding_id": "binding.023",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 13,
+          "col": 2,
+          "mode": "cover",
+          "content": "安全检查情况（含巡视监理）",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 92
+          }
+        },
+        "17,2": {
+          "binding_id": "binding.024",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 17,
+          "col": 2,
+          "mode": "cover",
+          "content": "处理措施",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 93
+          }
+        },
+        "21,2": {
+          "binding_id": "binding.025",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 21,
+          "col": 2,
+          "mode": "cover",
+          "content": "施工单位隐患整改情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 94
+          }
+        },
+        "25,2": {
+          "binding_id": "binding.026",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 25,
+          "col": 2,
+          "mode": "cover",
+          "content": "危险性较大分部分项工程安全状况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 95
+          }
+        },
+        "29,2": {
+          "binding_id": "binding.027",
+          "kind": "binding",
+          "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+          "row": 29,
+          "col": 2,
+          "mode": "cover",
+          "content": "其他",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 96
+          }
+        }
+      },
+      "binding_count": 10
+    },
+    {
+      "template_id": "市政监-9",
+      "form_no": "市政监-9",
+      "heading": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+      "bindings": [
+        {
+          "binding_id": "binding.028",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 1,
+          "col": 3,
+          "mode": "cover",
+          "content": "单位（子单位）工程名称",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 106
+          }
+        },
+        {
+          "binding_id": "binding.029",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 2,
+          "col": 2,
+          "mode": "cover",
+          "content": "旁站日期与星期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 107
+          }
+        },
+        {
+          "binding_id": "binding.030",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 2,
+          "col": 5,
+          "mode": "cover",
+          "content": "旁站时气候",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 108
+          }
+        },
+        {
+          "binding_id": "binding.031",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 3,
+          "col": 1,
+          "mode": "append",
+          "content": "旁站监理的部位或工序",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 109
+          }
+        },
+        {
+          "binding_id": "binding.032",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 4,
+          "col": 1,
+          "mode": "append",
+          "content": "旁站监理时间",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 110
+          }
+        },
+        {
+          "binding_id": "binding.033",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 5,
+          "col": 1,
+          "mode": "append",
+          "content": "施工情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 111
+          }
+        },
+        {
+          "binding_id": "binding.034",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 6,
+          "col": 1,
+          "mode": "append",
+          "content": "监理情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 112
+          }
+        },
+        {
+          "binding_id": "binding.035",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 7,
+          "col": 1,
+          "mode": "append",
+          "content": "发现问题",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 113
+          }
+        },
+        {
+          "binding_id": "binding.036",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 8,
+          "col": 1,
+          "mode": "append",
+          "content": "处理意见",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 114
+          }
+        },
+        {
+          "binding_id": "binding.037",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 9,
+          "col": 1,
+          "mode": "cover",
+          "content": "备注",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 115
+          }
+        }
+      ],
+      "cells": {
+        "1,3": {
+          "binding_id": "binding.028",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 1,
+          "col": 3,
+          "mode": "cover",
+          "content": "单位（子单位）工程名称",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 106
+          }
+        },
+        "2,2": {
+          "binding_id": "binding.029",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 2,
+          "col": 2,
+          "mode": "cover",
+          "content": "旁站日期与星期",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 107
+          }
+        },
+        "2,5": {
+          "binding_id": "binding.030",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 2,
+          "col": 5,
+          "mode": "cover",
+          "content": "旁站时气候",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 108
+          }
+        },
+        "3,1": {
+          "binding_id": "binding.031",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 3,
+          "col": 1,
+          "mode": "append",
+          "content": "旁站监理的部位或工序",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 109
+          }
+        },
+        "4,1": {
+          "binding_id": "binding.032",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 4,
+          "col": 1,
+          "mode": "append",
+          "content": "旁站监理时间",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 110
+          }
+        },
+        "5,1": {
+          "binding_id": "binding.033",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 5,
+          "col": 1,
+          "mode": "append",
+          "content": "施工情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 111
+          }
+        },
+        "6,1": {
+          "binding_id": "binding.034",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 6,
+          "col": 1,
+          "mode": "append",
+          "content": "监理情况",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 112
+          }
+        },
+        "7,1": {
+          "binding_id": "binding.035",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 7,
+          "col": 1,
+          "mode": "append",
+          "content": "发现问题",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 113
+          }
+        },
+        "8,1": {
+          "binding_id": "binding.036",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 8,
+          "col": 1,
+          "mode": "append",
+          "content": "处理意见",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 114
+          }
+        },
+        "9,1": {
+          "binding_id": "binding.037",
+          "kind": "binding",
+          "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+          "row": 9,
+          "col": 1,
+          "mode": "cover",
+          "content": "备注",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 115
+          }
+        }
+      },
+      "binding_count": 10
+    },
+    {
+      "template_id": "AQSZ-J-2.5-1",
+      "form_no": "AQSZ-J-2.5-1",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.038",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 21,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-1 通用",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 147
+          }
+        }
+      ],
+      "cells": {
+        "21,2": {
+          "binding_id": "binding.038",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 21,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-1 通用",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 147
+          }
+        }
+      },
+      "binding_count": 1
+    },
+    {
+      "template_id": "AQSZ-J-2.5-2",
+      "form_no": "AQSZ-J-2.5-2",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.039",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 28,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-2 基坑",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 148
+          }
+        }
+      ],
+      "cells": {
+        "28,2": {
+          "binding_id": "binding.039",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 28,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-2 基坑",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 148
+          }
+        }
+      },
+      "binding_count": 1
+    },
+    {
+      "template_id": "AQSZ-J-2.5-3",
+      "form_no": "AQSZ-J-2.5-3",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.040",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 25,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-3 模板支撑",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 149
+          }
+        }
+      ],
+      "cells": {
+        "25,2": {
+          "binding_id": "binding.040",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 25,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-3 模板支撑",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 149
+          }
+        }
+      },
+      "binding_count": 1
+    },
+    {
+      "template_id": "AQSZ-J-2.5-4",
+      "form_no": "AQSZ-J-2.5-4",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.041",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 27,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-4 脚手架",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 150
+          }
+        }
+      ],
+      "cells": {
+        "27,2": {
+          "binding_id": "binding.041",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 27,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-4 脚手架",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 150
+          }
+        }
+      },
+      "binding_count": 1
+    },
+    {
+      "template_id": "AQSZ-J-2.5-5",
+      "form_no": "AQSZ-J-2.5-5",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.042",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 26,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-5 起重吊装",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 151
+          }
+        }
+      ],
+      "cells": {
+        "26,2": {
+          "binding_id": "binding.042",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 26,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-5 起重吊装",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 151
+          }
+        }
+      },
+      "binding_count": 1
+    },
+    {
+      "template_id": "AQSZ-J-2.5-6",
+      "form_no": "AQSZ-J-2.5-6",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.043",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 35,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-6 暗挖",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 152
+          }
+        }
+      ],
+      "cells": {
+        "35,2": {
+          "binding_id": "binding.043",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 35,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-6 暗挖",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 152
+          }
+        }
+      },
+      "binding_count": 1
+    },
+    {
+      "template_id": "AQSZ-J-2.5-7",
+      "form_no": "AQSZ-J-2.5-7",
+      "heading": "七、AQSZ-J-2.5-x 危大巡视表",
+      "bindings": [
+        {
+          "binding_id": "binding.044",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 27,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-7 有限空间",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 153
+          }
+        }
+      ],
+      "cells": {
+        "27,2": {
+          "binding_id": "binding.044",
+          "kind": "binding",
+          "template": "七、AQSZ-J-2.5-x 危大巡视表",
+          "row": 27,
+          "col": 2,
+          "mode": "cover",
+          "content": "2.5-7 有限空间",
+          "source_locator": {
+            "doc": "每日资料生成_填表映射.md",
+            "line": 153
+          }
+        }
+      },
+      "binding_count": 1
+    }
+  ],
+  "template_conflicts": [],
+  "rule_conflicts": [],
+  "graphs": [
+    {
+      "graph_id": "七类资料分类图",
+      "title": "七类资料分类",
+      "nodes": [
+        {
+          "id": "n1",
+          "label": "七类录入资料 · 按统表落点与审批方式分类",
+          "x": 40.0,
+          "y": 40.0,
+          "w": 600.0,
+          "h": 260.0
+        },
+        {
+          "id": "n2",
+          "label": "独立表 · 确认归档",
+          "x": 60.0,
+          "y": 95.0,
+          "w": 173.0,
+          "h": 190.0
+        },
+        {
+          "id": "n3",
+          "label": "旁站",
+          "x": 72.0,
+          "y": 145.0,
+          "w": 149.0,
+          "h": 28.0
+        },
+        {
+          "id": "n4",
+          "label": "现场巡视",
+          "x": 72.0,
+          "y": 190.0,
+          "w": 149.0,
+          "h": 28.0
+        },
+        {
+          "id": "n5",
+          "label": "独立表 · 需审批",
+          "x": 253.0,
+          "y": 95.0,
+          "w": 173.0,
+          "h": 190.0
+        },
+        {
+          "id": "n6",
+          "label": "危大巡视",
+          "x": 265.0,
+          "y": 145.0,
+          "w": 149.0,
+          "h": 28.0
+        },
+        {
+          "id": "n7",
+          "label": "并入日志 · 随日志归档",
+          "x": 446.0,
+          "y": 95.0,
+          "w": 173.0,
+          "h": 190.0
+        },
+        {
+          "id": "n8",
+          "label": "见证取样",
+          "x": 458.0,
+          "y": 138.0,
+          "w": 149.0,
+          "h": 28.0
+        },
+        {
+          "id": "n9",
+          "label": "验收",
+          "x": 458.0,
+          "y": 172.0,
+          "w": 149.0,
+          "h": 28.0
+        },
+        {
+          "id": "n10",
+          "label": "问题记录",
+          "x": 458.0,
+          "y": 206.0,
+          "w": 149.0,
+          "h": 28.0
+        },
+        {
+          "id": "n11",
+          "label": "会议记录",
+          "x": 458.0,
+          "y": 240.0,
+          "w": 149.0,
+          "h": 28.0
+        }
+      ],
+      "edges": [],
+      "source_locator": {
+        "doc": "七类资料分类图.html"
+      }
+    },
+    {
+      "graph_id": "个人工作记录生成与兜底规则图",
+      "title": "个人工作记录生成与兜底规则",
+      "nodes": [
+        {
+          "id": "n1",
+          "label": "当日若干条工作记录",
+          "x": 250.0,
+          "y": 30.0,
+          "w": 180.0,
+          "h": 44.0
+        },
+        {
+          "id": "n2",
+          "label": "24 点前手动生成？",
+          "x": 55.0,
+          "y": 122.0,
+          "w": 220.0,
+          "h": 48.0
+        },
+        {
+          "id": "n3",
+          "label": "到 24 点仍未生成",
+          "x": 405.0,
+          "y": 122.0,
+          "w": 220.0,
+          "h": 48.0
+        },
+        {
+          "id": "n4",
+          "label": "是 · 勾选部分或全部",
+          "x": 55.0,
+          "y": 206.0,
+          "w": 220.0,
+          "h": 72.0
+        },
+        {
+          "id": "n5",
+          "label": "否 · 系统自动取全部",
+          "x": 405.0,
+          "y": 206.0,
+          "w": 220.0,
+          "h": 72.0
+        },
+        {
+          "id": "n6",
+          "label": "当日个人工作记录 · 置顶",
+          "x": 220.0,
+          "y": 338.0,
+          "w": 240.0,
+          "h": 56.0
+        },
+        {
+          "id": "n7",
+          "label": "硬规则　已生成的不再被 24 点兜底覆盖；修改是在原汇总上追加，不重建",
+          "x": 120.0,
+          "y": 418.0,
+          "w": 440.0,
+          "h": 40.0
+        }
+      ],
+      "edges": [
+        {
+          "x1": 340.0,
+          "y1": 74.0,
+          "x2": 165.0,
+          "y2": 118.0,
+          "source": "n1",
+          "target": "n2"
+        },
+        {
+          "x1": 340.0,
+          "y1": 74.0,
+          "x2": 515.0,
+          "y2": 118.0,
+          "source": "n1",
+          "target": "n3"
+        },
+        {
+          "x1": 165.0,
+          "y1": 170.0,
+          "x2": 165.0,
+          "y2": 202.0,
+          "source": "n2",
+          "target": "n4"
+        },
+        {
+          "x1": 515.0,
+          "y1": 170.0,
+          "x2": 515.0,
+          "y2": 202.0,
+          "source": "n3",
+          "target": "n5"
+        },
+        {
+          "x1": 165.0,
+          "y1": 278.0,
+          "x2": 340.0,
+          "y2": 334.0,
+          "source": "n4",
+          "target": "n6"
+        },
+        {
+          "x1": 515.0,
+          "y1": 278.0,
+          "x2": 340.0,
+          "y2": 334.0,
+          "source": "n5",
+          "target": "n6"
+        },
+        {
+          "x1": 340.0,
+          "y1": 394.0,
+          "x2": 340.0,
+          "y2": 414.0,
+          "source": "n6",
+          "target": "n7"
+        }
+      ],
+      "source_locator": {
+        "doc": "个人工作记录生成与兜底规则图.html"
+      }
+    },
+    {
+      "graph_id": "多记录生成文书与审批分流图",
+      "title": "多记录生成文书与审批分流",
+      "nodes": [
+        {
+          "id": "n1",
+          "label": "勾选一条或多条工作记录",
+          "x": 210.0,
+          "y": 30.0,
+          "w": 260.0,
+          "h": 44.0
+        },
+        {
+          "id": "n2",
+          "label": "自动匹配统表 · 同类合并",
+          "x": 210.0,
+          "y": 102.0,
+          "w": 260.0,
+          "h": 56.0
+        },
+        {
+          "id": "n3",
+          "label": "逐份判定是否需审批",
+          "x": 210.0,
+          "y": 186.0,
+          "w": 260.0,
+          "h": 44.0
+        },
+        {
+          "id": "n4",
+          "label": "确认归档",
+          "x": 55.0,
+          "y": 276.0,
+          "w": 220.0,
+          "h": 72.0
+        },
+        {
+          "id": "n5",
+          "label": "需审批流转",
+          "x": 405.0,
+          "y": 276.0,
+          "w": 220.0,
+          "h": 72.0
+        },
+        {
+          "id": "n6",
+          "label": "提交 → 专监复核 → 总监签认",
+          "x": 405.0,
+          "y": 352.0,
+          "w": 220.0,
+          "h": 40.0
+        },
+        {
+          "id": "n7",
+          "label": "归档资料库",
+          "x": 210.0,
+          "y": 462.0,
+          "w": 260.0,
+          "h": 48.0
+        }
+      ],
+      "edges": [
+        {
+          "x1": 340.0,
+          "y1": 74.0,
+          "x2": 340.0,
+          "y2": 98.0,
+          "source": "n1",
+          "target": "n2"
+        },
+        {
+          "x1": 340.0,
+          "y1": 158.0,
+          "x2": 340.0,
+          "y2": 182.0,
+          "source": "n2",
+          "target": "n3"
+        },
+        {
+          "x1": 340.0,
+          "y1": 230.0,
+          "x2": 165.0,
+          "y2": 272.0,
+          "source": "n3",
+          "target": "n4"
+        },
+        {
+          "x1": 340.0,
+          "y1": 230.0,
+          "x2": 515.0,
+          "y2": 272.0,
+          "source": "n3",
+          "target": "n5"
+        },
+        {
+          "x1": 165.0,
+          "y1": 348.0,
+          "x2": 165.0,
+          "y2": 386.0,
+          "source": "n4",
+          "target": "n4"
+        },
+        {
+          "x1": 515.0,
+          "y1": 392.0,
+          "x2": 515.0,
+          "y2": 418.0,
+          "source": "n6",
+          "target": "n6"
+        },
+        {
+          "x1": 165.0,
+          "y1": 386.0,
+          "x2": 340.0,
+          "y2": 458.0,
+          "source": "n4",
+          "target": "n7"
+        },
+        {
+          "x1": 515.0,
+          "y1": 418.0,
+          "x2": 340.0,
+          "y2": 458.0,
+          "source": "n6",
+          "target": "n7"
+        }
+      ],
+      "source_locator": {
+        "doc": "多记录生成文书与审批分流图.html"
+      }
+    },
+    {
+      "graph_id": "监理日志项目级自动任务机制图",
+      "title": "监理日志项目级自动任务机制",
+      "nodes": [
+        {
+          "id": "n1",
+          "label": "总监设置启动时间点",
+          "x": 190.0,
+          "y": 40.0,
+          "w": 300.0,
+          "h": 56.0
+        },
+        {
+          "id": "n2",
+          "label": "到点自动触发定时任务",
+          "x": 190.0,
+          "y": 156.0,
+          "w": 300.0,
+          "h": 56.0
+        },
+        {
+          "id": "n3",
+          "label": "汇总前一天全项目个人工作记录",
+          "x": 190.0,
+          "y": 272.0,
+          "w": 300.0,
+          "h": 56.0
+        },
+        {
+          "id": "n4",
+          "label": "按统表要求生成两份日志",
+          "x": 190.0,
+          "y": 388.0,
+          "w": 300.0,
+          "h": 56.0
+        },
+        {
+          "id": "n5",
+          "label": "直接归档资料库",
+          "x": 190.0,
+          "y": 504.0,
+          "w": 300.0,
+          "h": 56.0
+        },
+        {
+          "id": "n6",
+          "label": "时序约束",
+          "x": 90.0,
+          "y": 590.0,
+          "w": 500.0,
+          "h": 50.0
+        }
+      ],
+      "edges": [
+        {
+          "x1": 340.0,
+          "y1": 96.0,
+          "x2": 340.0,
+          "y2": 150.0,
+          "source": "n1",
+          "target": "n2"
+        },
+        {
+          "x1": 340.0,
+          "y1": 212.0,
+          "x2": 340.0,
+          "y2": 266.0,
+          "source": "n2",
+          "target": "n3"
+        },
+        {
+          "x1": 340.0,
+          "y1": 328.0,
+          "x2": 340.0,
+          "y2": 382.0,
+          "source": "n3",
+          "target": "n4"
+        },
+        {
+          "x1": 340.0,
+          "y1": 444.0,
+          "x2": 340.0,
+          "y2": 498.0,
+          "source": "n4",
+          "target": "n5"
+        }
+      ],
+      "source_locator": {
+        "doc": "监理日志项目级自动任务机制图.html"
+      }
+    },
+    {
+      "graph_id": "记录分流总图",
+      "title": "记录分流总图",
+      "nodes": [
+        {
+          "id": "n1",
+          "label": "工作台录入 · 七类",
+          "x": 250.0,
+          "y": 40.0,
+          "w": 180.0,
+          "h": 44.0
+        },
+        {
+          "id": "n2",
+          "label": "工作记录 · 一条记录",
+          "x": 225.0,
+          "y": 112.0,
+          "w": 230.0,
+          "h": 56.0
+        },
+        {
+          "id": "n3",
+          "label": "路径 A　选当日部分或全部记录",
+          "x": 50.0,
+          "y": 216.0,
+          "w": 240.0,
+          "h": 48.0
+        },
+        {
+          "id": "n4",
+          "label": "生成个人工作记录",
+          "x": 50.0,
+          "y": 290.0,
+          "w": 240.0,
+          "h": 56.0
+        },
+        {
+          "id": "n5",
+          "label": "当日置顶",
+          "x": 50.0,
+          "y": 372.0,
+          "w": 240.0,
+          "h": 56.0
+        },
+        {
+          "id": "n6",
+          "label": "路径 B　选一条或多条记录",
+          "x": 390.0,
+          "y": 216.0,
+          "w": 240.0,
+          "h": 48.0
+        },
+        {
+          "id": "n7",
+          "label": "自动匹配统表生成文书",
+          "x": 390.0,
+          "y": 290.0,
+          "w": 240.0,
+          "h": 56.0
+        },
+        {
+          "id": "n8",
+          "label": "审批分流",
+          "x": 390.0,
+          "y": 372.0,
+          "w": 240.0,
+          "h": 56.0
+        },
+        {
+          "id": "n9",
+          "label": "个人置顶卡 · 不进文书流转",
+          "x": 50.0,
+          "y": 454.0,
+          "w": 240.0,
+          "h": 44.0
+        },
+        {
+          "id": "n10",
+          "label": "归档资料库 · 机构域项目文件夹",
+          "x": 390.0,
+          "y": 454.0,
+          "w": 240.0,
+          "h": 44.0
+        }
+      ],
+      "edges": [
+        {
+          "x1": 340.0,
+          "y1": 84.0,
+          "x2": 340.0,
+          "y2": 108.0,
+          "source": "n1",
+          "target": "n2"
+        },
+        {
+          "x1": 340.0,
+          "y1": 168.0,
+          "x2": 170.0,
+          "y2": 212.0,
+          "source": "n2",
+          "target": "n3"
+        },
+        {
+          "x1": 340.0,
+          "y1": 168.0,
+          "x2": 510.0,
+          "y2": 212.0,
+          "source": "n2",
+          "target": "n6"
+        },
+        {
+          "x1": 170.0,
+          "y1": 264.0,
+          "x2": 170.0,
+          "y2": 286.0,
+          "source": "n3",
+          "target": "n4"
+        },
+        {
+          "x1": 170.0,
+          "y1": 346.0,
+          "x2": 170.0,
+          "y2": 368.0,
+          "source": "n4",
+          "target": "n5"
+        },
+        {
+          "x1": 510.0,
+          "y1": 264.0,
+          "x2": 510.0,
+          "y2": 286.0,
+          "source": "n6",
+          "target": "n7"
+        },
+        {
+          "x1": 510.0,
+          "y1": 346.0,
+          "x2": 510.0,
+          "y2": 368.0,
+          "source": "n7",
+          "target": "n8"
+        },
+        {
+          "x1": 170.0,
+          "y1": 428.0,
+          "x2": 170.0,
+          "y2": 450.0,
+          "source": "n5",
+          "target": "n9"
+        },
+        {
+          "x1": 510.0,
+          "y1": 428.0,
+          "x2": 510.0,
+          "y2": 450.0,
+          "source": "n8",
+          "target": "n10"
+        }
+      ],
+      "source_locator": {
+        "doc": "记录分流总图.html"
+      }
+    }
+  ],
+  "graph_edges_semantic": 28,
+  "graph_edges_total": 28
+}
