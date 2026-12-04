@@ -714,6 +714,14 @@ version: 1
   - AllowedUser：包含 proposal_create_work_records / proposal_create_hazard
 - 结论：schema 可见性与执行权限一致，不再泄漏写工具目录。
 
+### 10.15 多附件来源覆盖波动
+
+- 观察：T11（两个附件 → 一条旁站）曾出现 `evidence=1`，重跑恢复 `evidence=2`。
+- 判断：模型波动，不是稳定代码缺陷；但来源覆盖对可追溯性重要。
+- 加固：提示词规则 16——“本轮读了多个附件时，sources 必须列出每个实际使用的附件”。
+- 复跑：T11 `evidence=2`，API 13/13。
+- **INCONCLUSIVE**：单次复跑不能证明不再波动；需真实素材回归持续观察。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK

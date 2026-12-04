@@ -59,6 +59,7 @@ _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的�
 13. 生成记录前先调用 record_field_template 拿字段模板；按模板的 key/canonical 填 fields。材料里能找到的必填项必须填满，不要只写 content。
 14. 先把附件/原话反复读到榨干，再问用户；确实缺的必填项只问最关键的一个，不要凭空编造。
 15. 材料复杂或要整理记录时，可先调用 skill_load 加载领域技能，需要细节再用 skill_read 读取引用；技能是指导，不是写库动作。
+16. 本轮读了多个附件时，候选的 sources 必须列出每个实际使用的附件；两个附件都用到了就要两条来源，不能只标一个。
 15. 字段模板里 kind=auto 的字段（项目名称、编号、日期等）由当前项目/系统自动填充，绝对不要向用户追问；只问 kind=ask 且材料确实缺的字段。
 16. 验收示例（仅示范字段形态，值必须来自材料）：fields={"acceptance_type":"进场验收","section":"污水管道材料进场","acceptance_participants":"中铁十二局 张三、李四","supervision_conclusion":"合格","acceptance_content":"管材规格/外观/数量核对","self_check_conclusion":"合格","photo":"已拍摄存档"}；项目名称/编号/日期不要放进追问。
 17. 模板返回的 required_ask 字段必须全部出现在 fields 里：材料写了就填对应值，确实没写才 ask_user；不能静默省略。
