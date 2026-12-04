@@ -668,6 +668,21 @@ version: 1
 - 集成：runtime 实测模型调用 `skill_load` + `skill_read`，返回验收必填字段
 - 设计约束：技能只做指导/参考，不写库；不按文件类型路由
 
+### 10.8 P5 能力注册表 + MCP（已完成代码，外部 MCP 默认关闭）
+
+- `app/services/agent_capabilities.py`：统一 ToolSpec + Skill manifest（side_effect/approval/permissions/concurrency/source）
+- `/api/agent/tools` 增加 `capabilities` / `skills`，保留旧 `tools` 字段
+- `app/services/agent_mcp.py`：
+  - `AGENT_MCP_SERVERS_JSON` 配置，未配置不启动进程
+  - stdio JSON-RPC：initialize / notifications/initialized / tools/list / tools/call
+  - 命名空间 `mcp__<server>__<tool>`，动态 schema、超时、失败隔离
+- runtime：每轮 `tools/list` 发现 MCP schema，调用走 registry
+- 测试：
+  - capability API：`tools=31, capabilities=31, kinds={tool:30, skill:1}`，skills=`supervision-records`
+  - MCP 客户端 2/2（fake stdio server：list + call + manifest）
+  - runtime 未配置 MCP 冒烟：kind=chat，正常回复
+- **INCONCLUSIVE**：未接真实外部 MCP server；配置/权限/密钥/生产开关未验证
+
 ---
 
 ## 11. 轮次收口状态（2026-12-04，80/80）

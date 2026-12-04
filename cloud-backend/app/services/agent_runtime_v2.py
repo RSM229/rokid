@@ -494,6 +494,10 @@ def _is_concurrency_safe(name: str) -> bool:
 
 
 async def _execute_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    if name.startswith("mcp__"):
+        from app.services import agent_mcp
+
+        return await agent_mcp.registry.call(name, args)
     if name not in V2_TOOLS:
         return _error("UNKNOWN_TOOL", f"未知工具：{name}")
     try:
@@ -662,6 +666,14 @@ async def run(
     if not message:
         return {"kind": "chat", "reply": "请先说一句要做什么。", "cards": [], "actions": []}
 
+    mcp_schemas: list[dict[str, Any]] = []
+    try:
+        from app.services import agent_mcp
+
+        mcp_schemas = await agent_mcp.registry.list_openai_schemas()
+    except Exception:
+        logger.warning("MCP 工具发现失败，本轮跳过外部 MCP", exc_info=True)
+
     # 当前事件之前的历史：derive_messages，不再拼字符串。
     prior_events = await agent_session_events.load_events(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
@@ -791,6 +803,9 @@ async def run(
             schemas = _available_schemas(
                 user, step=step, has_attachments=bool(attachment_ids),
             )
+            if mcp_schemas:
+                existing = {item["function"]["name"] for item in schemas}
+                schemas.extend(item for item in mcp_schemas if item["function"]["name"] not in existing)
             await agent_session_events.append_event(
                 db, user_id=int(user.id), project_id=project_id,
                 conversation_id=conversation_id, type_="request/header",

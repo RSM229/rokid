@@ -4188,6 +4188,7 @@ async def agent_undo(
 
 @router.get("/tools")
 async def agent_tools_list(user: User = Depends(get_current_user)):
+    from app.services import agent_capabilities
 
     items: list[dict[str, Any]] = []
     for spec in agent_tools.TOOLS:
@@ -4199,7 +4200,13 @@ async def agent_tools_list(user: User = Depends(get_current_user)):
             "permission": spec.permission,
             "allowed": bool(not spec.permission or user.has_permission(spec.permission)),
         })
-    return {"count": len(items), "tools": items}
+    capabilities = agent_capabilities.list_capabilities(user)
+    return {
+        "count": len(items),
+        "tools": items,
+        "capabilities": capabilities,
+        "skills": [item for item in capabilities if item["kind"] == "skill"],
+    }
 
 
 @router.get("/requests")
