@@ -649,6 +649,9 @@ async def run(
     message: str,
     attachment_ids: list[int],
     mentions: list[dict[str, Any]] | None = None,
+    material: str | None = None,
+    prefill: dict[str, Any] | None = None,
+    form_values: dict[str, Any] | None = None,
     provider: str | None = None,
     model: str | None = None,
     stream: bool = False,
@@ -727,6 +730,17 @@ async def run(
                 messages.append({"role": "system", "content": research_block})
         except Exception:
             logger.warning("runtime 资料库 mentions 检索失败", exc_info=True)
+    structured_lines = []
+    if material:
+        structured_lines.append("【用户素材识别结果（只作事实来源，不得编造）】\n" + str(material)[:6000])
+    if prefill:
+        structured_lines.append("【结构化预填（用户已提供/水印识别，优先采用）】\n"
+                                + json.dumps(prefill, ensure_ascii=False)[:3000])
+    if form_values:
+        structured_lines.append("【用户已填表单字段（按字段名对应，优先采用）】\n"
+                                + json.dumps(form_values, ensure_ascii=False)[:3000])
+    if structured_lines:
+        messages.append({"role": "system", "content": "\n\n".join(structured_lines)})
     messages.extend(history)
     messages.append({"role": "user", "content": user_content})
     started = time.monotonic()

@@ -644,6 +644,18 @@ version: 1
 - 验证：`tsc=0`、`npm test 202/202`、CLI preview 1,558,657B 构建通过
 - **INCONCLUSIVE**：未做真机 UI 验证；停止生成、进度上报、历史恢复的页面行为需要在真机确认
 
+### 10.6 P3 其余入口切 runtime（代码完成）
+
+- `startAttachmentImport`：改 runtime，`applyAgentReply` 渲染 review_plan
+- `generateRecordFromFile`：改 runtime
+- `runAgentWithMaterial`：改 runtime；runtime 新增 material/prefill 结构化上下文
+- `submitAgentForm`：改 runtime；runtime 新增 form_values 结构化上下文
+- `sendHandleAttachments` 回退：端点也改 runtime
+- 入口棘轮：小程序旧 `/agent/chat` 调用 **total=0**
+- 验证：`tsc=0`、`npm test 202/202`、preview 1,557,110B
+- 后端冒烟：material+prefill+form_values → kind=chat，历史 2 条
+- **INCONCLUSIVE**：表单草稿续填、语音素材建档的端到端页面行为未真机验证
+
 ---
 
 ## 11. 轮次收口状态（2026-12-04，80/80）

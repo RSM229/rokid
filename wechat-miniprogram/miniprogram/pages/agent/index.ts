@@ -1890,10 +1890,10 @@ Page(themed({
         provider: selModel?.provider || undefined,
         model: selModel?.model || undefined,
       }
-      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: requestData,
-        timeout: AGENT_CHAT_TIMEOUT_MS,
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
       // 旧 /agent/chat 是单步执行：首步只读一个附件，剩余动作以 chips/“点下面继续”返回。
       // 自动把 chip 文案发回去，最多 4 轮，把 N 个附件读完再合并成一条回复。
@@ -1910,14 +1910,14 @@ Page(themed({
         try {
           void this.reportAgentProgress(requestId, 'attachment_read', 'running',
             `继续读取附件（${round + 1}/4）`, { message: followMessage })
-          const follow = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+          const follow = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
             method: 'POST',
             data: {
               ...requestData,
               request_id: newOperationId('agent-handle-read'),
               message: followMessage,
             },
-            timeout: AGENT_CHAT_TIMEOUT_MS,
+            timeout: AGENT_RUNTIME_TIMEOUT_MS,
           })
           if (!follow) break
           const followReply = String(follow.reply || '').trim()
@@ -3742,7 +3742,7 @@ Page(themed({
       .map(m => ({ role: m.role, text: m.text }))
 
     try {
-      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: text,
@@ -3758,7 +3758,7 @@ Page(themed({
           provider: selModel?.provider || undefined,
           model: selModel?.model || undefined,
         },
-        timeout: AGENT_CHAT_TIMEOUT_MS,
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
       // 🔴 2026-11-16 用户口径「识别的内容只保留到思考里，不需要写出来」：
       // 不再把 formatWatermark(wmFields) 逐项拼进对话。水印值仍由 wmFields /
@@ -4186,7 +4186,7 @@ Page(themed({
         .filter(message => message.role === 'user' || message.role === 'assistant')
         .map(message => ({ role: message.role, text: message.text }))
       const selectedModel = this.data.models.find(model => model.id === this.data.currentModel)
-      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: summary || '按表单补充信息',
@@ -4199,7 +4199,7 @@ Page(themed({
           provider: selectedModel?.provider,
           model: selectedModel?.model,
         },
-        timeout: AGENT_CHAT_TIMEOUT_MS,
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
       this.updateAgentForm(messageIndex, current => ({ ...current, busy: false }))
       this.applyAgentReply(result, this.data.messages)
@@ -4690,43 +4690,18 @@ Page(themed({
     const messages = [...this.data.messages, userMsg] as Message[]
     this.setData({ messages, loading: true })
     try {
-      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: `用户上传了附件《${filename}》。请先用 attachment_describe / attachment_read_table / attachment_read_text 查看实际内容，不要假设版式；再判断要整理成几条工作记录、分别是什么类型。只提取附件里有的事实，来源要带工作表/行号或页码。`,
           request_id: newOperationId('agent-attachment'),
           conversation_id: conversationIdFor(this.currentSessionId),
           attachment_ids: attachmentIds,
-          history: [],
           mode: this.data.mode,
         },
-        timeout: AGENT_CHAT_TIMEOUT_MS,
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
-      const cards: AgentCard[] = result.cards && result.cards.length
-        ? result.cards
-        : (result.card ? [result.card] : [])
-      const actions: { label: string; command: string }[] = (result.actions || [])
-        .filter(a => a.url)
-        .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
-      if (result.undo) {
-        actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
-      }
-      for (const cd of cards) {
-        if (cd.kind === 'work_record' && cd.id) {
-          actions.push({ label: '生成 PDF/Word', command: `gen-doc:${cd.id}` })
-        }
-      }
-      this.setData({
-        messages: [...messages, {
-          role: 'assistant',
-          text: result.reply || '未能从附件整理出工作记录',
-          cards,
-          actions,
-          hint: result.need_more && result.need_more.length && !(result.reply && result.reply.trim())
-            ? `还需要补充：${result.need_more.join('、')}`
-            : undefined,
-        }],
-      })
+      this.applyAgentReply(result, messages)
     } catch (error) {
       this.setData({
         messages: [...messages, {
@@ -4815,44 +4790,17 @@ Page(themed({
     this.setData({ messages, loading: true })
     try {
       // 走智能体：让服务端真正落库一条工作记录（而不是只回一段文字）
-      const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {
+      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
           message: `请根据下面这份导入文件的内容，创建一条规范的工作记录（自动判断巡视/旁站/验收/见证）并回执给我。\n\n文件《${filename}》内容：\n${brief}`,
           request_id: newOperationId('agent-chat'),
           conversation_id: conversationIdFor(this.currentSessionId),
-          history: [],
           mode: this.data.mode,
         },
-        timeout: AGENT_CHAT_TIMEOUT_MS,
+        timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
-      const cards: AgentCard[] = result.cards && result.cards.length
-        ? result.cards
-        : (result.card ? [result.card] : [])
-      const actions: { label: string; command: string }[] = (result.actions || [])
-        .filter(a => a.url)
-        .map(a => ({ label: a.label, command: navigateCommand(a.url) }))
-      if (result.undo) {
-        actions.push({ label: '撤销', command: `agent-undo:${result.undo.entity}:${result.undo.id}` })
-      }
-      // 工作记录卡：附「生成文书」（渲染省统表并同步到我的资料库）
-      for (const cd of cards) {
-        if (cd.kind === 'work_record' && cd.id) {
-          actions.push({ label: '生成 PDF/Word', command: `gen-doc:${cd.id}` })
-        }
-      }
-      this.setData({
-        messages: [...messages, {
-          role: 'assistant',
-          text: result.reply || '生成失败：智能体未返回内容',
-          cards,
-          actions,
-          // 主气泡已含追问/接话文案时不再重复「还需要补充：」小字标签（2026-11-04）
-          hint: result.need_more && result.need_more.length && !(result.reply && result.reply.trim())
-            ? `还需要补充：${result.need_more.join('、')}`
-            : undefined,
-        }],
-      })
+      this.applyAgentReply(result, messages)
     } catch (error) {
       this.setData({
         messages: [...messages, { role: 'assistant', text: `生成失败：${(error as Error).message}`, timeText: formatMessageTime() }],

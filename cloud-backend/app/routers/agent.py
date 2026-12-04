@@ -206,6 +206,9 @@ class AgentRuntimeRequest(BaseModel):
     conversation_id: Optional[str] = None
     attachment_ids: list[int] = Field(default_factory=list)
     mentions: list[dict] = Field(default_factory=list)
+    material: Optional[str] = None
+    prefill: dict = Field(default_factory=dict)
+    form_values: dict = Field(default_factory=dict)
     provider: Optional[str] = None
     model: Optional[str] = None
     mode: Optional[str] = None
@@ -3693,6 +3696,7 @@ async def agent_runtime_chat(
         db, user=user, project=project, project_id=scope.project_id,
         conversation_id=conversation_id, message=(req.message or "").strip(),
         attachment_ids=req.attachment_ids, mentions=req.mentions,
+        material=req.material, prefill=req.prefill, form_values=req.form_values,
         provider=req.provider, model=req.model,
     )
     client_turn_id = (req.request_id or "").strip()[:64] or None
@@ -3741,6 +3745,7 @@ async def agent_runtime_chat_stream(
                 db, user=user, project=project, project_id=scope.project_id,
                 conversation_id=conversation_id, message=(req.message or "").strip(),
                 attachment_ids=req.attachment_ids, mentions=req.mentions,
+                material=req.material, prefill=req.prefill, form_values=req.form_values,
                 provider=req.provider,
                 model=req.model, stream=True, emit=emit,
             )
