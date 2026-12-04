@@ -644,4 +644,34 @@ version: 1
 - 验证：`tsc=0`、`npm test 202/202`、CLI preview 1,558,657B 构建通过
 - **INCONCLUSIVE**：未做真机 UI 验证；停止生成、进度上报、历史恢复的页面行为需要在真机确认
 
+---
+
+## 11. 轮次收口状态（2026-12-04，80/80）
+
+### 已完成（有源码/实测）
+
+- P0 旧入口棘轮：`scripts/mini_agent_endpoint_guard.cjs`，剩余 6 处旧调用，unexpected=0
+- P1 历史投影：runtime 写 user+assistant，request_id 幂等；实测 2 条/重试 2 条/列表可见
+- P2 mentions：runtime 接收 mentions，复用 `agent_research`；实测 kb_query 返回资料库规范
+- P2 纯文字：`handleLlmChat` 切 `/agent/runtime/chat`；`tsc=0`、`npm test 202/202`、preview 1,558,657B
+- P2 后 API 回归：13/13（T13 记录 555）
+
+### 未完成
+
+- P3 语音/素材、表单、导入仍走旧 `/agent/chat`（6 处）
+- P4 Skills（目录/manifest/加载）
+- P5 内部 capability registry / 外部 MCP
+- P6 删旧后端接口（受 Web 依赖限制）
+
+### INCONCLUSIVE
+
+- 真机 UI：停止生成、进度上报、历史恢复、@资料库交互、隐患照片显示
+- MCP `tools/list_changed`/状态机细节（本机无 DSH mcp 源码）
+- Codex 源码（本机只有技能产物与 MCP 配置）
+
+### 结论
+
+本轮完成“设计 + 历史统一 + 纯文字单入口”的垂直切片；统一运行时尚未全量落地，不应标 complete。剩余工作按 P3→P4→P5→P6 继续。
+
+
 
