@@ -4852,6 +4852,31 @@ async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
     )
 
 
+async def _skill_load(ctx: ToolContext, args: dict) -> dict:
+    from app.services import agent_skills
+
+    try:
+        skill = agent_skills.load_skill(str(args.get("name") or ""))
+    except ValueError as exc:
+        return _ok(f"技能读取失败：{exc}")
+    return _ok(
+        f"【技能 {skill['name']}】\n{skill['body']}",
+        data={"skill": skill["name"], "description": skill["description"]},
+    )
+
+
+async def _skill_read(ctx: ToolContext, args: dict) -> dict:
+    from app.services import agent_skills
+
+    try:
+        body = agent_skills.read_resource(
+            str(args.get("name") or ""), str(args.get("path") or ""),
+        )
+    except ValueError as exc:
+        return _ok(f"技能引用读取失败：{exc}")
+    return _ok(body[:12000], data={"path": str(args.get("path") or "")})
+
+
 async def _session_search(ctx: ToolContext, args: dict) -> dict:
 
     from app.services import agent_session_events as _session_events
@@ -5256,6 +5281,22 @@ TOOLS = tuple(
     )
     for spec in TOOLS
 )
+
+TOOLS = TOOLS + (
+    ToolSpec(
+        "skill_load",
+        "加载领域技能正文；材料复杂、需要记录整理方法时先加载对应技能。",
+        {"*name": "技能名，如 supervision-records"},
+        None, "read", _skill_load, concurrency_safe=True,
+    ),
+    ToolSpec(
+        "skill_read",
+        "读取技能内的参考文档；只读当前任务需要的 reference。",
+        {"*name": "技能名", "*path": "references/acceptance.md 这类相对路径"},
+        None, "read", _skill_read, concurrency_safe=True,
+    ),
+)
+
 
 TOOL_BY_NAME: dict[str, ToolSpec] = {t.name: t for t in TOOLS}
 

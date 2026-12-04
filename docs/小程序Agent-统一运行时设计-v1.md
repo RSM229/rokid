@@ -656,6 +656,18 @@ version: 1
 - 后端冒烟：material+prefill+form_values → kind=chat，历史 2 条
 - **INCONCLUSIVE**：表单草稿续填、语音素材建档的端到端页面行为未真机验证
 
+### 10.7 P4 Skills（已完成）
+
+- 新增 `cloud-backend/skills/supervision-records/`：
+  - `SKILL.md`（领域方法）
+  - `references/acceptance.md`、`station.md`、`observation.md`、`witness.md`
+- 新增 `app/services/agent_skills.py`：目录扫描、frontmatter 解析、正文加载、引用读取、路径越界拒绝
+- 新增工具 `skill_load` / `skill_read`，`concurrency_safe=True`，自动进入 runtime 可见工具集
+- runtime 系统上下文追加技能目录；提示词规则 15 指引按需加载
+- 单测：3/3（catalog、load/reference、traversal）
+- 集成：runtime 实测模型调用 `skill_load` + `skill_read`，返回验收必填字段
+- 设计约束：技能只做指导/参考，不写库；不按文件类型路由
+
 ---
 
 ## 11. 轮次收口状态（2026-12-04，80/80）
