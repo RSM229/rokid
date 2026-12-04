@@ -205,6 +205,7 @@ class AgentRuntimeRequest(BaseModel):
     request_id: Optional[str] = None
     conversation_id: Optional[str] = None
     attachment_ids: list[int] = Field(default_factory=list)
+    mentions: list[dict] = Field(default_factory=list)
     provider: Optional[str] = None
     model: Optional[str] = None
     mode: Optional[str] = None
@@ -3691,7 +3692,8 @@ async def agent_runtime_chat(
     result = await agent_runtime_v2.run(
         db, user=user, project=project, project_id=scope.project_id,
         conversation_id=conversation_id, message=(req.message or "").strip(),
-        attachment_ids=req.attachment_ids, provider=req.provider, model=req.model,
+        attachment_ids=req.attachment_ids, mentions=req.mentions,
+        provider=req.provider, model=req.model,
     )
     client_turn_id = (req.request_id or "").strip()[:64] or None
     await agent_tools.record_conversation_projection(
@@ -3738,7 +3740,8 @@ async def agent_runtime_chat_stream(
             result = await agent_runtime_v2.run(
                 db, user=user, project=project, project_id=scope.project_id,
                 conversation_id=conversation_id, message=(req.message or "").strip(),
-                attachment_ids=req.attachment_ids, provider=req.provider,
+                attachment_ids=req.attachment_ids, mentions=req.mentions,
+                provider=req.provider,
                 model=req.model, stream=True, emit=emit,
             )
             try:

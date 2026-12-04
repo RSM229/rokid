@@ -627,4 +627,12 @@ version: 1
 
 **INCONCLUSIVE**：runtime 现有工具列表中没有知识库检索工具；需要进一步读旧 `/agent/chat` 的 mentions 检索实现后再设计映射。
 
+### 10.4 P2 前置：runtime mentions（已完成）
+
+- `AgentRuntimeRequest` 增加 `mentions`
+- runtime `run()` 接收 mentions，复用 `agent_research.research` 注入资料库上下文
+- 不新增知识库工具，先保持与旧链路一致的检索来源
+- 实测：`kb_query=巡视记录` → 返回《市政监-11巡视记录》要求；历史 `['user','assistant']`
+- 结论：P2 不再被 mentions 阻塞；下一步可切 `handleLlmChat`
+
 

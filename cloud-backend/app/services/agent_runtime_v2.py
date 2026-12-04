@@ -648,6 +648,7 @@ async def run(
     conversation_id: str,
     message: str,
     attachment_ids: list[int],
+    mentions: list[dict[str, Any]] | None = None,
     provider: str | None = None,
     model: str | None = None,
     stream: bool = False,
@@ -714,9 +715,20 @@ async def run(
     )
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": _system_prompt()},
-        *history,
-        {"role": "user", "content": user_content},
     ]
+    if mentions:
+        try:
+            from app.services import agent_research
+
+            research_block = await agent_research.research(
+                db, user, project_id, message, mentions=mentions,
+            )
+            if research_block:
+                messages.append({"role": "system", "content": research_block})
+        except Exception:
+            logger.warning("runtime 资料库 mentions 检索失败", exc_info=True)
+    messages.extend(history)
+    messages.append({"role": "user", "content": user_content})
     started = time.monotonic()
     tool_calls_total = 0
     signatures: set[str] = set()
