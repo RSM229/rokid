@@ -24,6 +24,21 @@ REPORT_JSON = os.getenv("REPORT_JSON", "/tmp/agent_suite_report.json")
 records: list[dict] = []
 
 
+def upload_attachment(token: str, conversation_id: str, path: str) -> int:
+    boundary = f"----suite{int(time.time() * 1000)}"
+    filename = os.path.basename(path)
+    body = (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"conversation_id\"\r\n\r\n{conversation_id}\r\n"
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode() + open(path, "rb").read() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(BASE + "/api/media/attachment/upload", data=body, method="POST")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return int(json.loads(resp.read().decode()).get("id") or 0)
+
+
 def call(method: str, path: str, token: str | None = None, body=None, timeout: int = 120):
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method)
@@ -161,9 +176,19 @@ def main() -> int:
            and "读不到" not in reply and "不在当前会话" not in reply,
            f"status={status} kind={data.get('kind')} len={len(reply)}", reply[:200])
 
-    status, data = call("POST", "/api/agent/runtime/chat", chief, {
-        "message": "请把这两个附件整理成一条旁站记录，并说明来源。",
-        "conversation_id": "1760000001234", "attachment_ids": [21, 22], "mode": "web",
+    nn_conv = f"suite-nn-{int(time.time())}"
+    try:
+        nn_ids = [
+            upload_attachment(INSPECTOR_TOKEN, nn_conv, os.getenv("NN_IMAGE_A", "/tmp/realmat/p1.jpg")),
+            upload_attachment(INSPECTOR_TOKEN, nn_conv, os.getenv("NN_IMAGE_B", "/tmp/realmat/p2.jpg")),
+        ]
+    except Exception as exc:  # noqa: BLE001
+        nn_ids = []
+        print(f"T11 附件播种失败: {type(exc).__name__}: {exc}")
+    status, data = call("POST", "/api/agent/runtime/chat", INSPECTOR_TOKEN, {
+        "message": "这两张是沙盛四路 2026-11-01 的现场照片，巡视人张三，巡视时间 09:00-10:00。"
+                   "请整理成一条巡视记录，并说明来源。",
+        "conversation_id": nn_conv, "attachment_ids": nn_ids, "mode": "web",
     }, timeout=480)
     plan2 = ((data.get("review_plan") or {}).get("plan") or {})
     evidence = plan2.get("evidence") or []
@@ -172,11 +197,11 @@ def main() -> int:
     record("T11", "runtime N:N 提案带来源",
            status == 200 and data.get("kind") == "action" and len(evidence) >= 2 and bool(types2),
            f"status={status} kind={data.get('kind')} evidence={len(evidence)} types={types2}",
-           {"locators": locators})
+           {"locators": locators, "attachments": nn_ids})
 
-    status, data = call("POST", "/api/agent/runtime/chat", INSPECTOR_TOKEN, {
-        "message": "请把这两个附件整理成一条旁站记录。",
-        "conversation_id": "1760000001234", "attachment_ids": [21, 22], "mode": "web",
+    status, data = call("POST", "/api/agent/runtime/chat", chief, {
+        "message": "请把这两个附件整理成一条巡视记录。",
+        "conversation_id": nn_conv, "attachment_ids": nn_ids, "mode": "web",
     }, timeout=480)
     reply12 = str(data.get("reply") or "")
     plan12 = ((data.get("review_plan") or {}).get("plan") or {})

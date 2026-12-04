@@ -722,6 +722,14 @@ version: 1
 - 复跑：T11 `evidence=2`，API 13/13。
 - **INCONCLUSIVE**：单次复跑不能证明不再波动；需真实素材回归持续观察。
 
+### 10.16 T11 夹具漂移修正
+
+- 后续 5 次 T11 全为 `kind=chat`、evidence=0；回复“附件 21/22 不在当前会话”。
+- 查库：附件 21/22 属 `user_id=1, project_id=15`；T11 用 chief token，项目范围不匹配 → 无法访问。
+- 判定：**测试夹具过期**，不是 runtime 产品缺陷；T11 evidence=1 与后续不可读是两件事。
+- 修正：API 套件 T11/T12 自播种（inspector 上传 p1/p2），不再依赖硬编码 21/22。
+- 复跑：T11 evidence=2（巡视）、T12 隔离 chat、**13/13**。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK
