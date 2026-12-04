@@ -1,0 +1,49 @@
+{
+  "at": "2026-12-04T07:07:45.326Z",
+  "total": 7,
+  "allowed": [
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 1893,
+      "fn": "sendHandleAttachments",
+      "text": "const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    },
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 1913,
+      "fn": "sendHandleAttachments",
+      "text": "const follow = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    },
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 3745,
+      "fn": "runAgentWithMaterial",
+      "text": "const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    },
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 4189,
+      "fn": "submitAgentForm",
+      "text": "const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    },
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 4333,
+      "fn": "handleLlmChat",
+      "text": "const { promise, abort } = abortableRequest<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    },
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 4693,
+      "fn": "startAttachmentImport",
+      "text": "const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    },
+    {
+      "file": "wechat-miniprogram\\miniprogram\\pages\\agent\\index.ts",
+      "line": 4818,
+      "fn": "generateRecordFromFile",
+      "text": "const result = await request<AgentChatResponse>(AGENT_CHAT_ENDPOINT, {"
+    }
+  ],
+  "unexpected": []
+}

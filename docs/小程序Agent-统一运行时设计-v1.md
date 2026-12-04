@@ -585,3 +585,46 @@ version: 1
 
 确认后进入开发 loop：每轮先读上一轮结果 → 选一个垂直切片 → 测试先行 → 实现 → 破坏验证 → 记录 → 更新设计。
 
+---
+
+## 10. 实施进度（每轮更新）
+
+### 10.1 P0 入口棘轮（已完成）
+
+`scripts/mini_agent_endpoint_guard.cjs`：
+
+- 扫描小程序所有 `.ts` 的 `AGENT_CHAT_ENDPOINT` / `/agent/chat`
+- 只允许迁移清单内的 6 个函数；新增调用直接失败
+- 实测：`total=7`，`allowed=7`，`unexpected=[]`
+- 报告：`docs/mini-agent-endpoint-guard.json`
+
+当前旧入口清单：
+
+| 函数 | 调用数 |
+|---|---:|
+| sendHandleAttachments | 2 |
+| runAgentWithMaterial | 1 |
+| submitAgentForm | 1 |
+| handleLlmChat | 1 |
+| startAttachmentImport | 1 |
+| generateRecordFromFile | 1 |
+
+### 10.2 P1 历史投影（已完成）
+
+- runtime/chat 成功后写 user+assistant 投影
+- request_id 幂等
+- 实测：首次 2 条、重试仍 2 条、历史列表可见
+
+### 10.3 P2 纯文字切 runtime（阻塞，未做）
+
+读代码后发现 `handleLlmChat` 会发送 `mentions`（`kb_query/kb_folder/kb_doc`），而 runtime 协议没有 `mentions`，也没有对应的知识库检索工具。
+
+直接切会丢失 @知识库范围。因此 P2 前置条件：
+
+1. runtime 增加 `mentions` 输入，或把 mentions 转成结构化 tool input
+2. 增加知识库检索工具（或复用旧检索服务）
+3. 真实测试：@知识库问答、普通问答、导航、记录整理
+
+**INCONCLUSIVE**：runtime 现有工具列表中没有知识库检索工具；需要进一步读旧 `/agent/chat` 的 mentions 检索实现后再设计映射。
+
+
