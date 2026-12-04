@@ -762,6 +762,14 @@ version: 1
   - 收据表已恢复 `agent_turn_receipts`
 - 结论：历史投影失败不再拖垮回执，已实测；同时暴露 staging 版本漂移，已修正。
 
+### 10.21 生产/staging 一致性检查
+
+- 新增 `scripts/check_backend_parity.sh`：对比关键 Agent 文件 sha256（runtime/tools/skills/mcp/capabilities/model/router/SKILL.md）。
+- 首次检查：核心 3 文件 SAME，但 staging **缺** agent_skills/agent_mcp/agent_capabilities/skills。
+- 补齐并重启后：8 项全部 **SAME**。
+- staging `/agent/tools`：`tools=31, capabilities=32, skills=['supervision-records']`。
+- 结论：staging 与生产同版，后续 staging 测试结论可信。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK
