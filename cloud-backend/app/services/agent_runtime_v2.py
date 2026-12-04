@@ -8,8 +8,10 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
+import re
 import time
 from datetime import date, datetime
 from typing import Any
@@ -189,6 +191,45 @@ def _parse_args(raw: Any) -> dict[str, Any]:
         return parsed if isinstance(parsed, dict) else {}
     except (TypeError, ValueError):
         return {}
+
+
+def _parse_text_tool_calls(content: str) -> tuple[list[dict[str, Any]], str]:
+    """兜底解析 Anthropic XML 工具调用，仅用于供应商未返回原生 tool_calls。"""
+    text = html.unescape(str(content or ""))
+    # DeepSeek 本地网关会把特殊工具标记当普通文本吐出：
+    #   <｜DSML｜ tool_calls> ... </tool_calls>
+    # 全角竖线 U+FF5C + DSML 是模型特殊 token，不是业务文本。
+    text = text.replace("\uff5c", "|")
+    text = re.sub(r"<\|DSML\|\s*", "<", text)
+    match = re.search(
+        r"<\s*(?:antml:)?tool[_\s]?calls>(.*?)</\s*(?:antml:)?tool[_\s]?calls>", text, re.S,
+    )
+    if not match:
+        return [], text.strip()
+    calls: list[dict[str, Any]] = []
+    for invoke in re.finditer(
+        r'<invoke\s+name="([^"]+)"\s*>(.*?)</invoke>', match.group(1), re.S,
+    ):
+        name = invoke.group(1).strip()
+        body = invoke.group(2)
+        args: dict[str, Any] = {}
+        for parameter in re.finditer(
+            r'<parameter\s+name="([^"]+)"[^>]*>(.*?)</parameter>', body, re.S,
+        ):
+            key = parameter.group(1).strip()
+            raw = html.unescape(parameter.group(2)).strip()
+            try:
+                args[key] = json.loads(raw)
+            except (TypeError, ValueError):
+                args[key] = raw
+        if name:
+            calls.append({
+                "id": f"textcall_{len(calls)}",
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+            })
+    cleaned = (text[:match.start()] + text[match.end():]).strip()
+    return calls, cleaned
 
 
 def _ok(reply: str, **kw: Any) -> dict[str, Any]:
@@ -547,6 +588,7 @@ async def _stream_message(
     emit: Any | None,
     provider: str | None,
     model: str | None,
+    max_tokens: int,
 ) -> dict[str, Any]:
     """用网关流式接口跑一次模型请求，累积 reasoning/content/tool_calls。
 
@@ -556,7 +598,7 @@ async def _stream_message(
     tool_calls: list[dict[str, Any]] = []
     async for event in model_gateway.stream_chat_completion(
         messages, temperature=0.2, provider=provider, model=model,
-        tools=schemas, tool_choice="auto",
+        tools=schemas, tool_choice="auto", max_tokens=max_tokens,
     ):
         kind = event.get("type")
         if kind == "reasoning" and event.get("text"):
@@ -619,6 +661,18 @@ async def run(
         data={"text": message, "source": "user"},
         turn=turn, source_kind="user", surface_op="append",
     )
+
+    if not attachment_ids and conversation_id:
+        from app.models.agent_attachment import AgentAttachment
+
+        rows = (await db.execute(
+            select(AgentAttachment).where(
+                AgentAttachment.user_id == int(user.id),
+                AgentAttachment.conversation_id == conversation_id,
+                AgentAttachment.project_id == project_id,
+            ).order_by(AgentAttachment.id.desc()).limit(9)
+        )).scalars().all()
+        attachment_ids = list(reversed([int(row.id) for row in rows]))
 
     attachment_block = await _attachment_block(
         db, user_id=int(user.id), project_id=project_id,
@@ -690,12 +744,14 @@ async def run(
                 if stream and emit is not None:
                     last_message = await _stream_message(
                         messages, schemas, emit, provider, model,
+                        settings.agent_runtime_max_output_tokens,
                     )
                     _config = None
                 else:
                     last_message, _config = await model_gateway.chat_completion_message(
                         messages, temperature=0.2, provider=provider, model=model,
                         tools=schemas, tool_choice="auto",
+                        max_tokens=settings.agent_runtime_max_output_tokens,
                     )
             except model_gateway.ModelGatewayError:
                 raw = await _json_fallback(messages, provider=provider, model=model)
@@ -718,6 +774,14 @@ async def run(
                 calls = [call]
                 last_message = {"content": "", "tool_calls": calls}
             tool_calls = last_message.get("tool_calls") or []
+            if not tool_calls:
+                parsed_calls, cleaned = _parse_text_tool_calls(
+                    str(last_message.get("content") or "")
+                )
+                if parsed_calls:
+                    tool_calls = parsed_calls
+                    last_message["tool_calls"] = parsed_calls
+                    last_message["content"] = cleaned
             if not tool_calls:
                 reply = str(last_message.get("content") or "").strip()
                 await _step_end(db, user, project_id, conversation_id, turn, step)
