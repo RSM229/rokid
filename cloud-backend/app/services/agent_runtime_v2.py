@@ -872,6 +872,15 @@ async def run(
                     for key in ("review_plan", "proposal", "ask_user", "final", "concluded"):
                         if extra.get(key) and not terminal.get(key):
                             terminal[key] = extra[key]
+                    extra_proposal = extra.get("proposal")
+                    if extra_proposal:
+                        existing = {
+                            str(item.get("id"))
+                            for item in (terminal.get("proposals") or [])
+                            if isinstance(item, dict)
+                        }
+                        if str(extra_proposal.get("id")) not in existing:
+                            terminal.setdefault("proposals", []).append(extra_proposal)
                     terminal["cards"] = list(terminal.get("cards") or []) + list(extra.get("cards") or [])
                     terminal["actions"] = list(terminal.get("actions") or []) + list(extra.get("actions") or [])
                     extra_reply = str(extra.get("reply") or "").strip()
@@ -927,6 +936,7 @@ async def _from_tool_result(
         "reply": reply, "cards": cards, "actions": actions, "model": model,
         "review_plan": result.get("review_plan"),
         "proposal": result.get("proposal"),
+        "proposals": result.get("proposals") or [],
         "need_more": result.get("need_more") or [],
         "tool": (result.get("proposal") or {}).get("kind") if result.get("proposal") else None,
     }

@@ -307,6 +307,7 @@ interface AgentChatResponse {
   request_plan?: AgentRequestPlan
   review_plan?: any
   proposal?: any
+  proposals?: any[]
   /** 长期偏好沉淀建议：模型判定或重复表达检测命中时返回，前端出「记住/不用」卡片 */
   preference_suggestion?: {
     rule: string
@@ -1796,8 +1797,17 @@ Page(themed({
       const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url).map(a => ({ label: a.label, command: navigateCommand(a.url) }))
-      if (result.proposal?.id) {
-        actions.push({ label: '确认创建隐患', command: confirmProposalCommand(result.proposal.id) })
+      const proposals = [result.proposal, ...(result.proposals || [])]
+        .filter(item => item?.id)
+      const seenProposalIds = new Set<number>()
+      for (const proposal of proposals) {
+        const proposalId = Number(proposal.id)
+        if (!proposalId || seenProposalIds.has(proposalId)) continue
+        seenProposalIds.add(proposalId)
+        actions.push({
+          label: proposals.length > 1 ? `确认创建隐患${seenProposalIds.size}` : '确认创建隐患',
+          command: confirmProposalCommand(proposalId),
+        })
       }
       const assistant: Message = {
         role: 'assistant', text: result.reply || '附件已读完', cards, actions,
