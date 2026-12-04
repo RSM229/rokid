@@ -1,0 +1,3921 @@
+{
+  "counts": {
+    "cases": 19,
+    "fields": 125,
+    "ontology": 8,
+    "bindings": 41,
+    "template_examples": 3,
+    "rules": 27,
+    "rule_numbered": 8,
+    "rule_table_rows": 19,
+    "graphs": 5
+  },
+  "graphs": [
+    {
+      "graph_id": "七类资料分类图",
+      "nodes": 11,
+      "edges": 0
+    },
+    {
+      "graph_id": "个人工作记录生成与兜底规则图",
+      "nodes": 7,
+      "edges": 7
+    },
+    {
+      "graph_id": "多记录生成文书与审批分流图",
+      "nodes": 7,
+      "edges": 8
+    },
+    {
+      "graph_id": "监理日志项目级自动任务机制图",
+      "nodes": 6,
+      "edges": 4
+    },
+    {
+      "graph_id": "记录分流总图",
+      "nodes": 10,
+      "edges": 9
+    }
+  ],
+  "issues": [],
+  "objects": {
+    "cases": [
+      {
+        "case_id": "case.pangzhan.01",
+        "process": "静压桩施工",
+        "record_type": "旁站",
+        "required_observations": [
+          "施工人员到位情况：质检员到岗、测量员到岗；桩机司机、起重工、电焊工等人员上岗证齐全有效",
+          "施工机械设备到场情况：台数",
+          "当天桩进场数量",
+          "当天完成压桩数量，其中最大压力、最小压力",
+          "压桩顺序符合施工方案",
+          "接桩同心度、垂直度、焊缝质量符合施工规范要求",
+          "焊缝自然冷却时间≥1min",
+          "焊接时端板清理干净，焊接层数≥2 层，内层焊缝清理干净",
+          "复核桩定位、垂直度、桩顶标高符合设计和规范要求"
+        ],
+        "problem_handling": "压桩异常情况（桩头压爆、标高偏差、超出控制压力等）、其他压桩异常，针对发现问题逐一提出处理意见并跟踪检查情况。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 20,
+          "h2": "## 1. 静压桩施工（第 2 页）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.02",
+        "process": "梁柱节点施工",
+        "record_type": "旁站",
+        "required_observations": [
+          "施工人员到位情况：质检员到岗、施工员到岗，特殊工种上岗证齐全有效",
+          "施工机械设备到场情况",
+          "梁柱节点钢筋施工情况",
+          "施工单位自检情况",
+          "钢筋绑扎（搭接、焊接）按施工方案执行",
+          "钢筋锚固符合设计和规范要求",
+          "加强筋布置符合设计和规范要求",
+          "钢筋间距符合设计和规范要求",
+          "保护层设置符合设计和规范要求",
+          "梁板柱尺寸符合设计要求",
+          "梁板柱节点混凝土振捣密实"
+        ],
+        "problem_handling": "是否发生上表中\"施工情况\"和\"监理情况\"的问题，若有则在处理意见中写明；若无异常情况则写\"施工正常\"。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 37,
+          "h2": "## 2. 梁柱节点施工（第 3 页）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.03",
+        "process": "混凝土施工",
+        "record_type": "旁站",
+        "required_observations": [
+          "施工人员到位情况：质检员、安全员到岗；模板工、钢筋工、水电安装维护人员、交通指挥及清理人员、混凝土工到场人数",
+          "施工机械设备：插入式振动器台数、平板式振动器台数、混凝土泵车辆数",
+          "商品混凝土配合比单编号、混凝土强度等级、混凝土设计坍落度",
+          "混凝土浇筑量，自某轴向某轴按顺序浇筑",
+          "混凝土试块留置情况：标养组数（含抗压及抗渗）、同条件组数、拆模组数",
+          "坍落度抽查情况（每组标养试块应有三个抽查数据），记录混凝土坍落度、对应车号、抽查时间",
+          "混凝土运输、浇筑及间歇的全部时间未超过混凝土的初凝时间",
+          "施工缝的留置位置及处理符合设计和施工方案要求",
+          "混凝土无漏振和过振现象",
+          "混凝土浇筑过程中主要受力筋、负弯矩钢筋无位移"
+        ],
+        "problem_handling": "混凝土浇筑过程中是否有模板变形、位移和模板内杂物未清除及模板未浇水湿润，钢筋踩乱踩坏、保护层不到位，安装管线损坏等情况，若有则在处理意见中写明。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 56,
+          "h2": "## 3. 混凝土施工（第 4–5 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.04",
+        "process": "钢结构吊装施工",
+        "record_type": "旁站",
+        "required_observations": [
+          "技术负责人、质检员、安全员均已到岗；吊装指挥员、特殊工种上岗证齐全有效",
+          "施工机械设备及测量仪器到场情况",
+          "钢结构吊装施工情况",
+          "施工单位自检情况",
+          "安全防护情况",
+          "钢结构吊装按施工方案和安全专项方案执行",
+          "基础轴线、基础标高、锚栓规格、支承面、锚栓、座浆垫板、杯口尺寸符合设计和规范要求",
+          "构件验收：顶紧接触面、垂直度、侧弯度符合设计要求",
+          "主体结构尺寸符合设计和规范要求",
+          "主要构件中心线、标高基准点等标记核验正确无误",
+          "桁架、梁安装精度、钢柱安装精度、吊车梁安装精度、檩条、墙架安装精度、平台、钢梯、栏杆安装精度、现场焊缝组对精度复核符合设计和规范要求",
+          "构件表面质量检查符合设计和规范要求"
+        ],
+        "problem_handling": "若无异常情况则写\"施工正常\"。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 76,
+          "h2": "## 4. 钢结构吊装施工（第 5 页中–6 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.05",
+        "process": "回填土施工",
+        "record_type": "旁站",
+        "required_observations": [
+          "施工人员到位情况：质检员、安全员到岗指挥和管理，特殊工种上岗证齐全有效",
+          "施工机械设备",
+          "回填土（含砂、石垫层）检验符合要求",
+          "回填分层已做清晰标记",
+          "检查基底清理干净，无积水、垃圾等现象",
+          "回填土按照规范要求用压路机、电动打夯机分层碾压、夯实",
+          "回填土施工执行施工方案",
+          "环刀取样检测密实度符合设计要求"
+        ],
+        "problem_handling": "上表\"施工情况\"和\"监理情况\"的问题在处理意见中写明；其他回填土施工异常情况（坑道安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 96,
+          "h2": "## 5. 回填土施工（第 6 页中–7 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.06",
+        "process": "防水工程施工（第 7 页中–8 页上）——真实填写实例",
+        "record_type": "旁站",
+        "required_observations": [],
+        "problem_handling": "",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 112,
+          "h2": "## 6. 防水工程施工（第 7 页中–8 页上）——真实填写实例"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.07",
+        "process": "承压管道系统水压试验",
+        "record_type": "旁站",
+        "required_observations": [
+          "水压试验方案已经报审通过",
+          "施工人员到位情况：质检员、安全员已经到岗，特殊工种上岗证齐全有效",
+          "施工机械设备按照试验方案配置到位，压力表检定证书有效",
+          "试验准备工作及试验操作符合试验方案和规范要求",
+          "系统试验水压为工作压力的 1.5 倍",
+          "试验压力稳压时间符合规范要求",
+          "压力降符合验收规范要求",
+          "检查阀门和管道各连接处未发现渗漏",
+          "水箱满水试验 24 小时无渗漏"
+        ],
+        "problem_handling": "试验中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 126,
+          "h2": "## 7. 承压管道系统水压试验（第 8 页中–9 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.08",
+        "process": "排水系统灌水试验",
+        "record_type": "旁站",
+        "required_observations": [
+          "灌水试验方案已经报审通过",
+          "施工人员到位情况：质检员、安全员均已到岗，特殊工种上岗证齐全有效",
+          "施工机械设备按照试验方案配置到位，状态良好",
+          "试验准备工作及试验操作符合试验方案和规范要求",
+          "灌水高度符合设计和规范要求",
+          "灌水持续时间符合规范要求",
+          "检查管道及各接口无渗漏",
+          "排水立管及水平干管通球率 100%",
+          "排水管道排水通畅"
+        ],
+        "problem_handling": "试验中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 143,
+          "h2": "## 8. 排水系统灌水试验（第 9 页中–10 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.09",
+        "process": "给水管道冲洗及消毒",
+        "record_type": "旁站",
+        "required_observations": [
+          "冲洗消毒方案已经报审通过",
+          "施工人员到位情况：质检员、安全员均已到岗，特殊工种上岗证齐全有效",
+          "施工机械设备按照冲洗消毒方案配置到位，状态良好",
+          "室外给水管防腐经检查符合设计要求",
+          "管道在试压后冲洗干净达到设计和规范要求",
+          "饮用水管道冲洗后进行消毒，消毒用水每升中含 20～30mg 的游离氯，消毒水灌满管道，滞留时间≥24 小时，之后用饮用水冲洗 2 遍",
+          "检查管道消毒后饮用水取样检测数据符合饮用水卫生要求"
+        ],
+        "problem_handling": "管道冲洗消毒过程中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 160,
+          "h2": "## 9. 给水管道冲洗及消毒（第 10 页中–11 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.10",
+        "process": "给排水系统试运行及调试",
+        "record_type": "旁站",
+        "required_observations": [
+          "试运行及调试方案已经报审通过",
+          "施工人员到位情况：项目技术负责人、质检员、安全员均已到岗，特殊工种上岗证齐全有效",
+          "施工机械设备、检测仪器配置到位，状态良好",
+          "检查承压管道系统和设备及阀门水压试验符合要求",
+          "检查排水管道灌水、通球及通水试验符合要求",
+          "检查雨水管道灌水及通水试验符合要求",
+          "检查给水管道通水试验及冲洗、消毒检测符合要求",
+          "检查卫生器具通水试验，具有溢流功能的器具满水试验符合要求",
+          "检查地漏及地面清扫口排水试验符合要求",
+          "检查消火栓系统检测符合要求",
+          "检查安全阀及报警联动系统动作测试符合要求",
+          "检查电动调节阀系统的调节机构与电动执行机构的转臂在同一平面内动作，传动部分无空行程及卡阻现象，其行程及伺服时间符合设计要求"
+        ],
+        "problem_handling": "试运行及调试中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 175,
+          "h2": "## 10. 给排水系统试运行及调试（第 11 页中–12 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.11",
+        "process": "接地电阻测试",
+        "record_type": "旁站",
+        "required_observations": [
+          "测试方案已经报审通过",
+          "施工人员到位情况：质检员、安全员到岗履行职责，特殊工种上岗证齐全有效",
+          "施工机械、测试仪器配置符合要求，检定证书有效",
+          "测试记录数据真实",
+          "检查测试过程符合测试方案",
+          "检查设备及系统的绝缘电阻符合设计和规范要求",
+          "检查接地电阻和接地（PE）或接零（PEN）导通状况符合设计和规范要求",
+          "检查插座安装及接线符合规范要求",
+          "检查高压电力电缆直流耐压试验结果符合设计",
+          "检查变压器低压侧三相四线输出的中性点（N 端子）接地符合设计",
+          "检查金属电缆支架、电缆导管接地（PE）或接零（PEN）可靠",
+          "检查建筑物接地装置的接地电阻值符合设计要求"
+        ],
+        "problem_handling": "测试中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 195,
+          "h2": "## 11. 接地电阻测试（第 12 页中–13 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.12",
+        "process": "变压器、电动机吊芯、抽芯检查",
+        "record_type": "旁站",
+        "required_observations": [
+          "吊芯、抽芯方案已经报审通过",
+          "施工人员到位情况：质检员、安全员到岗履行职责，特殊工种上岗证齐全有效",
+          "施工机械设备到位，状态良好",
+          "变压器、大型电动机吊芯、抽芯检查情况正常",
+          "吊芯、抽芯过程符合施工方案要求",
+          "检查的变压器和大型电动机无明显缺陷",
+          "检查记录数据真实"
+        ],
+        "problem_handling": "施工中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 215,
+          "h2": "## 12. 变压器、电动机吊芯、抽芯检查（第 13 页中–14 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.13",
+        "process": "电气设备、系统调试",
+        "record_type": "旁站",
+        "required_observations": [
+          "调试方案已经报审通过",
+          "技术负责人、质检员、安全员到岗履行职责，特殊工种上岗证齐全有效",
+          "施工机械设备到位，状态良好",
+          "调试和检验情况符合设计要求，调试记录真实",
+          "检查电气设备电缆和继电保护系统的调试结果符合设计要求",
+          "检查系统负荷试运行时大电流节点的温升数值符合设计和规范要求",
+          "检查设备系统空载试运行和负荷试运行试验结果符合设计要求",
+          "监督调试过程执行调试方案"
+        ],
+        "problem_handling": "调试中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 230,
+          "h2": "## 13. 电气设备、系统调试（第 14 页中–15 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.14",
+        "process": "不间断电源",
+        "record_type": "旁站",
+        "required_observations": [
+          "接地安装及性能检测方案已经报审通过",
+          "施工人员到位情况：质检员、安全员到岗履行职责，特殊工种上岗证齐全有效",
+          "施工机械设备到位，状态良好",
+          "不间断电源检验情况正常",
+          "不间断电源输出端中心线（N 线）接地符合设计",
+          "重复接地（与接地装置直接引来的接地干线连接）符合设计",
+          "不间断电源性能试验执行试验方案",
+          "不间断电源输入、输出的电特性符合设计及产品技术文件要求"
+        ],
+        "problem_handling": "检验中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 246,
+          "h2": "## 14. 不间断电源（第 15 页中–16 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.15",
+        "process": "母线安装试验",
+        "record_type": "旁站",
+        "required_observations": [
+          "试验方案已经通过审核",
+          "质检员、安全员到岗履行职责，特殊工种上岗证齐全有效",
+          "施工机械设备及试验装置到位，状态良好",
+          "检验记录真实",
+          "高压母线的电气交流工频耐压试验符合规范，试验结果符合《电气装置安装工程电气设备交接试验标准》的规定",
+          "低压母线试验电气交接试验符合规范，试验结果符合《建筑电气工程施工质量验收规范》的规定",
+          "试验过程执行试验方案"
+        ],
+        "problem_handling": "试验中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 262,
+          "h2": "## 15. 母线安装试验（第 16 页中–17 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.16",
+        "process": "照明系统通电试运行",
+        "record_type": "旁站",
+        "required_observations": [
+          "试运行及检查方案已经通过审核",
+          "技术负责人、质检员、安全员均已到岗，特殊工种上岗证齐全有效",
+          "施工机械设备及试验装置到位，状态良好",
+          "试运行记录真实",
+          "灯具控制回路检查符合设计要求",
+          "灯具回路控制与照明配电箱及回路标识一致",
+          "控制顺序检查符合设计要求",
+          "开关与灯具控制顺序相对应",
+          "调速开关性能检查符合设计要求",
+          "风扇转向及调速开关符合使用功能要求",
+          "建筑物照明系统通电运行符合设计和规范",
+          "试运行过程执行试运行方案"
+        ],
+        "problem_handling": "试运行中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 277,
+          "h2": "## 16. 照明系统通电试运行（第 17 页中–18 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.17",
+        "process": "通风与空调设备安装",
+        "record_type": "旁站",
+        "required_observations": [
+          "试运行、检查、调试方案已经通过审核",
+          "技术负责人、质检员、安全员均已到岗，特殊工种上岗证齐全有效",
+          "施工机械设备及试验装置到位，状态良好",
+          "试运行记录真实",
+          "检查制冷设备的各项严密性试验和试运行的技术数据均符合设备技术文件的规定，并达到设计要求",
+          "检查组装式制冷机组吹污、气密性试验、真空试验和现场重组制冷机检漏试验的相应技术数据符合产品技术文件及有关现行国家标准的规定，并达到设计要求",
+          "检查制冷管道系统强度、气密性试验及真空试验的结果全部合格，并且符合设计要求",
+          "试运行过程执行施工方案，系统试运行平稳、安全"
+        ],
+        "problem_handling": "试运行中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 297,
+          "h2": "## 17. 通风与空调设备安装（第 18 页中–19 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.18",
+        "process": "通风与空调系统调试",
+        "record_type": "旁站",
+        "required_observations": [
+          "试运行及检查方案已经通过审核",
+          "技术负责人、质检员、安全员到岗情况，特殊工种上岗证情况（齐全/不齐全）",
+          "施工机械设备及试验装置到位情况",
+          "试运行及调试记录真实情况",
+          "设备单机试运转和调试：设备系统中的风机的机械及电气性能符合设备技术文件的规定，在额定转速下连续运转 2 小时后轴承外壳最高温度不超过 70℃（滚动轴承不得超过 80℃）；水泵及部件运转正常，连续运转 2 小时后滑动轴承外壳最高温度不超过 70℃、滚动轴承不超过 75℃；冷却塔运转正常，噪声符合设备技术文件规定，冷却塔水系统循环试运行超过 2 小时且无异常；制冷机组、单元式空调机组的试运转符合设备技术文件规定，符合现行国家标准《制冷设备、空气分离设备安装工程施工及验收》GB50274 的有关规定，正常连续运转超过 8 小时；电控阀门手动、电动操作灵活、可靠、输出信号正确",
+          "系统无生产负荷下的联合试运转及调试：系统总风量调试结果与设计风量的差值不大于 10%；空调的温湿度符合设计要求；恒温、恒湿控制精度符合设计规定",
+          "防排烟系统风量和试运行及调试：排烟风机在系统顶部及最底部的排烟功能达标，风量及正压测试结果符合设计及消防规定",
+          "系统调试过程执行施工方案，系统试运行平稳、安全"
+        ],
+        "problem_handling": "是否发生上表中\"施工情况\"和\"监理情况\"的问题，若有则在处理意见中写明；试运行中发生的异常情况（安全注意事宜、成品保护工作、文明施工情况等）。",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 313,
+          "h2": "## 18. 通风与空调系统调试（第 19 页中–20 页上）"
+        }
+      },
+      {
+        "case_id": "case.pangzhan.19",
+        "process": "电梯整机试运行及调试",
+        "record_type": "旁站",
+        "required_observations": [],
+        "problem_handling": "",
+        "source_locator": {
+          "doc": "旁站记录范本汇编（19类工序）.md",
+          "line": 329,
+          "h2": "## 19. 电梯整机试运行及调试（第 20 页下，仅表头）"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "field_id": "field.001",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 2,
+          "cell": "D2"
+        }
+      },
+      {
+        "field_id": "field.002",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 3,
+          "cell": "D3"
+        }
+      },
+      {
+        "field_id": "field.003",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "日期",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 4,
+          "cell": "D4"
+        }
+      },
+      {
+        "field_id": "field.004",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "天气",
+        "system_generated": true,
+        "required": false,
+        "type_hint": "枚举（晴/多云/阴/雨/大风等）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 5,
+          "cell": "D5"
+        }
+      },
+      {
+        "field_id": "field.005",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "旁站的关键部位",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（楼栋/楼层/轴线）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 6,
+          "cell": "D6"
+        }
+      },
+      {
+        "field_id": "field.006",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "旁站的关键工序",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 7,
+          "cell": "D7"
+        }
+      },
+      {
+        "field_id": "field.007",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "旁站开始时间（年 月 日 时 分）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "日期时间",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 8,
+          "cell": "D8"
+        }
+      },
+      {
+        "field_id": "field.008",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "旁站结束时间（年 月 日 时 分）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "日期时间",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 9,
+          "cell": "D9"
+        }
+      },
+      {
+        "field_id": "field.009",
+        "record_type": "旁站记录",
+        "section": "基本信息",
+        "label": "施工单位",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 10,
+          "cell": "D10"
+        }
+      },
+      {
+        "field_id": "field.010",
+        "record_type": "旁站记录",
+        "section": "施工情况",
+        "label": "各专业作业人数情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 11,
+          "cell": "D11"
+        }
+      },
+      {
+        "field_id": "field.011",
+        "record_type": "旁站记录",
+        "section": "施工情况",
+        "label": "机械设备情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "数字",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 12,
+          "cell": "D12"
+        }
+      },
+      {
+        "field_id": "field.012",
+        "record_type": "旁站记录",
+        "section": "施工情况",
+        "label": "材料品牌、规格、数量情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 13,
+          "cell": "D13"
+        }
+      },
+      {
+        "field_id": "field.013",
+        "record_type": "旁站记录",
+        "section": "监理情况",
+        "label": "施工单位质检员、安全员、施工员等到岗情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "枚举（是/否）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 14,
+          "cell": "D14"
+        }
+      },
+      {
+        "field_id": "field.014",
+        "record_type": "旁站记录",
+        "section": "监理情况",
+        "label": "施工单位是否完成自查自检并达到质量标准",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 15,
+          "cell": "D15"
+        }
+      },
+      {
+        "field_id": "field.015",
+        "record_type": "旁站记录",
+        "section": "监理情况",
+        "label": "检查内容及检查结果情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 16,
+          "cell": "D16"
+        }
+      },
+      {
+        "field_id": "field.016",
+        "record_type": "旁站记录",
+        "section": "问题与处理",
+        "label": "旁站发现的问题及处理情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 17,
+          "cell": "D17"
+        }
+      },
+      {
+        "field_id": "field.017",
+        "record_type": "旁站记录",
+        "section": "签章",
+        "label": "旁站监理人员（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 18,
+          "cell": "D18"
+        }
+      },
+      {
+        "field_id": "field.018",
+        "record_type": "旁站记录",
+        "section": "签章",
+        "label": "施工单位现场质检员（签名确认）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 19,
+          "cell": "D19"
+        }
+      },
+      {
+        "field_id": "field.019",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 20,
+          "cell": "D20"
+        }
+      },
+      {
+        "field_id": "field.020",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 21,
+          "cell": "D21"
+        }
+      },
+      {
+        "field_id": "field.021",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查时间（年 月 日）",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 22,
+          "cell": "D22"
+        }
+      },
+      {
+        "field_id": "field.022",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查部位",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 23,
+          "cell": "D23"
+        }
+      },
+      {
+        "field_id": "field.023",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查项目",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 24,
+          "cell": "D24"
+        }
+      },
+      {
+        "field_id": "field.024",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查依据（图纸/规范编号）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 25,
+          "cell": "D25"
+        }
+      },
+      {
+        "field_id": "field.025",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查方法",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 26,
+          "cell": "D26"
+        }
+      },
+      {
+        "field_id": "field.026",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "使用仪器设备名称及编号",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 27,
+          "cell": "D27"
+        }
+      },
+      {
+        "field_id": "field.027",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "实测数据明细",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（数值列表）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 28,
+          "cell": "D28"
+        }
+      },
+      {
+        "field_id": "field.028",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查记录",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 29,
+          "cell": "D29"
+        }
+      },
+      {
+        "field_id": "field.029",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查结论",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "枚举（合格/不合格）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 30,
+          "cell": "D30"
+        }
+      },
+      {
+        "field_id": "field.030",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "处理记录（不合格项整改要求）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 31,
+          "cell": "D31"
+        }
+      },
+      {
+        "field_id": "field.031",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "检查人员（专业监理工程师签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 32,
+          "cell": "D32"
+        }
+      },
+      {
+        "field_id": "field.032",
+        "record_type": "平行检查记录",
+        "section": "",
+        "label": "复核人员（签名）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 33,
+          "cell": "D33"
+        }
+      },
+      {
+        "field_id": "field.033",
+        "record_type": "巡视记录",
+        "section": "基本信息",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 34,
+          "cell": "D34"
+        }
+      },
+      {
+        "field_id": "field.034",
+        "record_type": "巡视记录",
+        "section": "基本信息",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 35,
+          "cell": "D35"
+        }
+      },
+      {
+        "field_id": "field.035",
+        "record_type": "巡视记录",
+        "section": "基本信息",
+        "label": "巡视的工程部位",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（精准到楼栋/楼层/区域）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 36,
+          "cell": "D36"
+        }
+      },
+      {
+        "field_id": "field.036",
+        "record_type": "巡视记录",
+        "section": "基本信息",
+        "label": "施工单位",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 37,
+          "cell": "D37"
+        }
+      },
+      {
+        "field_id": "field.037",
+        "record_type": "巡视记录",
+        "section": "基本信息",
+        "label": "巡视开始时间（年 月 日 时）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "日期时间",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 38,
+          "cell": "D38"
+        }
+      },
+      {
+        "field_id": "field.038",
+        "record_type": "巡视记录",
+        "section": "基本信息",
+        "label": "巡视结束时间（年 月 日 时）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "日期时间",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 39,
+          "cell": "D39"
+        }
+      },
+      {
+        "field_id": "field.039",
+        "record_type": "巡视记录",
+        "section": "巡视内容",
+        "label": "巡视内容： （1.施工单位是否按工程设计文件、工程建设标准和批准的施工组织设计、（专项）施工方案施工 2.使用的工程材料、构配件和设备是否合格 3.施工现场管理人员，特别是施工质量管理人员是否到位 4.特种作业人员是否持证上岗 5.安全文明施工情况 6.其他",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 40,
+          "cell": "D40"
+        }
+      },
+      {
+        "field_id": "field.040",
+        "record_type": "巡视记录",
+        "section": "巡视内容",
+        "label": "施工作业人数",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "数字",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 41,
+          "cell": "D41"
+        }
+      },
+      {
+        "field_id": "field.041",
+        "record_type": "巡视记录",
+        "section": "问题与处理",
+        "label": "巡视的问题及处理情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "不填默认“经巡视发现的问题已按要求完成整收，安全可控”",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 42,
+          "cell": "D42"
+        }
+      },
+      {
+        "field_id": "field.042",
+        "record_type": "巡视记录",
+        "section": "签章",
+        "label": "巡视监理人员（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 43,
+          "cell": "D43"
+        }
+      },
+      {
+        "field_id": "field.043",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "基本信息",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 44,
+          "cell": "D44"
+        }
+      },
+      {
+        "field_id": "field.044",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "基本信息",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 45,
+          "cell": "D45"
+        }
+      },
+      {
+        "field_id": "field.045",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "基本信息",
+        "label": "日期",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 46,
+          "cell": "D46"
+        }
+      },
+      {
+        "field_id": "field.046",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "基本信息",
+        "label": "抄送单位（默认建设单位）",
+        "system_generated": true,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 47,
+          "cell": "D47"
+        }
+      },
+      {
+        "field_id": "field.047",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "基本信息",
+        "label": "致（施工单位）",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 48,
+          "cell": "D48"
+        }
+      },
+      {
+        "field_id": "field.048",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "事由（关于XXXX问题）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（一句话概括问题性质）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 49,
+          "cell": "D49"
+        }
+      },
+      {
+        "field_id": "field.049",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "问题区域",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本（精准到楼栋/楼层/轴线）",
+        "remark": "我方监理于9月17日对8栋3层进行巡查，检查过程中发现多处质量问题，具体问题如下：",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 50,
+          "cell": "D50"
+        }
+      },
+      {
+        "field_id": "field.050",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "存在问题描述",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（发现时间、具体描述）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 51,
+          "cell": "D51"
+        }
+      },
+      {
+        "field_id": "field.051",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "违反的规范/图纸/合同条款",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 52,
+          "cell": "D52"
+        }
+      },
+      {
+        "field_id": "field.052",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "整改要求",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（具体、可量化）",
+        "remark": "上述问题要求你部于2026年9月21日前完成整改并回复，并对类似问题开展全面自查自纠排除质量隐患，逾期未落实整改回复，按合同条款及项目管理规定进行处罚，处罚款项从当月预付款/进度款中扣除，并上报抄送上级部门！",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 53,
+          "cell": "D53"
+        }
+      },
+      {
+        "field_id": "field.053",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "整改完成时限",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 54,
+          "cell": "D54"
+        }
+      },
+      {
+        "field_id": "field.054",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "内容",
+        "label": "附件（问题照片编号/检测报告）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 55,
+          "cell": "D55"
+        }
+      },
+      {
+        "field_id": "field.055",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "签章",
+        "label": "项目监理机构（项目章）",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 56,
+          "cell": "D56"
+        }
+      },
+      {
+        "field_id": "field.056",
+        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "section": "签章",
+        "label": "总监理工程师（代表）/专业监理工程师（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 57,
+          "cell": "D57"
+        }
+      },
+      {
+        "field_id": "field.057",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "基本信息",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 58,
+          "cell": "D58"
+        }
+      },
+      {
+        "field_id": "field.058",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "基本信息",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 59,
+          "cell": "D59"
+        }
+      },
+      {
+        "field_id": "field.059",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "基本信息",
+        "label": "验收日期",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 60,
+          "cell": "D60"
+        }
+      },
+      {
+        "field_id": "field.060",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "内容",
+        "label": "验收类型",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "枚举（隐蔽工程/检验批/进场验收/分项工程验收/分部工程验收/单位工程验收/竣工验收/预验收/分项分部）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 61,
+          "cell": "D61"
+        }
+      },
+      {
+        "field_id": "field.061",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "内容",
+        "label": "验收部位、工序、材料、设备进场",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（精准到楼栋/楼层/轴线）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 62,
+          "cell": "D62"
+        }
+      },
+      {
+        "field_id": "field.062",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "内容",
+        "label": "验收内容（验收要点）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "按验收要点清单提问（拉清单）",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 63,
+          "cell": "D63"
+        }
+      },
+      {
+        "field_id": "field.063",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "内容",
+        "label": "施工单位自检结论",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 64,
+          "cell": "D64"
+        }
+      },
+      {
+        "field_id": "field.064",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "内容",
+        "label": "监理验收结论",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 65,
+          "cell": "D65"
+        }
+      },
+      {
+        "field_id": "field.065",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "内容",
+        "label": "举牌验收照片",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（广东统标要求）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 66,
+          "cell": "D66"
+        }
+      },
+      {
+        "field_id": "field.066",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "签章",
+        "label": "验收单位及人员",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 67,
+          "cell": "D67"
+        }
+      },
+      {
+        "field_id": "field.067",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "签章",
+        "label": "监理验收人（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 68,
+          "cell": "D68"
+        }
+      },
+      {
+        "field_id": "field.068",
+        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "section": "签章",
+        "label": "施工单位质检员（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 69,
+          "cell": "D69"
+        }
+      },
+      {
+        "field_id": "field.069",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 70,
+          "cell": "D70"
+        }
+      },
+      {
+        "field_id": "field.070",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 71,
+          "cell": "D71"
+        }
+      },
+      {
+        "field_id": "field.071",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "日期",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 72,
+          "cell": "D72"
+        }
+      },
+      {
+        "field_id": "field.072",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "星期",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 73,
+          "cell": "D73"
+        }
+      },
+      {
+        "field_id": "field.073",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "天气",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "枚举（晴/多云/阴/雨/雪/大风等）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 74,
+          "cell": "D74"
+        }
+      },
+      {
+        "field_id": "field.074",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "最高气温（℃）",
+        "system_generated": true,
+        "required": false,
+        "type_hint": "数字",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 75,
+          "cell": "D75"
+        }
+      },
+      {
+        "field_id": "field.075",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "最低气温（℃）",
+        "system_generated": true,
+        "required": false,
+        "type_hint": "数字",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 76,
+          "cell": "D76"
+        }
+      },
+      {
+        "field_id": "field.076",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "审阅日期",
+        "system_generated": true,
+        "required": false,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 77,
+          "cell": "D77"
+        }
+      },
+      {
+        "field_id": "field.077",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "当日各部位施工进展",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本（由每日工作内容生成，可修改）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 78,
+          "cell": "D78"
+        }
+      },
+      {
+        "field_id": "field.078",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "当日材料/构配件/设备进场情况",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "由验收工作生成",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 79,
+          "cell": "D79"
+        }
+      },
+      {
+        "field_id": "field.079",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "当日监理工作情况（旁站/巡视/平行检验/验收）",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本（由每日工作内容生成，可修改）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 80,
+          "cell": "D80"
+        }
+      },
+      {
+        "field_id": "field.080",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "当日存在问题及处理情况",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本（由每日问题记录生成，可修改）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 81,
+          "cell": "D81"
+        }
+      },
+      {
+        "field_id": "field.081",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "上级/质监站检查情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 82,
+          "cell": "D82"
+        }
+      },
+      {
+        "field_id": "field.082",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "其他有关事项（会议/发文/停水停电/变更洽商）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 83,
+          "cell": "D83"
+        }
+      },
+      {
+        "field_id": "field.083",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "当日值班监理人员（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 84,
+          "cell": "D84"
+        }
+      },
+      {
+        "field_id": "field.084",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "专业监理工程师（审阅签名）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 85,
+          "cell": "D85"
+        }
+      },
+      {
+        "field_id": "field.085",
+        "record_type": "监理日志",
+        "section": "基本信息",
+        "label": "总监理工程师/代表（审阅签名）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 86,
+          "cell": "D86"
+        }
+      },
+      {
+        "field_id": "field.086",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 87,
+          "cell": "D87"
+        }
+      },
+      {
+        "field_id": "field.087",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 88,
+          "cell": "D88"
+        }
+      },
+      {
+        "field_id": "field.088",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "报告期（年 月）",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "年月",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 89,
+          "cell": "D89"
+        }
+      },
+      {
+        "field_id": "field.089",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "工程概况及本月形象进度",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 90,
+          "cell": "D90"
+        }
+      },
+      {
+        "field_id": "field.090",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "进度控制：本月计划vs实际完成",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（含完成百分比）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 91,
+          "cell": "D91"
+        }
+      },
+      {
+        "field_id": "field.091",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "进度偏差分析及下月计划",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 92,
+          "cell": "D92"
+        }
+      },
+      {
+        "field_id": "field.092",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "质量控制：材料进场及报验汇总",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 93,
+          "cell": "D93"
+        }
+      },
+      {
+        "field_id": "field.093",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "质量控制：检验批/分项/分部验收情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 94,
+          "cell": "D94"
+        }
+      },
+      {
+        "field_id": "field.094",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "质量控制：旁站/巡视/平行检验次数统计",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "数字（次数）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 95,
+          "cell": "D95"
+        }
+      },
+      {
+        "field_id": "field.095",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "质量控制：质量问题及整改闭环情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 96,
+          "cell": "D96"
+        }
+      },
+      {
+        "field_id": "field.096",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "造价控制：本月工程款支付情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 97,
+          "cell": "D97"
+        }
+      },
+      {
+        "field_id": "field.097",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "造价控制：工程变更及费用增减",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 98,
+          "cell": "D98"
+        }
+      },
+      {
+        "field_id": "field.098",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "安全管理：安全检查及隐患整改统计",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 99,
+          "cell": "D99"
+        }
+      },
+      {
+        "field_id": "field.099",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "安全管理：危大工程管控情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 100,
+          "cell": "D100"
+        }
+      },
+      {
+        "field_id": "field.100",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "合同管理：变更/索赔/延期/争议处理",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 101,
+          "cell": "D101"
+        }
+      },
+      {
+        "field_id": "field.101",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "监理工作统计汇总（通知单/联系单/会议次数）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 102,
+          "cell": "D102"
+        }
+      },
+      {
+        "field_id": "field.102",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "下月监理工作重点",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 103,
+          "cell": "D103"
+        }
+      },
+      {
+        "field_id": "field.103",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "总监理工程师（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 104,
+          "cell": "D104"
+        }
+      },
+      {
+        "field_id": "field.104",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "监理单位（盖章）",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 105,
+          "cell": "D105"
+        }
+      },
+      {
+        "field_id": "field.105",
+        "record_type": "监理月报",
+        "section": "",
+        "label": "报送日期",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 106,
+          "cell": "D106"
+        }
+      },
+      {
+        "field_id": "field.106",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 107,
+          "cell": "D107"
+        }
+      },
+      {
+        "field_id": "field.107",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "编号",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 108,
+          "cell": "D108"
+        }
+      },
+      {
+        "field_id": "field.108",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "作业日期",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 109,
+          "cell": "D109"
+        }
+      },
+      {
+        "field_id": "field.109",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "天气",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 110,
+          "cell": "D110"
+        }
+      },
+      {
+        "field_id": "field.110",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "施工单位",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 111,
+          "cell": "D111"
+        }
+      },
+      {
+        "field_id": "field.111",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "专业分包单位",
+        "system_generated": true,
+        "required": false,
+        "type_hint": "系统无则无",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 112,
+          "cell": "D112"
+        }
+      },
+      {
+        "field_id": "field.112",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "危大工程部位",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（精准到楼栋/楼层/区域）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 113,
+          "cell": "D113"
+        }
+      },
+      {
+        "field_id": "field.113",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "危大工程名称/类型/内容",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "枚举（深基坑/高大模板/起重吊装/脚手架/拆除/暗挖/其他）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 114,
+          "cell": "D114"
+        }
+      },
+      {
+        "field_id": "field.114",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "巡视开始时间（年 月 日 时）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "日期时间",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 115,
+          "cell": "D115"
+        }
+      },
+      {
+        "field_id": "field.115",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "巡视结束时间（年 月 日 时）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "日期时间",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 116,
+          "cell": "D116"
+        }
+      },
+      {
+        "field_id": "field.116",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "巡视内容",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "1 施工前是否已履行监理报审手续 符合要求 符合\n2 总承包单位专职安全生产管理人员到位情况 符合要求 符合\n3 专业承包单位专职安全生产管理人员到位情况 符合要求 符合\n4 安全技术交底情况 符合要求 符合\n5 特种作业人员到位情况是否与方案相符 符合要求 符合\n6 特种作业人员证书与人员是否相符 符合要求 符合\n7 应急救援准备情况 符合要求 符合\n8 作业警戒区的设立与警戒人员到位情况 符合要求 符合\n9 专项方案执行情况 符合要求 符合\n10 其它 符合要求 符合",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 117,
+          "cell": "D117"
+        }
+      },
+      {
+        "field_id": "field.117",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "施工单位项目负责人到位情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "枚举（是/否）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 118,
+          "cell": "D118"
+        }
+      },
+      {
+        "field_id": "field.118",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "专职安全生产管理人员到位情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "枚举（是/否）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 119,
+          "cell": "D119"
+        }
+      },
+      {
+        "field_id": "field.119",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "特种作业人员持证情况",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 120,
+          "cell": "D120"
+        }
+      },
+      {
+        "field_id": "field.120",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "巡视日期",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "日期",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 121,
+          "cell": "D121"
+        }
+      },
+      {
+        "field_id": "field.121",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "监测数据记录（基坑位移/沉降等）",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 122,
+          "cell": "D122"
+        }
+      },
+      {
+        "field_id": "field.122",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "巡视发现的问题及处理情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 123,
+          "cell": "D123"
+        }
+      },
+      {
+        "field_id": "field.123",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "隐患整改及复查闭环情况",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "文本",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 124,
+          "cell": "D124"
+        }
+      },
+      {
+        "field_id": "field.124",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "巡视监理人员（签名）",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "文本（签章控件）",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 125,
+          "cell": "D125"
+        }
+      },
+      {
+        "field_id": "field.125",
+        "record_type": "危大工程巡视记录",
+        "section": "",
+        "label": "总监签名",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "",
+        "remark": "",
+        "source_locator": {
+          "doc": "监理通各记录关键字（草稿）(1).xlsx",
+          "sheet": "字段清单",
+          "row": 126,
+          "cell": "D126"
+        }
+      }
+    ],
+    "ontology": [
+      {
+        "code": "P",
+        "name": "旁站",
+        "definition": "监理人员在关键部位、关键工序施工过程中，于施工现场进行的连续监督活动，目的是监督施工是否按方案、规范执行，及时发现并纠正违规操作。",
+        "criteria": [
+          "该工序在项目《旁站监理方案》旁站清单内（清单如何确定见第四章）；",
+          "拍摄时该工序处于**施工进行中**，不是施工前准备、也不是完成后的成果；",
+          "有对应的《旁站监理记录》，影像时间落在记录的起止时间内；",
+          "画面能辨识在施部位与作业状态（机械、人员、材料、工艺特征）。",
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 41,
+          "h3": "### P 旁站"
+        }
+      },
+      {
+        "code": "W",
+        "name": "见证（见证取样与见证检测）",
+        "definition": "监理人员（见证员）对施工单位现场取样、制样、封样、送检，以及现场检测的全过程进行见证，确认试样来源真实、取样部位与数量符合规定、封样唯一、检测过程规范。",
+        "criteria": [
+          "画面中有被取样的材料或取样部位，可定位到批次或桩号；",
+          "有**封样标识、封条或试样编号**（W 类唯一不可缺的识别特征，无编号则不能作为见证证据）；",
+          "有《见证取样记录》或《见证检测委托单》，编号可与影像对应；",
+          "属现场检测的（压实度灌砂、混凝土回弹、钢筋保护层、桩基检测、闭水试验），画面须含仪器、读数或检测过程。",
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 58,
+          "h3": "### W 见证（见证取样与见证检测）"
+        }
+      },
+      {
+        "code": "Y",
+        "name": "举牌验收",
+        "definition": "施工单位、监理单位（必要时建设、设计、勘察单位）在验收现场共同举持验收牌，牌面载明工程名称、验收部位、验收内容或工序、验收日期、参验单位及人员，合影留证的验收形式。它是质量终身责任制与验收留痕要求下的直接证据。",
+        "criteria": [
+          "画面中验收牌清晰可读，牌面信息完整（名称、部位、工序、日期、人员）；",
+          "参验人员同时在画面中，且可见监理人员；",
+          "验收对象为**工序、隐蔽工程、检验批、分部分项、结构实体或危大工程**；",
+          "有对应的《隐蔽工程验收记录》《检验批质量验收记录》或《分部分项工程质量验收记录》，编号可关联。",
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 77,
+          "h3": "### Y 举牌验收"
+        }
+      },
+      {
+        "code": "M",
+        "name": "材料·构配件·设备进场验收",
+        "definition": "对进入施工现场的材料、构配件、设备，进行外观质量检查、质量证明文件核查、规格尺寸（尺量）复核、数量清点，并组织见证取样送检的过程。",
+        "criteria": [
+          "对象是**进场待用的材料、构配件或设备**（尚未安装就位）；",
+          "画面含检查动作：尺量、量测、标识核对、资料核查、开箱；",
+          "可与《材料/构配件/设备进场报验单》或进场验收记录对应；",
+          "仅为堆放、卸车、运输的形象记录而无检查动作的，归 O 类，不作为验收证据。",
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 96,
+          "h3": "### M 材料·构配件·设备进场验收"
+        }
+      },
+      {
+        "code": "X",
+        "name": "巡视",
+        "definition": "监理人员对施工现场进行的定期或不定期巡回检查，掌握施工质量、安全生产、进度与文明施工状况，发现并及时处置问题。",
+        "criteria": [
+          "无特定待验收对象、无连续旁站工序、无取样或检测动作；",
+          "画面反映现场总体状态、作业面进展、存在问题或整改结果；",
+          "可按日或按周形成巡视记录，与监理日志、监理通知单相互印证。",
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 113,
+          "h3": "### X 巡视"
+        }
+      },
+      {
+        "code": "H",
+        "name": "平行检验",
+        "definition": "项目监理机构利用自身检测设备或委托具备资质的检测机构，在施工单位自检合格的基础上，按规定的比例独立进行的检查或检测活动。",
+        "criteria": [
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 137,
+          "h3": "### H 平行检验"
+        }
+      },
+      {
+        "code": "C",
+        "name": "会议·交底·培训",
+        "definition": "",
+        "criteria": [
+          "---"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 147,
+          "h3": "### C 会议·交底·培训"
+        }
+      },
+      {
+        "code": "O",
+        "name": "其他",
+        "definition": "",
+        "criteria": [
+          "---",
+          "**法规强制**：《房屋建筑工程施工旁站监理管理办法（试行）》（建市〔2002〕189 号）列举的关键部位与关键工序；《建设工程监理规范》关于旁站的要求。",
+          "**规范与设计的见证点**：验收规范中规定须由监理在场确认的工序，如管道闭水试验、桩基检测、压实度检测。",
+          "**项目风险补充**：危大工程、首件验收、新工艺新材料、质量通病高发工序、隐蔽后不可复查的工序。",
+          "---",
+          "---",
+          "**单一主体原则**：一张照片只进一个一级类目录，物理路径唯一；其余属性用标签表达，禁止跨目录复制。",
+          "**行为优先原则**：先判监理在做什么，再判对象是什么。行为定类，对象定子类。",
+          "**时点定性原则**：以拍摄瞬间的状态定性——施工中归 P，取样中归 W，验收时归 Y，检查时归 M 或 X。",
+          "**证据成套原则**：同一事件的多张照片归入同一类同一组，用序号区分；每组应能独立讲清一个事实（如一次举牌验收 = 全景 + 牌面 + 实体细节）。",
+          "**就近对应原则**：每类影像必须能关联一份书面资料编号（旁站记录、见证记录、验收记录、报验单、巡视记录）；无对应资料的影像只作参考，不入正式类别。",
+          "**补拍优先原则**：应有而缺失的类别，标注「资料缺口」并限期补拍，不得用其他类别照片顶替。",
+          "---",
+          "---",
+          "---",
+          "用巡视照片充当旁站证据——无对应旁站记录，检查时直接判定旁站缺失。",
+          "举牌只拍人不拍牌，或牌面日期与验收记录不一致。",
+          "材料验收只拍堆放，不拍尺量与铭牌，无法证明规格合格。",
+          "见证取样照片无封样编号，试样与批次脱钩。",
+          "整改照片无前后同角度对比，无法证明整改完成。",
+          "全部照片塞进一个文件夹，无二级目录，检索靠翻。",
+          "同一照片复制进多个文件夹，后期统计口径混乱。",
+          "---",
+          "GB/T 50319—2013《建设工程监理规范》（术语：旁站、巡视、平行检验；工程质量控制与安全生产管理的监理工作）",
+          "《建设工程质量管理条例》（国务院令第 279 号）第三十条 隐蔽工程质量检查与通知要求",
+          "建市〔2002〕189 号《房屋建筑工程施工旁站监理管理办法（试行）》",
+          "《建设工程质量检测管理办法》（住房和城乡建设部令第 57 号）",
+          "GB 50300—2013《建筑工程施工质量验收统一标准》",
+          "GB 50268—2008《给水排水管道工程施工及验收规范》",
+          "CJJ 1—2008《城镇道路工程施工与质量验收规范》",
+          "住建部令第 37 号《危险性较大的分部分项工程安全管理规定》及建办质〔2018〕31 号",
+          "本项目《监理规划》《旁站监理方案》《见证取样和送检计划》"
+        ],
+        "source_locator": {
+          "doc": "工程影像资料分类标准.md",
+          "line": 153,
+          "h3": "### O 其他"
+        }
+      }
+    ],
+    "bindings": [
+      {
+        "binding_id": "binding.001",
+        "kind": "template_example",
+        "template": "二、模板自带示例值，必须覆盖",
+        "row": 5,
+        "col": 5,
+        "mode": "cover",
+        "content": "AQSZ 系列（含 2.2、2.5-x）",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 41
+        }
+      },
+      {
+        "binding_id": "binding.002",
+        "kind": "template_example",
+        "template": "二、模板自带示例值，必须覆盖",
+        "row": 8,
+        "col": 23,
+        "mode": "cover",
+        "content": "危大巡视 2.5-1～7",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 42
+        }
+      },
+      {
+        "binding_id": "binding.003",
+        "kind": "template_example",
+        "template": "二、模板自带示例值，必须覆盖",
+        "row": 4,
+        "col": 24,
+        "mode": "cover",
+        "content": "市政监-24",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 43
+        }
+      },
+      {
+        "binding_id": "binding.004",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 4,
+        "col": 24,
+        "mode": "cover",
+        "content": "表号顺序号",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 53
+        }
+      },
+      {
+        "binding_id": "binding.005",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 5,
+        "col": 5,
+        "mode": "cover",
+        "content": "工程名称",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 54
+        }
+      },
+      {
+        "binding_id": "binding.006",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 5,
+        "col": 15,
+        "mode": "cover",
+        "content": "施工单位",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 55
+        }
+      },
+      {
+        "binding_id": "binding.007",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 7,
+        "col": 4,
+        "mode": "cover",
+        "content": "日期",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 56
+        }
+      },
+      {
+        "binding_id": "binding.008",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 7,
+        "col": 10,
+        "mode": "cover",
+        "content": "星期 / 天气",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 57
+        }
+      },
+      {
+        "binding_id": "binding.009",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 7,
+        "col": 19,
+        "mode": "cover",
+        "content": "最高 / 最低气温",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 58
+        }
+      },
+      {
+        "binding_id": "binding.010",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 15,
+        "col": 2,
+        "mode": "cover",
+        "content": "现场巡视发现问题及处理情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 65
+        }
+      },
+      {
+        "binding_id": "binding.011",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 19,
+        "col": 2,
+        "mode": "cover",
+        "content": "工程质量情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 66
+        }
+      },
+      {
+        "binding_id": "binding.012",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 23,
+        "col": 2,
+        "mode": "cover",
+        "content": "工程材料、大型机械进退场与见证取样",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 67
+        }
+      },
+      {
+        "binding_id": "binding.013",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 27,
+        "col": 2,
+        "mode": "cover",
+        "content": "安全、文明施工情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 68
+        }
+      },
+      {
+        "binding_id": "binding.014",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 31,
+        "col": 2,
+        "mode": "cover",
+        "content": "重要人员往来、指示或通知",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 69
+        }
+      },
+      {
+        "binding_id": "binding.015",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 35,
+        "col": 2,
+        "mode": "cover",
+        "content": "监理主要工作、活动、存在问题",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 70
+        }
+      },
+      {
+        "binding_id": "binding.016",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 39,
+        "col": 2,
+        "mode": "cover",
+        "content": "设计变更、工程洽商情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 71
+        }
+      },
+      {
+        "binding_id": "binding.017",
+        "kind": "binding",
+        "template": "三、市政监-24《监理日志》，45 行 × 28 列",
+        "row": 43,
+        "col": 2,
+        "mode": "cover",
+        "content": "其它重要事项",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 72
+        }
+      },
+      {
+        "binding_id": "binding.018",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 5,
+        "col": 5,
+        "mode": "cover",
+        "content": "工程名称",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 82
+        }
+      },
+      {
+        "binding_id": "binding.019",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 7,
+        "col": 6,
+        "mode": "cover",
+        "content": "日期",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 83
+        }
+      },
+      {
+        "binding_id": "binding.020",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 7,
+        "col": 13,
+        "mode": "cover",
+        "content": "星期",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 84
+        }
+      },
+      {
+        "binding_id": "binding.021",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 7,
+        "col": 20,
+        "mode": "cover",
+        "content": "天气 上午 / 下午 / 夜间",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 85
+        }
+      },
+      {
+        "binding_id": "binding.022",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 9,
+        "col": 2,
+        "mode": "cover",
+        "content": "施工内容",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 91
+        }
+      },
+      {
+        "binding_id": "binding.023",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 13,
+        "col": 2,
+        "mode": "cover",
+        "content": "安全检查情况（含巡视监理）",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 92
+        }
+      },
+      {
+        "binding_id": "binding.024",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 17,
+        "col": 2,
+        "mode": "cover",
+        "content": "处理措施",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 93
+        }
+      },
+      {
+        "binding_id": "binding.025",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 21,
+        "col": 2,
+        "mode": "cover",
+        "content": "施工单位隐患整改情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 94
+        }
+      },
+      {
+        "binding_id": "binding.026",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 25,
+        "col": 2,
+        "mode": "cover",
+        "content": "危险性较大分部分项工程安全状况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 95
+        }
+      },
+      {
+        "binding_id": "binding.027",
+        "kind": "binding",
+        "template": "四、AQSZ-J-2.2《安全监理日志》，33 行 × 30 列",
+        "row": 29,
+        "col": 2,
+        "mode": "cover",
+        "content": "其他",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 96
+        }
+      },
+      {
+        "binding_id": "binding.028",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 1,
+        "col": 3,
+        "mode": "cover",
+        "content": "单位（子单位）工程名称",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 106
+        }
+      },
+      {
+        "binding_id": "binding.029",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 2,
+        "col": 2,
+        "mode": "cover",
+        "content": "旁站日期与星期",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 107
+        }
+      },
+      {
+        "binding_id": "binding.030",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 2,
+        "col": 5,
+        "mode": "cover",
+        "content": "旁站时气候",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 108
+        }
+      },
+      {
+        "binding_id": "binding.031",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 3,
+        "col": 1,
+        "mode": "append",
+        "content": "旁站监理的部位或工序",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 109
+        }
+      },
+      {
+        "binding_id": "binding.032",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 4,
+        "col": 1,
+        "mode": "append",
+        "content": "旁站监理时间",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 110
+        }
+      },
+      {
+        "binding_id": "binding.033",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 5,
+        "col": 1,
+        "mode": "append",
+        "content": "施工情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 111
+        }
+      },
+      {
+        "binding_id": "binding.034",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 6,
+        "col": 1,
+        "mode": "append",
+        "content": "监理情况",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 112
+        }
+      },
+      {
+        "binding_id": "binding.035",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 7,
+        "col": 1,
+        "mode": "append",
+        "content": "发现问题",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 113
+        }
+      },
+      {
+        "binding_id": "binding.036",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 8,
+        "col": 1,
+        "mode": "append",
+        "content": "处理意见",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 114
+        }
+      },
+      {
+        "binding_id": "binding.037",
+        "kind": "binding",
+        "template": "五、市政监-9《旁站监理记录表》，10 行 × 5 列",
+        "row": 9,
+        "col": 1,
+        "mode": "cover",
+        "content": "备注",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 115
+        }
+      },
+      {
+        "binding_id": "binding.038",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 21,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-1 通用",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 147
+        }
+      },
+      {
+        "binding_id": "binding.039",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 28,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-2 基坑",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 148
+        }
+      },
+      {
+        "binding_id": "binding.040",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 25,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-3 模板支撑",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 149
+        }
+      },
+      {
+        "binding_id": "binding.041",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 27,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-4 脚手架",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 150
+        }
+      },
+      {
+        "binding_id": "binding.042",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 26,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-5 起重吊装",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 151
+        }
+      },
+      {
+        "binding_id": "binding.043",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 35,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-6 暗挖",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 152
+        }
+      },
+      {
+        "binding_id": "binding.044",
+        "kind": "binding",
+        "template": "七、AQSZ-J-2.5-x 危大巡视表",
+        "row": 27,
+        "col": 2,
+        "mode": "cover",
+        "content": "2.5-7 有限空间",
+        "source_locator": {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 153
+        }
+      }
+    ],
+    "rules": [
+      {
+        "rule_id": "rule.candidate.001",
+        "section": "一、每天生成五类资料",
+        "text": "监理日志 | 每天必出 | 一日一表 | .docx + .md",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 11
+        }
+      },
+      {
+        "rule_id": "rule.candidate.002",
+        "section": "一、每天生成五类资料",
+        "text": "安全监理日志 | 每天必出 | 一日一表 | .docx",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 12
+        }
+      },
+      {
+        "rule_id": "rule.candidate.003",
+        "section": "一、每天生成五类资料",
+        "text": "旁站记录 | 当日有旁站事项 | 同一部位／工序一张，跨部位分开 | .docx",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 13
+        }
+      },
+      {
+        "rule_id": "rule.candidate.004",
+        "section": "一、每天生成五类资料",
+        "text": "日常巡视记录 | 当日有日常巡视 | 间隔一小时内的多次巡视合并一张 | .docx",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 14
+        }
+      },
+      {
+        "rule_id": "rule.candidate.005",
+        "section": "一、每天生成五类资料",
+        "text": "危大工程巡视记录 | 当日有危大作业 | 每一危大类型一份 | .docx",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 15
+        }
+      },
+      {
+        "rule_id": "rule.candidate.006",
+        "section": "二、表式按工程类型选，不得混用",
+        "text": "监理日志 | 市政监-24《监理日志》2019版 | GD-B-220《监理日志》2024版",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 27
+        }
+      },
+      {
+        "rule_id": "rule.candidate.007",
+        "section": "二、表式按工程类型选，不得混用",
+        "text": "安全监理日志 | AQSZ-J-2.2《安全监理日志》2022版 | GDAQ_3《安全监理日志》",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 28
+        }
+      },
+      {
+        "rule_id": "rule.candidate.008",
+        "section": "二、表式按工程类型选，不得混用",
+        "text": "旁站记录 | 市政监-9《旁站监理记录表》 | GD-B-212《旁站记录》",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 29
+        }
+      },
+      {
+        "rule_id": "rule.candidate.009",
+        "section": "二、表式按工程类型选，不得混用",
+        "text": "日常巡视记录 | 市政监-11《巡视记录》2019版 | 待补",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 30
+        }
+      },
+      {
+        "rule_id": "rule.candidate.010",
+        "section": "二、表式按工程类型选，不得混用",
+        "text": "危大巡视 | AQSZ-J-2.5-1～7（2022版） | GDAQ 危大巡视检查记录表",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 31
+        }
+      },
+      {
+        "rule_id": "rule.candidate.011",
+        "section": "三、模板库与生成工具",
+        "text": "监理日志、安全监理日志、危大巡视 | `监理用表模板/Word版/市政/` 下对应 .docx",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 45
+        }
+      },
+      {
+        "rule_id": "rule.candidate.012",
+        "section": "三、模板库与生成工具",
+        "text": "旁站记录 | `监理用表模板/市政/002-市政监-9 旁站监理记录表.docx`（原表本就是 docx）",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 46
+        }
+      },
+      {
+        "rule_id": "rule.candidate.013",
+        "section": "三、模板库与生成工具",
+        "text": "日常巡视记录 | `监理用表模板/市政/003-市政监-11 巡视记录.docx`（待表样到位）",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 47
+        }
+      },
+      {
+        "rule_id": "rule.candidate.014",
+        "section": "三、模板库与生成工具",
+        "text": "房建备用 | `监理用表模板/Word版/房建/` 下对应 .docx",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 48
+        }
+      },
+      {
+        "rule_id": "rule.candidate.015",
+        "section": "四、素材、命名、归档",
+        "text": "监理日志 | `监理日志市政监-24_YYYYMMDD.docx` / `.md`",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 60
+        }
+      },
+      {
+        "rule_id": "rule.candidate.016",
+        "section": "四、素材、命名、归档",
+        "text": "安全监理日志 | `安全监理日志AQSZ-J-2.2_YYYYMMDD.docx`",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 61
+        }
+      },
+      {
+        "rule_id": "rule.candidate.017",
+        "section": "四、素材、命名、归档",
+        "text": "旁站记录 | `旁站记录市政监-9_YYYYMMDD_部位工序.docx`",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 62
+        }
+      },
+      {
+        "rule_id": "rule.candidate.018",
+        "section": "四、素材、命名、归档",
+        "text": "日常巡视记录 | `巡视记录市政监-11_YYYYMMDD_时段.docx`",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 63
+        }
+      },
+      {
+        "rule_id": "rule.candidate.019",
+        "section": "四、素材、命名、归档",
+        "text": "危大巡视 | `危大巡视AQSZ-J-2.5-x_YYYYMMDD_类型.docx`",
+        "row_kind": "table_row",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 64
+        }
+      },
+      {
+        "rule_id": "rule.candidate.020",
+        "section": "五、内容口径（五类通用）",
+        "text": "只写《建设工程监理规范》GB/T 50319 要求监理实施、且当天已完成的工作与客观事实。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 74
+        }
+      },
+      {
+        "rule_id": "rule.candidate.021",
+        "section": "五、内容口径（五类通用）",
+        "text": "材料进场写名称、规格、数量、生产厂家（品牌）与核查动作。不写合格证号、检验报告号、质量证明书编号、发货单号、批号、车号等资料编号。原始记录未载明数量的写「按批进场」，不得编造。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 75
+        }
+      },
+      {
+        "rule_id": "rule.candidate.022",
+        "section": "五、内容口径（五类通用）",
+        "text": "不写系统处理事项。影像归档、影像张数与分类统计、影像台账、收方影像清单、已落档、已收施工日报等一律不写。旁站／巡视／验收按事项名称、时间、部位写实。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 76
+        }
+      },
+      {
+        "rule_id": "rule.candidate.023",
+        "section": "五、内容口径（五类通用）",
+        "text": "不写我方资料缺口与待办。旁站记录待补、影像待补拍、报告待核、施工日报未收、待实施／待核／跟踪中／催收中不写。未开展的工作（如「平行检验 0 次」）不写。当日无会议／发文等按表式写「无」。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 77
+        }
+      },
+      {
+        "rule_id": "rule.candidate.024",
+        "section": "五、内容口径（五类通用）",
+        "text": "不写规范判定依据与内部推理。参数表范围、表内／表外材料、不用见证检验、属危大工程不实施旁站等句式一律不写。判定依据只留在《工程影像资料分类标准.md》与影像台账备注。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 78
+        }
+      },
+      {
+        "rule_id": "rule.candidate.025",
+        "section": "五、内容口径（五类通用）",
+        "text": "问题栏只写施工存在的问题，每条配处理情况，格式「N.问题：……。处理情况：……。」",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 79
+        }
+      },
+      {
+        "rule_id": "rule.candidate.026",
+        "section": "五、内容口径（五类通用）",
+        "text": "危大巡视表逐项按现场客观事实勾选「符合／不符合」，无证据的项不勾。意见栏写实际巡视情况，签名留空。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 80
+        }
+      },
+      {
+        "rule_id": "rule.candidate.027",
+        "section": "五、内容口径（五类通用）",
+        "text": "归类口径（2026-11-07 确认）：凡打桩工序一律旁站（水泥搅拌桩、高压旋喷桩、钢板桩打拔、灌注桩／预制桩等）；沟槽／基坑开挖不实施旁站，其中**深基坑开挖**按危大巡视 X2、出 AQSZ-J-2.5-2 表，**一般沟槽开挖**按 X1 日常巡视、出市政监-11 巡视记录、不出危大表；水稳基层厚度钻芯等现场检测由监理在场见证的归 W 见证，不列 H 平行检验。判定依据只留在分类标准与台账，不写进成品。",
+        "row_kind": "numbered",
+        "source_locator": {
+          "doc": "每日资料生成规则.md",
+          "line": 81
+        }
+      }
+    ],
+    "graphs": [
+      {
+        "graph_id": "七类资料分类图",
+        "title": "七类资料分类",
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "七类录入资料 · 按统表落点与审批方式分类",
+            "x": 40.0,
+            "y": 40.0
+          },
+          {
+            "id": "n2",
+            "label": "独立表 · 确认归档",
+            "x": 60.0,
+            "y": 95.0
+          },
+          {
+            "id": "n3",
+            "label": "旁站",
+            "x": 72.0,
+            "y": 145.0
+          },
+          {
+            "id": "n4",
+            "label": "现场巡视",
+            "x": 72.0,
+            "y": 190.0
+          },
+          {
+            "id": "n5",
+            "label": "独立表 · 需审批",
+            "x": 253.0,
+            "y": 95.0
+          },
+          {
+            "id": "n6",
+            "label": "危大巡视",
+            "x": 265.0,
+            "y": 145.0
+          },
+          {
+            "id": "n7",
+            "label": "并入日志 · 随日志归档",
+            "x": 446.0,
+            "y": 95.0
+          },
+          {
+            "id": "n8",
+            "label": "见证取样",
+            "x": 458.0,
+            "y": 138.0
+          },
+          {
+            "id": "n9",
+            "label": "验收",
+            "x": 458.0,
+            "y": 172.0
+          },
+          {
+            "id": "n10",
+            "label": "问题记录",
+            "x": 458.0,
+            "y": 206.0
+          },
+          {
+            "id": "n11",
+            "label": "会议记录",
+            "x": 458.0,
+            "y": 240.0
+          }
+        ],
+        "edges": [],
+        "source_locator": {
+          "doc": "七类资料分类图.html"
+        }
+      },
+      {
+        "graph_id": "个人工作记录生成与兜底规则图",
+        "title": "个人工作记录生成与兜底规则",
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "当日若干条工作记录",
+            "x": 250.0,
+            "y": 30.0
+          },
+          {
+            "id": "n2",
+            "label": "24 点前手动生成？",
+            "x": 55.0,
+            "y": 122.0
+          },
+          {
+            "id": "n3",
+            "label": "到 24 点仍未生成",
+            "x": 405.0,
+            "y": 122.0
+          },
+          {
+            "id": "n4",
+            "label": "是 · 勾选部分或全部",
+            "x": 55.0,
+            "y": 206.0
+          },
+          {
+            "id": "n5",
+            "label": "否 · 系统自动取全部",
+            "x": 405.0,
+            "y": 206.0
+          },
+          {
+            "id": "n6",
+            "label": "当日个人工作记录 · 置顶",
+            "x": 220.0,
+            "y": 338.0
+          },
+          {
+            "id": "n7",
+            "label": "硬规则　已生成的不再被 24 点兜底覆盖；修改是在原汇总上追加，不重建",
+            "x": 120.0,
+            "y": 418.0
+          }
+        ],
+        "edges": [
+          {
+            "x1": 340.0,
+            "y1": 74.0,
+            "x2": 165.0,
+            "y2": 118.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 74.0,
+            "x2": 515.0,
+            "y2": 118.0
+          },
+          {
+            "x1": 165.0,
+            "y1": 170.0,
+            "x2": 165.0,
+            "y2": 202.0
+          },
+          {
+            "x1": 515.0,
+            "y1": 170.0,
+            "x2": 515.0,
+            "y2": 202.0
+          },
+          {
+            "x1": 165.0,
+            "y1": 278.0,
+            "x2": 340.0,
+            "y2": 334.0
+          },
+          {
+            "x1": 515.0,
+            "y1": 278.0,
+            "x2": 340.0,
+            "y2": 334.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 394.0,
+            "x2": 340.0,
+            "y2": 414.0
+          }
+        ],
+        "source_locator": {
+          "doc": "个人工作记录生成与兜底规则图.html"
+        }
+      },
+      {
+        "graph_id": "多记录生成文书与审批分流图",
+        "title": "多记录生成文书与审批分流",
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "勾选一条或多条工作记录",
+            "x": 210.0,
+            "y": 30.0
+          },
+          {
+            "id": "n2",
+            "label": "自动匹配统表 · 同类合并",
+            "x": 210.0,
+            "y": 102.0
+          },
+          {
+            "id": "n3",
+            "label": "逐份判定是否需审批",
+            "x": 210.0,
+            "y": 186.0
+          },
+          {
+            "id": "n4",
+            "label": "确认归档",
+            "x": 55.0,
+            "y": 276.0
+          },
+          {
+            "id": "n5",
+            "label": "需审批流转",
+            "x": 405.0,
+            "y": 276.0
+          },
+          {
+            "id": "n6",
+            "label": "提交 → 专监复核 → 总监签认",
+            "x": 405.0,
+            "y": 352.0
+          },
+          {
+            "id": "n7",
+            "label": "归档资料库",
+            "x": 210.0,
+            "y": 462.0
+          }
+        ],
+        "edges": [
+          {
+            "x1": 340.0,
+            "y1": 74.0,
+            "x2": 340.0,
+            "y2": 98.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 158.0,
+            "x2": 340.0,
+            "y2": 182.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 230.0,
+            "x2": 165.0,
+            "y2": 272.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 230.0,
+            "x2": 515.0,
+            "y2": 272.0
+          },
+          {
+            "x1": 165.0,
+            "y1": 348.0,
+            "x2": 165.0,
+            "y2": 386.0
+          },
+          {
+            "x1": 515.0,
+            "y1": 392.0,
+            "x2": 515.0,
+            "y2": 418.0
+          },
+          {
+            "x1": 165.0,
+            "y1": 386.0,
+            "x2": 340.0,
+            "y2": 458.0
+          },
+          {
+            "x1": 515.0,
+            "y1": 418.0,
+            "x2": 340.0,
+            "y2": 458.0
+          }
+        ],
+        "source_locator": {
+          "doc": "多记录生成文书与审批分流图.html"
+        }
+      },
+      {
+        "graph_id": "监理日志项目级自动任务机制图",
+        "title": "监理日志项目级自动任务机制",
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "总监设置启动时间点",
+            "x": 190.0,
+            "y": 40.0
+          },
+          {
+            "id": "n2",
+            "label": "到点自动触发定时任务",
+            "x": 190.0,
+            "y": 156.0
+          },
+          {
+            "id": "n3",
+            "label": "汇总前一天全项目个人工作记录",
+            "x": 190.0,
+            "y": 272.0
+          },
+          {
+            "id": "n4",
+            "label": "按统表要求生成两份日志",
+            "x": 190.0,
+            "y": 388.0
+          },
+          {
+            "id": "n5",
+            "label": "直接归档资料库",
+            "x": 190.0,
+            "y": 504.0
+          },
+          {
+            "id": "n6",
+            "label": "时序约束",
+            "x": 90.0,
+            "y": 590.0
+          }
+        ],
+        "edges": [
+          {
+            "x1": 340.0,
+            "y1": 96.0,
+            "x2": 340.0,
+            "y2": 150.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 212.0,
+            "x2": 340.0,
+            "y2": 266.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 328.0,
+            "x2": 340.0,
+            "y2": 382.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 444.0,
+            "x2": 340.0,
+            "y2": 498.0
+          }
+        ],
+        "source_locator": {
+          "doc": "监理日志项目级自动任务机制图.html"
+        }
+      },
+      {
+        "graph_id": "记录分流总图",
+        "title": "记录分流总图",
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "工作台录入 · 七类",
+            "x": 250.0,
+            "y": 40.0
+          },
+          {
+            "id": "n2",
+            "label": "工作记录 · 一条记录",
+            "x": 225.0,
+            "y": 112.0
+          },
+          {
+            "id": "n3",
+            "label": "路径 A　选当日部分或全部记录",
+            "x": 50.0,
+            "y": 216.0
+          },
+          {
+            "id": "n4",
+            "label": "生成个人工作记录",
+            "x": 50.0,
+            "y": 290.0
+          },
+          {
+            "id": "n5",
+            "label": "当日置顶",
+            "x": 50.0,
+            "y": 372.0
+          },
+          {
+            "id": "n6",
+            "label": "路径 B　选一条或多条记录",
+            "x": 390.0,
+            "y": 216.0
+          },
+          {
+            "id": "n7",
+            "label": "自动匹配统表生成文书",
+            "x": 390.0,
+            "y": 290.0
+          },
+          {
+            "id": "n8",
+            "label": "审批分流",
+            "x": 390.0,
+            "y": 372.0
+          },
+          {
+            "id": "n9",
+            "label": "个人置顶卡 · 不进文书流转",
+            "x": 50.0,
+            "y": 454.0
+          },
+          {
+            "id": "n10",
+            "label": "归档资料库 · 机构域项目文件夹",
+            "x": 390.0,
+            "y": 454.0
+          }
+        ],
+        "edges": [
+          {
+            "x1": 340.0,
+            "y1": 84.0,
+            "x2": 340.0,
+            "y2": 108.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 168.0,
+            "x2": 170.0,
+            "y2": 212.0
+          },
+          {
+            "x1": 340.0,
+            "y1": 168.0,
+            "x2": 510.0,
+            "y2": 212.0
+          },
+          {
+            "x1": 170.0,
+            "y1": 264.0,
+            "x2": 170.0,
+            "y2": 286.0
+          },
+          {
+            "x1": 170.0,
+            "y1": 346.0,
+            "x2": 170.0,
+            "y2": 368.0
+          },
+          {
+            "x1": 510.0,
+            "y1": 264.0,
+            "x2": 510.0,
+            "y2": 286.0
+          },
+          {
+            "x1": 510.0,
+            "y1": 346.0,
+            "x2": 510.0,
+            "y2": 368.0
+          },
+          {
+            "x1": 170.0,
+            "y1": 428.0,
+            "x2": 170.0,
+            "y2": 450.0
+          },
+          {
+            "x1": 510.0,
+            "y1": 428.0,
+            "x2": 510.0,
+            "y2": 450.0
+          }
+        ],
+        "source_locator": {
+          "doc": "记录分流总图.html"
+        }
+      }
+    ]
+  }
+}
