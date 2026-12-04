@@ -369,10 +369,11 @@ def _extract_xlsx_via_openpyxl(file_path: Path) -> str:
             wb = load_workbook(str(file_path), read_only=read_only, data_only=True)
             texts = []
             for ws in wb.worksheets:
-                for row in ws.iter_rows(values_only=True):
-                    for cell in row:
-                        if cell is not None and str(cell).strip():
-                            texts.append(str(cell).strip())
+                texts.append(f"【工作表：{ws.title}】")
+                for row_index, row in enumerate(ws.iter_rows(values_only=True), 1):
+                    cells = [str(cell).strip() for cell in row if cell is not None and str(cell).strip()]
+                    if cells:
+                        texts.append(f"第{row_index}行：" + " | ".join(cells))
             wb.close()
             if texts:
                 return sanitize_display_text("\n".join(texts))
