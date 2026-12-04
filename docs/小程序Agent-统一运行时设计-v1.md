@@ -730,6 +730,15 @@ version: 1
 - 修正：API 套件 T11/T12 自播种（inspector 上传 p1/p2），不再依赖硬编码 21/22。
 - 复跑：T11 evidence=2（巡视）、T12 隔离 chat、**13/13**。
 
+### 10.17 T11 自播种稳定性样本
+
+- 自播种附件后连续 3 轮（每轮新会话）：
+  - `action, evidence=2`
+  - `action, evidence=2`
+  - `action, evidence=2`
+- 3/3 满来源；样本量 3，不能证明长期零波动，但夹具修正后未复现缺失。
+- 结论：此前的 evidence=1 与 chat/0 分别来自模型波动与夹具漂移，不能混为一谈。
+
 ### 10.12 会话 compact/派生测试
 
 - `tests.test_agent_session_events`：5/5 OK
