@@ -1,6 +1,6 @@
 import { request, abortableRequest } from '../../services/request'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
-import { AGENT_CHAT_ENDPOINT, AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
+import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
@@ -1749,10 +1749,7 @@ Page(themed({
 
   /** 附件入口：runtime（可用时）→ 句柄链路（模型自选附件工具）→ legacy（仅兜底）。 */
   async sendAttachments(items: Attachment[], note: string) {
-    if (runtimeAttachmentsAvailable === false) {
-      // runtime 不可用时优先走句柄链路（模型用 attachment_* 工具自行读取），legacy 只做最后兜底。
-      return this.sendHandleAttachments(items, note)
-    }
+    // 统一入口：runtime 是唯一附件链路；不再回退旧 /agent/chat。
     return this.sendRuntimeAttachments(items, note)
   },
 
@@ -1832,17 +1829,11 @@ Page(themed({
         result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode
-      if ((statusCode === 404 || statusCode === 405) && runtimeAttachmentsAvailable !== false) {
-        // 生产后端还没部署 runtime 附件接口：标记不可用，改走句柄链路（仍让模型选读取工具）。
-        runtimeAttachmentsAvailable = false
-        await this.finishAgentProgress(requestId, 'skipped', 'runtime 附件接口不可用，改走句柄链路', {
-          error: (error as Error).message,
-        })
-        this.setData({ messages: messages.slice(0, -1), loading: false })
-        return await this.sendHandleAttachments(items, note)
-      }
       this.setData({ messages: [...messages, {
-        role: 'assistant', text: `附件处理失败：${(error as Error).message}`,
+        role: 'assistant',
+        text: statusCode === 404 || statusCode === 405
+          ? '附件处理接口不可用，请确认后端已部署 runtime 接口后重试。'
+          : `附件处理失败：${(error as Error).message}`,
         timeText: formatMessageTime(),
       }] })
     } finally {

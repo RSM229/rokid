@@ -3851,13 +3851,14 @@ async def confirm_agent_proposal(
     return {"ok": True, "result": result}
 
 
-@router.post("/chat")
+@router.post("/chat", deprecated=True)
 async def agent_chat(
     req: AgentChatRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
 
+    logger.warning("legacy /api/agent/chat used user=%s conversation=%s", user.id, req.conversation_id)
     user_id = int(user.id)
     conversation_id = (req.conversation_id or "").strip()[:64] or None
 
@@ -4027,13 +4028,14 @@ async def agent_chat(
     return result
 
 
-@router.post("/chat/stream")
+@router.post("/chat/stream", deprecated=True)
 async def agent_chat_stream(
     req: AgentChatRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
 
+    logger.warning("legacy /api/agent/chat/stream used user=%s conversation=%s", user.id, req.conversation_id)
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
 

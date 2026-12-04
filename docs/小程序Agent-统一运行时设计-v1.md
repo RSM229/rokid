@@ -683,6 +683,15 @@ version: 1
   - runtime 未配置 MCP 冒烟：kind=chat，正常回复
 - **INCONCLUSIVE**：未接真实外部 MCP server；配置/权限/密钥/生产开关未验证
 
+### 10.9 P6 旧路径退役（小程序完成，后端保留兼容）
+
+- 小程序移除 runtime 不可用时的旧回退调用；`sendAttachments` 只走 runtime
+- 旧入口棘轮：`total=0`，unexpected=0
+- 小程序页面移除 `AGENT_CHAT_ENDPOINT` import（常量保留供其他旧客户端参考）
+- 旧后端 `/api/agent/chat`、`/api/agent/chat/stream` 标记 `deprecated=True`，并记录调用日志
+- 实测：旧 `/agent/chat` 仍 200，Web 兼容未被破坏
+- **决策**：没有直接删除后端旧接口；小程序已零调用，Web 迁移后再删。用户如确认 Web 可牺牲，可再执行删除
+
 ---
 
 ## 11. 轮次收口状态（2026-12-04，80/80）
