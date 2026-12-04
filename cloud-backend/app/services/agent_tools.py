@@ -3945,6 +3945,57 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
     return history
 
 
+async def record_conversation_projection(
+    db: AsyncSession,
+    user_id: Any,
+    conversation_id: str | None,
+    role: str,
+    text: str,
+    *,
+    project_id: int | None = None,
+    client_turn_id: str | None = None,
+    response: dict[str, Any] | None = None,
+    images: list[str] | None = None,
+) -> bool:
+    """写历史投影，不写 session event；同一 client_turn_id+role 幂等。"""
+    if not user_id or not conversation_id:
+        return False
+    normalized_turn = str(client_turn_id or "").strip()[:64]
+    if normalized_turn:
+        recent = (await db.execute(select(AgentConversationMessage).where(
+            AgentConversationMessage.user_id == int(user_id),
+            AgentConversationMessage.conversation_id == conversation_id,
+            AgentConversationMessage.role == role,
+        ).order_by(AgentConversationMessage.id.desc()).limit(60))).scalars().all()
+        for row in recent:
+            try:
+                content = json.loads(row.content_json or "{}")
+            except (TypeError, ValueError):
+                continue
+            if isinstance(content, dict) and content.get("client_turn_id") == normalized_turn:
+                return False
+    now = datetime.now()
+    content: dict[str, Any] = {
+        "role": role,
+        "text": str(text or ""),
+        "at": now.isoformat(timespec="seconds"),
+    }
+    display_images = [str(item).strip() for item in (images or []) if str(item).strip()][:9]
+    if display_images:
+        content["images"] = display_images
+    if response is not None:
+        content["response"] = response
+    if normalized_turn:
+        content["client_turn_id"] = normalized_turn
+    db.add(AgentConversationMessage(
+        user_id=int(user_id), conversation_id=conversation_id,
+        project_id=int(project_id) if project_id is not None else None,
+        role=role, content_json=json.dumps(content, ensure_ascii=False),
+        created_at=now,
+    ))
+    return True
+
+
 async def append_conversation_response(db: AsyncSession, user_id: Any,
                                        conversation_id: str | None,
                                        response: dict[str, Any],

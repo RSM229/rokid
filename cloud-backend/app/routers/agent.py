@@ -3693,6 +3693,15 @@ async def agent_runtime_chat(
         conversation_id=conversation_id, message=(req.message or "").strip(),
         attachment_ids=req.attachment_ids, provider=req.provider, model=req.model,
     )
+    client_turn_id = (req.request_id or "").strip()[:64] or None
+    await agent_tools.record_conversation_projection(
+        db, user.id, conversation_id, "user", (req.message or "").strip(),
+        project_id=scope.project_id, client_turn_id=client_turn_id,
+    )
+    await agent_tools.record_conversation_projection(
+        db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
+        project_id=scope.project_id, client_turn_id=client_turn_id, response=result,
+    )
     await db.commit()
     return result
 
@@ -3733,8 +3742,14 @@ async def agent_runtime_chat_stream(
                 model=req.model, stream=True, emit=emit,
             )
             try:
-                await agent_tools.append_conversation_response(
-                    db, user.id, conversation_id, result, project_id=scope.project_id,
+                client_turn_id = (req.request_id or "").strip()[:64] or None
+                await agent_tools.record_conversation_projection(
+                    db, user.id, conversation_id, "user", (req.message or "").strip(),
+                    project_id=scope.project_id, client_turn_id=client_turn_id,
+                )
+                await agent_tools.record_conversation_projection(
+                    db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
+                    project_id=scope.project_id, client_turn_id=client_turn_id, response=result,
                 )
                 await db.commit()
             except Exception:  # noqa: BLE001 —— 历史保存失败不影响本轮回执
