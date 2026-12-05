@@ -4361,7 +4361,6 @@ async def append_agent_progress_batch(
     )
     if existing and existing.project_id is not None and existing.project_id != project_id:
         raise HTTPException(403, "请求追踪不属于当前项目")
-    persisted = []
     for item in req.events:
         if item.status not in {"running", "completed", "failed", "waiting", "skipped"}:
             raise HTTPException(422, "进度状态无效")
@@ -4371,6 +4370,8 @@ async def append_agent_progress_batch(
             raise HTTPException(422, "进度详情格式无效")
         if detail_size > 16_000:
             raise HTTPException(413, "进度详情过长")
+    persisted = []
+    for item in req.events:
         event = await agent_runtime.append_progress_event(
             request_id=request_id,
             user_id=int(user.id),
