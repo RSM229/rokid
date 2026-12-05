@@ -318,7 +318,7 @@ test('消息写入统一在 setData 入口补分段，避免 [[n]] 裸露', () =
   // 漏掉一处，用户就会看到 [[2]] 原样显示。
   assert.match(page, /const rawSetData = this\.setData\.bind\(this\)/)
   assert.match(page, /Array\.isArray\(p\.messages\)/)
-  assert.match(page, /p\.messages\.map\(m => withMentionSegments\(m\)\)/)
+  assert.match(page, /withMarkdownBlocks\(withMentionSegments\(m\)\)/)
 })
 test('气泡分段标签之间不能有模板空白（pre-wrap 会把缩进渲染成空行）', () => {
   // 症状：引用角标单独占一行、下面还空一行。

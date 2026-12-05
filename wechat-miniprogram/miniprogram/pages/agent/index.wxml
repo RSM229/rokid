@@ -109,30 +109,23 @@
                原实现是 border-left: 6rpx 绿色竖条 + 绿底，读起来像告警条、太重。
                改为：白底 + 一根细线 + 左侧脉冲小圆点（"正在思考"的信号用点表达，不用竖条），
                右侧只留状态文字与折叠箭头，去掉「收起/展开」这类冗余文案。 -->
-          <view wx:if="{{item.progressRequestId && (item.progressEvents.length || !item.progressTerminal)}}" class="agent-progress {{item.progressTerminal ? 'done' : 'thinking'}}">
-            <view class="agent-progress-head" data-index="{{mi}}" bindtap="toggleAgentProgress">
-              <view class="agent-progress-title-wrap">
-                <view class="agent-progress-title-row">
-                  <text class="agent-progress-title">{{item.progressTerminal ? '思考完成' : '思考中'}}</text>
-                </view>
-                <text class="agent-progress-current">{{item.progressHeadline || (item.progressTerminal ? '已完成本轮思考' : '正在理解你的需求')}}</text>
+          <view wx:if="{{item.progressRequestId && (item.progressEvents.length || item.progressMetrics || !item.progressTerminal)}}" class="run-trace {{item.progressTerminal ? 'done' : 'running'}}">
+            <view class="run-trace-head" data-index="{{mi}}" bindtap="toggleAgentProgress">
+              <view class="run-trace-icon">
+                <view wx:if="{{!item.progressTerminal}}" class="run-trace-spinner"></view>
+                <text wx:else class="run-trace-check">✓</text>
               </view>
-              <view class="agent-progress-meta">
-                <text class="agent-progress-status">{{item.progressExpanded ? (item.progressEvents.length + ' 步 · ' + (item.progressElapsedSeconds || 0) + ' 秒') : (item.progressTerminal ? '已处理' : '整理中')}}</text>
-                <text class="agent-progress-chevron {{item.progressExpanded ? 'up' : ''}}">›</text>
+              <view class="run-trace-copy">
+                <text class="run-trace-title">{{item.progressHeadline || (item.progressTerminal ? '本轮已完成' : '正在准备')}}</text>
+                <text wx:if="{{item.progressMetrics}}" class="run-trace-meta">{{item.progressMetrics}}</text>
               </view>
+              <text class="run-trace-chevron {{item.progressExpanded ? 'up' : ''}}">›</text>
             </view>
-            <view wx:if="{{item.progressExpanded}}" class="agent-progress-list">
-              <view wx:for="{{item.progressEvents}}" wx:for-item="progress" wx:key="eventId" class="agent-progress-event {{progress.status}}">
-                <view class="agent-progress-mark"></view>
-                <view class="agent-progress-body">
-                  <view wx:if="{{progress.chainLabel}}" class="agent-progress-chain">
-                    <text class="agent-progress-chip {{progress.chainKind}}">{{progress.chainLabel}}</text>
-                  </view>
-                  <text class="agent-progress-event-title">{{progress.title}}</text>
-                  <text wx:if="{{progress.detailText}}" class="agent-progress-detail">{{progress.detailText}}</text>
-                  <text class="agent-progress-time">{{progress.createdAt}}</text>
-                </view>
+            <view wx:if="{{item.progressExpanded}}" class="run-trace-list">
+              <view wx:for="{{item.progressEvents}}" wx:for-item="progress" wx:key="eventId" class="run-trace-event {{progress.status}}">
+                <text class="run-trace-event-title">{{progress.title}}</text>
+                <text wx:if="{{progress.detailText}}" class="run-trace-event-detail">{{progress.detailText}}</text>
+                <text class="run-trace-event-time">{{progress.createdAt}}</text>
               </view>
             </view>
           </view>

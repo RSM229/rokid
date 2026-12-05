@@ -704,6 +704,7 @@ async def run(
     stream: bool = False,
     emit: Any | None = None,
     request_id: str | None = None,
+    runtime_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     message = str(message or "").strip()
     if not message:
@@ -828,12 +829,49 @@ async def run(
     ledger = EvidenceLedger()
     signatures: set[str] = set()
     step = 0
+    usage_prompt_total = 0
+    usage_completion_total = 0
+    usage_cached_total = 0
+    usage_cache_reported = False
+    usage_per_step: list[dict[str, Any]] = []
+    last_prompt_tokens = 0
+    usage_model = model or ""
+
+    def publish_meta() -> None:
+        if runtime_meta is None:
+            return
+        prompt_total = usage_prompt_total
+        completion_total = usage_completion_total
+        usage = None
+        if prompt_total or completion_total:
+            usage = {
+                "prompt_tokens_total": prompt_total,
+                "completion_tokens_total": completion_total,
+                "total_tokens_total": prompt_total + completion_total,
+                "cached_tokens_total": usage_cached_total,
+                "cache_ratio": (usage_cached_total / prompt_total) if prompt_total else None,
+                "cache_reported": usage_cache_reported,
+                "per_step": list(usage_per_step),
+                "model": usage_model,
+                "source": "provider",
+            }
+        runtime_meta["usage"] = usage
+        runtime_meta["run_meta"] = {
+            "steps": step,
+            "tool_calls": tool_calls_total,
+            "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
+            "context_tokens": last_prompt_tokens,
+            "context_window": None,
+            "context_ratio": None,
+        }
+
     # DSH next-step 收件箱：工具结果可带 contexts，下一步模型前注入。
     inbox: list[str] = []
 
     try:
         while True:
             step += 1
+            publish_meta()
             await progress(f"step_{step}", "running",
                            f"第 {step} 步：模型正在判断下一步",
                            {"tool_calls": tool_calls_total})
@@ -914,6 +952,23 @@ async def run(
                         "arguments": json.dumps(payload.get("args") or {}, ensure_ascii=False)}}
                 calls = [call]
                 last_message = {"content": "", "tool_calls": calls}
+            usage = last_message.pop("_usage", None) if isinstance(last_message, dict) else None
+            if isinstance(usage, dict):
+                prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                completion_tokens = int(usage.get("completion_tokens") or 0)
+                cached_tokens = int(usage.get("cached_tokens") or 0)
+                usage_prompt_total += prompt_tokens
+                usage_completion_total += completion_tokens
+                usage_cached_total += cached_tokens
+                usage_cache_reported = usage_cache_reported or bool(usage.get("cache_reported"))
+                last_prompt_tokens = prompt_tokens
+                usage_per_step.append({
+                    "step": step,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "cached_tokens": cached_tokens,
+                })
+                publish_meta()
             tool_calls = last_message.get("tool_calls") or []
             if tool_calls:
                 names = [str(((call.get("function") or {}).get("name") or "")) for call in tool_calls]
@@ -970,6 +1025,7 @@ async def run(
                            "completed" if all(isinstance(item, dict) and item.get("ok") for item in results) else "failed",
                            f"第 {step} 步：工具结果已返回",
                            {"count": len(results), "ok": sum(1 for item in results if isinstance(item, dict) and item.get("ok"))})
+            publish_meta()
             terminals: list[dict[str, Any]] = []
             for call, result in zip(tool_calls, results):
                 function = call.get("function") or {}

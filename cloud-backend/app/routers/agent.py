@@ -3722,14 +3722,20 @@ async def agent_runtime_chat(
     except Exception:
         logger.exception("runtime 用户消息预写失败，本轮继续")
         await db.rollback()
+    runtime_meta: dict[str, Any] = {}
     result = await agent_runtime_v2.run(
         db, user=user, project=project, project_id=scope.project_id,
         conversation_id=conversation_id, message=(req.message or "").strip(),
         attachment_ids=req.attachment_ids, mentions=req.mentions,
         material=req.material, prefill=req.prefill, form_values=req.form_values,
         provider=req.provider, model=req.model,
-        request_id=req.request_id,
+        request_id=req.request_id, runtime_meta=runtime_meta,
     )
+    if runtime_meta.get("usage") is not None:
+        result["usage"] = runtime_meta["usage"]
+    if runtime_meta.get("run_meta") is not None:
+        result["run_meta"] = runtime_meta["run_meta"]
+    result["request_id"] = req.request_id
     try:
         await agent_tools.record_conversation_projection(
             db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
@@ -3783,6 +3789,7 @@ async def agent_runtime_chat_stream(
 
     async def runner() -> None:
         try:
+            runtime_meta: dict[str, Any] = {}
             result = await agent_runtime_v2.run(
                 db, user=user, project=project, project_id=scope.project_id,
                 conversation_id=conversation_id, message=(req.message or "").strip(),
@@ -3790,8 +3797,13 @@ async def agent_runtime_chat_stream(
                 material=req.material, prefill=req.prefill, form_values=req.form_values,
                 provider=req.provider,
                 model=req.model, stream=True, emit=emit,
-                request_id=req.request_id,
+                request_id=req.request_id, runtime_meta=runtime_meta,
             )
+            if runtime_meta.get("usage") is not None:
+                result["usage"] = runtime_meta["usage"]
+            if runtime_meta.get("run_meta") is not None:
+                result["run_meta"] = runtime_meta["run_meta"]
+            result["request_id"] = req.request_id
             try:
                 await agent_tools.record_conversation_projection(
                     db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),

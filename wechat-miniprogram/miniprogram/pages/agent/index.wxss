@@ -43,6 +43,7 @@
 .message.user .message-role { color: #51606b; font-weight: 500; }
 .message.assistant .message-head { order: -3; }
 .message.assistant .agent-progress { order: -2; }
+.message.assistant .run-trace { order: -2; }
 .message.assistant .bubble { order: -1; }
 .bubble { box-sizing: border-box; max-width: 82%; padding: 22rpx 26rpx; border-radius: var(--r-bubble, 22rpx) var(--r-bubble, 22rpx) var(--r-bubble, 22rpx) 8rpx; line-height: 1.65; font-size: var(--fs-body, 28rpx); background: #ffffff; border: 1rpx solid rgba(17,19,26,0.08); box-shadow: 0 2rpx 10rpx rgba(22,38,74,0.05); word-break: break-word; white-space: pre-wrap; transition: background 0.18s ease; }
 .message.assistant .bubble { align-self: stretch; width: 100%; max-width: 100%; padding: 4rpx 0 10rpx; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink, #243447); font-size: 28rpx; line-height: 1.65; text-align: left; }
@@ -684,6 +685,26 @@
 .agent-progress-event.completed .agent-progress-event-title { color: #65737d; }
 .agent-progress-detail { color: #8a94a6; font-size: 20rpx; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
 .agent-progress-time { align-self: flex-start; color: #a8b2c1; font-size: 20rpx; }
+
+/* ===== 运行态 trace：排版化，不再用卡片/呼吸点 ===== */
+.run-trace { width: 100%; margin: 8rpx 0 16rpx; }
+.run-trace-head { display: flex; align-items: flex-start; gap: 12rpx; }
+.run-trace-icon { flex: none; width: 32rpx; height: 32rpx; display: flex; align-items: center; justify-content: center; margin-top: 2rpx; }
+.run-trace-spinner { width: 22rpx; height: 22rpx; border: 3rpx solid rgba(17,19,26,0.14); border-top-color: var(--link, #0a84ff); border-radius: 50%; animation: run-spin 1s linear infinite; }
+.run-trace.done .run-trace-spinner { animation: none; }
+.run-trace-check { width: 32rpx; height: 32rpx; border-radius: 50%; background: #1f8a63; color: #ffffff; font-size: 20rpx; line-height: 32rpx; text-align: center; }
+.run-trace-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rpx; }
+.run-trace-title { font-size: 24rpx; font-weight: 600; line-height: 1.35; color: var(--ink, #11131a); }
+.run-trace-meta { font-size: 20rpx; line-height: 1.5; color: var(--ink-3, #8a94a6); }
+.run-trace-chevron { flex: none; color: #a8b2c1; font-size: 26rpx; line-height: 1; transition: transform 0.18s ease; }
+.run-trace-chevron.up { transform: rotate(-90deg); }
+.run-trace-list { margin: 10rpx 0 0 44rpx; padding-left: 12rpx; border-left: 2rpx solid rgba(17,19,26,0.08); }
+.run-trace-event { display: flex; flex-direction: column; gap: 2rpx; padding: 8rpx 0; }
+.run-trace-event-title { font-size: 22rpx; line-height: 1.5; color: var(--ink-2, #354651); }
+.run-trace-event.completed .run-trace-event-title { color: var(--ink-3, #65737d); }
+.run-trace-event-detail { font-size: 20rpx; line-height: 1.5; color: var(--ink-3, #8a94a6); white-space: pre-wrap; word-break: break-word; }
+.run-trace-event-time { font-size: 20rpx; line-height: 1.5; color: #a8b2c1; }
+@keyframes run-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* 气泡下方 meta 行：时间戳在左 + 复制图标（双框剪贴板），模仿类 Discord 消息格式（2026-11-03） */
 .bubble-meta { display: flex; align-items: center; gap: 14rpx; margin-top: 10rpx; }

@@ -297,6 +297,38 @@ async def chat_completion(
             await http_client.aclose()
 
 
+def _usage_from_body(body: dict) -> dict[str, Any] | None:
+    """把 provider usage 归一成工作台可展示的字段；缺失时返回 None。"""
+    raw = body.get("usage") if isinstance(body, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    prompt = raw.get("prompt_tokens")
+    completion = raw.get("completion_tokens")
+    total = raw.get("total_tokens")
+    if prompt is None and completion is None and total is None:
+        return None
+    prompt = int(prompt or 0)
+    completion = int(completion or 0)
+    total = int(total or (prompt + completion))
+    prompt_details = raw.get("prompt_tokens_details")
+    cached = 0
+    if isinstance(prompt_details, dict):
+        cached = int(prompt_details.get("cached_tokens") or 0)
+    completion_details = raw.get("completion_tokens_details")
+    reasoning = 0
+    if isinstance(completion_details, dict):
+        reasoning = int(completion_details.get("reasoning_tokens") or 0)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+        "cached_tokens": cached,
+        "cache_reported": isinstance(prompt_details, dict),
+        "reasoning_tokens": reasoning,
+        "source": "provider",
+    }
+
+
 async def chat_completion_message(
     messages: list[dict],
     *,
@@ -351,6 +383,9 @@ async def chat_completion_message(
         message = choices[0].get("message") if isinstance(choices, list) and choices else None
         if not isinstance(message, dict):
             raise ModelGatewayError("文本模型返回格式错误")
+        usage = _usage_from_body(body)
+        if usage is not None:
+            message["_usage"] = usage
         return message, config
     except ModelGatewayError:
         raise

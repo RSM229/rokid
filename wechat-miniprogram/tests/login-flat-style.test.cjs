@@ -117,27 +117,27 @@ test('工作台 agent 页已去掉玻璃叠层：核心元素全部平面化', (
   // 页面底色统一为 #f2f4f7（原来是纯白，平面卡片没有层次）
   assert.match(agentWxss, /^\.page \{[^}]*background: #f2f4f7;/m)
 })
-test('思考进度卡改平面：去掉左侧绿色竖条，改用脉冲状态点', () => {
+test('运行态 trace 改排版化：无卡片、无呼吸点，完成态静态对勾', () => {
   const agentWxss = fs.readFileSync(path.join(root, 'pages/agent/index.wxss'), 'utf8')
   const agentWxml = fs.readFileSync(path.join(root, 'pages/agent/index.wxml'), 'utf8')
 
-  // 原来的 border-left: 6rpx solid 绿色竖条是"丑"的直接来源，必须消失
-  const progressRule = agentWxss.match(/^\.agent-progress \{[^}]*\}/m)[0]
-  assert.doesNotMatch(progressRule, /border-left:/)
-  assert.match(progressRule, /border: 1rpx solid rgba\(17,19,26,0\.08\)/)
-  assert.match(progressRule, /background: #ffffff/)
+  // 不再用卡片：外层无边框、无底色、无阴影
+  const traceRule = agentWxss.match(/^\.run-trace \{[^}]*\}/m)[0]
+  assert.doesNotMatch(traceRule, /border:|background:|box-shadow:/)
   // 旧配色体系（医疗绿）整体退出
   assert.doesNotMatch(agentWxss, /#13795b/)
   assert.doesNotMatch(agentWxss, /rgba\(19,121,91/)
 
-  // 「正在思考」不再用动态指示（呼吸灯被视为干扰），状态只由文字表达
-  assert.doesNotMatch(agentWxss, /progressPulse/)
-  assert.doesNotMatch(agentWxss, /agent-progress-dot/)
+  // running 用旋转图标，done 用静态对勾；不再有呼吸灯
+  assert.match(agentWxml, /class="run-trace /)
+  assert.match(agentWxml, /class="run-trace-spinner"/)
+  assert.match(agentWxml, /class="run-trace-check"/)
+  assert.doesNotMatch(agentWxss, /progressPulse|agent-progress-dot/)
   assert.doesNotMatch(agentWxml, /agent-progress-dot/)
-  assert.match(agentWxml, /class="agent-progress-title">\{\{item\.progressTerminal \? '思考完成' : '思考中'\}\}/)
-  // 右侧用状态文字 + 折叠箭头，不再有「收起/展开」两行文案
-  assert.match(agentWxml, /class="agent-progress-chevron \{\{item\.progressExpanded \? 'up' : ''\}\}"/)
-  assert.match(agentWxss, /\.agent-progress-chevron\.up \{ transform: rotate\(-90deg\); \}/)
+  assert.match(agentWxss, /@keyframes run-spin/)
+  // 右侧折叠箭头保留，不再有「收起/展开」两行文案
+  assert.match(agentWxml, /class="run-trace-chevron \{\{item\.progressExpanded \? 'up' : ''\}\}"/)
+  assert.match(agentWxss, /\.run-trace-chevron\.up \{ transform: rotate\(-90deg\); \}/)
   assert.doesNotMatch(agentWxml, /agent-progress-toggle/)
 })
 test('模型目录不重复：同一个模型不能在选择器里出现两次', () => {

@@ -52,9 +52,37 @@ function formatMessageTime(value?: string | number | Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+function formatTokenCount(value: number): string {
+  const count = Math.max(0, Math.round(value))
+  if (count >= 10000) return `${Math.round(count / 1000)}k`
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`
+  return String(count)
+}
+
+/** 运行态元信息：只显示真实存在的字段，没有 usage/context 就不编。 */
+function progressMetricsText(message: Message): string {
+  const parts: string[] = []
+  const meta = message.runMeta
+  const steps = meta?.steps || (message.progressEvents || []).length
+  if (steps > 0) parts.push(`${steps} 步`)
+  if (meta?.tool_calls) parts.push(`${meta.tool_calls} 工具`)
+  const elapsed = meta?.elapsed_ms
+    ? Math.max(1, Math.round(meta.elapsed_ms / 1000))
+    : (message.progressElapsedSeconds || 0)
+  if (elapsed > 0) parts.push(`${elapsed}s`)
+  const usage = message.usage
+  if (usage?.total_tokens_total) parts.push(`本轮 ${formatTokenCount(usage.total_tokens_total)} tok`)
+  if (usage?.cache_reported && usage.cache_ratio != null) {
+    parts.push(`缓存命中 ${Math.round(usage.cache_ratio * 100)}%`)
+  }
+  if (meta?.context_tokens) parts.push(`上下文 ${formatTokenCount(meta.context_tokens)} tok`)
+  if (meta?.context_ratio != null) parts.push(`占 ${Math.round(meta.context_ratio * 100)}%`)
+  return parts.join(' · ')
+}
+
 /** 把一次处理的进度轨迹合并进最终助手回复，保持「步骤在正文前」。 */
 function mergeAgentProgress(target: Message, progress: Message): Message {
-  return {
+  const merged: Message = {
     ...target,
     timeText: progress.timeText || target.timeText,
     progressRequestId: progress.progressRequestId,
@@ -65,6 +93,7 @@ function mergeAgentProgress(target: Message, progress: Message): Message {
     progressStartedAt: progress.progressStartedAt,
     progressTerminal: progress.progressTerminal,
   }
+  return { ...merged, progressMetrics: progressMetricsText(merged) }
 }
 
 const recorder = wx.getRecorderManager()
@@ -235,6 +264,9 @@ interface Message {
   progressElapsedSeconds?: number
   progressStartedAt?: number
   progressTerminal?: boolean
+  progressMetrics?: string
+  usage?: AgentUsage
+  runMeta?: AgentRunMeta
   reviewProgress?: Array<{ label: string; state: 'done' | 'current' | 'pending' }>
   /** 建档后服务端算出的缺项（只标黄提示，不拦保存、不追问） */
   docMissing?: Array<{ label: string; required: boolean }>
@@ -288,6 +320,26 @@ interface KbSearchResponse {
 }
 
 /** /agent/chat 响应：kind=action 表示服务端已执行动作，chat 表示纯问答 */
+interface AgentUsage {
+  prompt_tokens_total: number
+  completion_tokens_total: number
+  total_tokens_total: number
+  cached_tokens_total: number
+  cache_ratio: number | null
+  cache_reported?: boolean
+  model?: string
+  source?: string
+}
+
+interface AgentRunMeta {
+  steps: number
+  tool_calls: number
+  elapsed_ms: number
+  context_tokens: number
+  context_window: number | null
+  context_ratio: number | null
+}
+
 interface AgentChatResponse {
   kind: 'action' | 'chat'
   conversation_id?: string
@@ -309,6 +361,8 @@ interface AgentChatResponse {
   data?: { split?: boolean; record_ids?: number[] }
   model?: string
   degraded?: boolean
+  usage?: AgentUsage | null
+  run_meta?: AgentRunMeta | null
   request_plan?: AgentRequestPlan
   review_plan?: any
   proposal?: any
@@ -1195,7 +1249,8 @@ Page(themed({
   upsertAgentProgressEvent(requestId: string, event: AgentProgressEventView) {
     this.updateAgentProgressMessage(requestId, message => {
       const merged = upsertProgressEvent(message.progressEvents || [], event)
-      return { ...message, progressEvents: merged.events, progressHeadline: merged.headline }
+      const next = { ...message, progressEvents: merged.events, progressHeadline: merged.headline }
+      return { ...next, progressMetrics: progressMetricsText(next) }
     })
   },
 
@@ -1333,7 +1388,12 @@ Page(themed({
   async finishAgentProgress(requestId: string, status: 'completed' | 'failed' | 'waiting' | 'cancelled' | 'skipped', title: string, detail: Record<string, unknown> = {}) {
     await this.reportAgentProgress(requestId, 'turn_result', status, title, detail, true)
     if (activeProgressRequestId === requestId) this.stopAgentProgressTimers()
-    this.updateAgentProgressMessage(requestId, message => ({ ...message, progressTerminal: true }))
+    this.updateAgentProgressMessage(requestId, message => ({
+      ...message,
+      progressTerminal: true,
+      progressHeadline: title,
+      progressMetrics: progressMetricsText({ ...message, progressTerminal: true }),
+    }))
     this.saveCurrentSession()
   },
 
@@ -1487,7 +1547,9 @@ Page(themed({
       if (!requestId || previous?.role !== 'user') continue
       messages[index] = {
         ...messages[index], progressRequestId: requestId, progressEvents: [],
-        progressExpanded: false, progressStartedAt: Date.now(), progressTerminal: false,
+        progressExpanded: false, progressStartedAt: Date.now(), progressTerminal: true,
+        progressHeadline: '本轮已完成',
+        progressMetrics: progressMetricsText(messages[index]),
       }
     }
     const visibleMessages = messages.filter(message =>
@@ -1856,19 +1918,19 @@ Page(themed({
         assistant.reviewResult = ''
         assistant.reviewProgress = this.reviewProgress(plan)
       }
-      this.setData({ messages: [...messages, assistant] })
+      this.addMessage(assistant)
       runtimeAttachmentsAvailable = true
       await this.finishAgentProgress(requestId, result.review_plan || result.proposal ? 'waiting' : 'completed',
         result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode
-      this.setData({ messages: [...messages, {
+      this.addMessage({
         role: 'assistant',
         text: statusCode === 404 || statusCode === 405
           ? '附件处理接口不可用，请确认后端已部署 runtime 接口后重试。'
           : `附件处理失败：${(error as Error).message}`,
         timeText: formatMessageTime(),
-      }] })
+      })
     } finally {
       this.setData({ loading: false })
       this.saveCurrentSession()
@@ -3958,6 +4020,8 @@ Page(themed({
       docMissing: (result.missing_fields || []).length
         ? (result.missing_fields || []).map(field => ({ label: field.label, required: field.required }))
         : undefined,
+      usage: result.usage || undefined,
+      runMeta: result.run_meta || undefined,
       docReview: result.review && (result.review.items || []).length
         ? {
             items: (result.review.items || []).map((item, index) => ({
@@ -4409,8 +4473,8 @@ Page(themed({
         requestId,
         result.need_more?.length || result.form ? 'waiting' : 'completed',
         result.need_more?.length || result.form
-          ? 'Agent 已给出当前判断，等待用户补充或确认'
-          : 'Agent 本轮回复已完成',
+          ? '等待补充或确认'
+          : '处理完成',
         { tool: result.tool || '', model: result.model || '', missing_fields: result.need_more || [],
           response_excerpt: String(result.reply || '').slice(0, 900) },
       )
