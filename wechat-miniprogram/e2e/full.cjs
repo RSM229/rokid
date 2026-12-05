@@ -149,7 +149,7 @@ async function main() {
   })
 
   await caseRun('07 多记录', async () => {
-    await textRecord('多记录', '整理两条巡视：2026-11-27 09:00 内围排水沟巡视人张三；2026-11-28 14:00 k10-360 过路支管巡视人李四，都正常', ['已整理'])
+    await textRecord('多记录', '整理两条巡视：2026-11-27 09:00 内围排水沟巡视人张三；2026-11-28 14:00 k10-360 过路支管巡视人李四；巡视内容：现场施工正常，未发现质量安全问题', ['已整理'])
     const last = await lastAssistant()
     const events = last?.reviewPlan?.events || []
     if (events.length < 2) throw new Error(`候选数 ${events.length}`)

@@ -20,6 +20,8 @@ _ALIASES = {
     "危大巡视": "危大巡视",
     "监理日志": "监理日志",
     "安全监理日志": "安全监理日志",
+    "见证": "见证记录",
+    "验收": "验收记录",
 }
 
 
@@ -254,7 +256,11 @@ def _required_issues(event: dict[str, Any], record: str,
     for key in ("section", "content", "problems", "treatment"):
         if event.get(key) and key not in flattened:
             flattened[key] = event.get(key)
-    missing = [field for field in required if field.get("key") not in flattened]
+    missing = [
+        field for field in required
+        if (field.get("canonical") or field.get("key")) not in flattened
+        and field.get("key") not in flattened
+    ]
     if not missing:
         return []
     p1_labels = {field.get("label") for field in pack.get("objects", {}).get("fields", [])

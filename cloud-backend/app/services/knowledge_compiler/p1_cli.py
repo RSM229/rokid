@@ -20,6 +20,8 @@ def validate(objects: dict[str, Any], desktop: Path) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     for group in ("cases", "fields", "ontology", "bindings", "rules"):
         for item in objects.get(group, []):
+            if item.get("source") == "system_spec":
+                continue
             locator = item.get("source_locator") or {}
             doc = locator.get("doc")
             if not doc:

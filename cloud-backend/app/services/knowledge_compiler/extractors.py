@@ -271,10 +271,41 @@ def _nearest_node(nodes: list[dict[str, Any]], x: float, y: float) -> str:
     return best_id
 
 
+def extract_system_fields(form: str, record_type: str) -> list[dict[str, Any]]:
+    """从系统字段规格导入 P1 缺失的记录类型（如见证），来源标 record_field_spec。"""
+    from app.services import record_field_spec
+
+    fields: list[dict[str, Any]] = []
+    for index, field in enumerate(record_field_spec.fields_of(form), 1):
+        label = str(field.get("label") or "").strip()
+        if not label:
+            continue
+        fields.append({
+            "field_id": f"field.system.{form}.{index:02d}",
+            "record_type": record_type,
+            "section": str(field.get("section") or ""),
+            "label": label,
+            "system_generated": str(field.get("kind") or "") == "auto",
+            "required": bool(field.get("required")),
+            "type_hint": str(field.get("kind") or ""),
+            "remark": "",
+            "source": "system_spec",
+            "source_locator": {
+                "doc": "app/services/record_field_spec.py",
+                "form": form,
+                "key": str(field.get("key") or field.get("canonical") or ""),
+            },
+        })
+    return fields
+
+
 def extract_all(md_paths: list[Path], xlsx_paths: list[Path], svg_paths: list[Path]) -> dict[str, Any]:
     return {
         "cases": [case for path in md_paths if "旁站" in path.name for case in extract_cases(path)],
-        "fields": [field for path in xlsx_paths if "关键字" in path.name for field in extract_fields(path)],
+        "fields": (
+            [field for path in xlsx_paths if "关键字" in path.name for field in extract_fields(path)]
+            + extract_system_fields("witness_record", "见证记录")
+        ),
         "ontology": [term for path in md_paths if "影像" in path.name and "(1)" not in path.name for term in extract_ontology(path)],
         "bindings": [binding for path in md_paths if "填表映射" in path.name for binding in extract_bindings(path)],
         "rules": [rule for path in md_paths if "每日资料生成规则" in path.name for rule in extract_rule_candidates(path)],

@@ -14,7 +14,7 @@ from app.services.knowledge_compiler import templates as template_mod
 
 EXPECTED = {
     "cases": 19,
-    "fields": 125,
+    "fields": 141,
     "ontology": 8,
     "bindings": 41,
     "graph_nodes": 41,

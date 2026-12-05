@@ -1,6 +1,6 @@
 {
-  "pack_hash": "e4620c1779348c1c",
-  "self_hash": "e4620c1779348c1c",
+  "pack_hash": "daf59fa51dc84219",
+  "self_hash": "daf59fa51dc84219",
   "hash_match": true,
   "review": {
     "status": "approved",
@@ -10,13 +10,13 @@
   },
   "review_ok": true,
   "source_hashes": {
-    "p1": "2bab4efd0a372b252682a1d37ea9ef5c3300755a2b503aae786cba808b328687",
+    "p1": "8a0423fb2c1cb056fadcb794012db025eeb87acd4b0e78520388daea697ec818",
     "p15": "cd1dd525e7c5c4326b19d9e8197291206c3d9521a52ed2c4f534a3dc5f2a69eb"
   },
   "source_match": true,
   "counts": {
     "cases": 19,
-    "fields": 125,
+    "fields": 141,
     "ontology": 8,
     "bindings": 41,
     "template_examples": 3,
@@ -33,8 +33,8 @@
       "ratio": 1.0
     },
     "fields": {
-      "expected": 125,
-      "actual": 125,
+      "expected": 141,
+      "actual": 141,
       "ratio": 1.0
     },
     "ontology": {

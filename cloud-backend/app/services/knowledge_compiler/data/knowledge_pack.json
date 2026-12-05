@@ -2405,6 +2405,262 @@
           "row": 126,
           "cell": "D126"
         }
+      },
+      {
+        "field_id": "field.system.witness_record.01",
+        "record_type": "见证记录",
+        "section": "基本信息",
+        "label": "工程项目名称",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "auto",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "project_name"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.02",
+        "record_type": "见证记录",
+        "section": "基本信息",
+        "label": "见证日期",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "auto",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "date"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.03",
+        "record_type": "见证记录",
+        "section": "基本信息",
+        "label": "施工单位",
+        "system_generated": true,
+        "required": true,
+        "type_hint": "auto",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "construction_unit"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.04",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "材料名称",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "material_name"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.05",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "规格/型号",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "material_spec"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.06",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "生产厂家/品牌",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "manufacturer"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.07",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "批号/炉号",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "batch_no"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.08",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "取样数量",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "quantity"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.09",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "计量单位",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "unit"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.10",
+        "record_type": "见证记录",
+        "section": "取样信息",
+        "label": "使用部位/取样部位",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "section"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.11",
+        "record_type": "见证记录",
+        "section": "取样与送检",
+        "label": "取样日期",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "sample_date"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.12",
+        "record_type": "见证记录",
+        "section": "取样与送检",
+        "label": "取样人",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "sampler"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.13",
+        "record_type": "见证记录",
+        "section": "取样与送检",
+        "label": "合格证/报告编号",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "cert_no"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.14",
+        "record_type": "见证记录",
+        "section": "检测结果",
+        "label": "检测结果",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "test_result"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.15",
+        "record_type": "见证记录",
+        "section": "检测结果",
+        "label": "见证结论",
+        "system_generated": false,
+        "required": true,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "acceptance_result"
+        }
+      },
+      {
+        "field_id": "field.system.witness_record.16",
+        "record_type": "见证记录",
+        "section": "其他",
+        "label": "备注",
+        "system_generated": false,
+        "required": false,
+        "type_hint": "ask",
+        "remark": "",
+        "source": "system_spec",
+        "source_locator": {
+          "doc": "app/services/record_field_spec.py",
+          "form": "witness_record",
+          "key": "remark"
+        }
       }
     ],
     "ontology": [
@@ -5870,7 +6126,7 @@
     }
   ],
   "source_hashes": {
-    "p1": "2bab4efd0a372b252682a1d37ea9ef5c3300755a2b503aae786cba808b328687",
+    "p1": "8a0423fb2c1cb056fadcb794012db025eeb87acd4b0e78520388daea697ec818",
     "p15": "cd1dd525e7c5c4326b19d9e8197291206c3d9521a52ed2c4f534a3dc5f2a69eb"
   },
   "review": {
@@ -5879,5 +6135,5 @@
     "reviewer": "agent-dev-automated",
     "reviewed_at": "2026-12-05.1"
   },
-  "hash": "e4620c1779348c1c"
+  "hash": "daf59fa51dc84219"
 }
