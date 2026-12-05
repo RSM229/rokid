@@ -22,7 +22,7 @@ EXPECTED = {
 }
 
 
-def audit(pack: dict, p1: dict) -> dict:
+def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
     objects = pack.get("objects") or {}
     cases = objects.get("cases") or []
     fields = objects.get("fields") or []
@@ -69,8 +69,20 @@ def audit(pack: dict, p1: dict) -> dict:
     }
     passed = (not locator_missing and not duplicate_ids and not rule_conflicts
               and not template_conflicts and all(item["ratio"] >= 0.95 for item in coverage.values()))
+    source_match = True
+    if p15 is not None:
+        import hashlib
+        digest = lambda value: hashlib.sha256(
+            json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        expected = pack.get("source_hashes") or {}
+        source_match = (expected.get("p1") == digest(p1)
+                        and expected.get("p15") == digest(p15))
+        passed = passed and source_match
     return {
         "pack_hash": pack.get("hash"),
+        "review": pack.get("review"),
+        "source_hashes": pack.get("source_hashes"),
+        "source_match": source_match,
         "counts": counts,
         "coverage": coverage,
         "locator_missing": locator_missing,
@@ -85,11 +97,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pack", default="cloud-backend/app/services/knowledge_compiler/data/knowledge_pack.json")
     parser.add_argument("--p1", default="docs/knowledge-pack-p1.json")
+    parser.add_argument("--p15", default="docs/knowledge-pack-p15.json")
     parser.add_argument("--out", default="docs/knowledge-pack-audit.json")
     args = parser.parse_args()
     pack = json.loads(Path(args.pack).read_text(encoding="utf-8"))
     p1 = json.loads(Path(args.p1).read_text(encoding="utf-8"))
-    report = audit(pack, p1)
+    p15 = json.loads(Path(args.p15).read_text(encoding="utf-8"))
+    report = audit(pack, p1, p15)
     Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"status": report["status"], "counts": report["counts"],
                       "locator_missing": len(report["locator_missing"]),
