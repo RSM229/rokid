@@ -23,7 +23,7 @@ from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
 from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway
-from app.services.knowledge_compiler.evidence import EvidenceLedger, verify_citation, verify_claims
+from app.services.knowledge_compiler.evidence import EvidenceLedger, claim_gate, verify_citation, verify_claims
 
 logger = logging.getLogger(__name__)
 
@@ -1060,6 +1060,10 @@ async def _from_tool_result(
     reply = str(result.get("reply") or "")
     cards = list(result.get("cards") or [])
     actions = list(result.get("actions") or [])
+    claim_status = result.get("claim_status") or {"status": "no_retrieval", "claims": [], "metrics": {}, "unsupported_critical": 0}
+    gate = claim_gate(reply, claim_status)
+    if gate.get("blocked"):
+        reply = gate["reply"]
     payload: dict[str, Any] = {
         "kind": "action" if (result.get("review_plan") or result.get("proposal")) else "chat",
         "reply": reply, "cards": cards, "actions": actions, "model": model,
@@ -1070,8 +1074,9 @@ async def _from_tool_result(
         "citations": _filter_citations(result.get("citations") or [], reply),
         "evidence": result.get("evidence") or [],
         "citation_status": result.get("citation_status") or {"status": "no_retrieval", "mentioned": [], "unknown": []},
-        "claim_status": result.get("claim_status") or {"status": "no_retrieval", "claims": [], "metrics": {}, "unsupported_critical": 0},
-        "claims": (result.get("claim_status") or {}).get("claims") or [],
+        "claim_status": claim_status,
+        "claim_gate": gate,
+        "claims": claim_status.get("claims") or [],
         "tool": (result.get("proposal") or {}).get("kind") if result.get("proposal") else None,
     }
     await agent_session_events.append_event(
@@ -1097,6 +1102,10 @@ async def _finish(
     citation_status: dict[str, Any] | None = None,
     claim_status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    claim_status = claim_status or {"status": "no_retrieval", "claims": [], "metrics": {}, "unsupported_critical": 0}
+    gate = claim_gate(reply, claim_status)
+    if gate.get("blocked"):
+        reply = gate["reply"]
     await agent_session_events.append_event(
         db, user_id=int(user.id), project_id=project_id,
         conversation_id=conversation_id, type_="assistant/message",
@@ -1115,6 +1124,7 @@ async def _finish(
         "citations": _filter_citations(citations or [], reply),
         "evidence": evidence or [],
         "citation_status": citation_status or {"status": "no_retrieval", "mentioned": [], "unknown": []},
-        "claim_status": claim_status or {"status": "no_retrieval", "claims": [], "metrics": {}, "unsupported_critical": 0},
-        "claims": (claim_status or {}).get("claims") or [],
+        "claim_status": claim_status,
+        "claim_gate": gate,
+        "claims": claim_status.get("claims") or [],
     }

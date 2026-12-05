@@ -148,6 +148,26 @@ def verify_citation(reply: str, ledger: EvidenceLedger) -> dict[str, Any]:
     return {"status": status, "mentioned": mentioned, "unknown": unknown}
 
 
+def claim_gate(reply: str, claim_status: dict[str, Any]) -> dict[str, Any]:
+    """最终回答门禁：critical claim 无证据时 blocked，并在正文前置警告。"""
+    status = str((claim_status or {}).get("status") or "")
+    unsupported = int((claim_status or {}).get("unsupported_critical") or 0)
+    claims = (claim_status or {}).get("claims") or []
+    critical = [claim for claim in claims
+                if claim.get("type") in {"date", "time", "quantity", "form_no", "rule_id"}]
+    bad = [claim for claim in critical if claim.get("status") == "unsupported"]
+    if status == "unsupported_claim" or unsupported or bad:
+        values = "、".join(str(claim.get("value")) for claim in bad[:5]) or "数字/日期/表号/规则"
+        warning = f"【证据校验未通过】以下事实未绑定到工具证据：{values}。请补充来源或改口。"
+        return {"blocked": True, "warning": warning,
+                "reply": warning + "\n\n" + str(reply or ""), "claims": bad}
+    if status in {"partial", "ambiguous_claims"}:
+        return {"blocked": False,
+                "warning": "【证据提示】部分事实存在多来源或未完全绑定，请核对引用。",
+                "reply": str(reply or ""), "claims": []}
+    return {"blocked": False, "warning": "", "reply": str(reply or ""), "claims": []}
+
+
 def verify_claims(reply: str, ledger: EvidenceLedger) -> dict[str, Any]:
     claims = extract_claims(reply)
     items = ledger._items

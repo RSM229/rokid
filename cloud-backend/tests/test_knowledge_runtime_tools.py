@@ -143,7 +143,7 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
     def test_registered_and_safe(self):
         for name in ("template_get", "rule_eval", "validate_draft", "record_resolve",
                      "process_path", "knowledge_query", "case_match", "text_search", "read_source",
-                     "table_query", "approval_get", "read_spill"):
+                     "table_query", "approval_get", "approval_decide", "read_spill"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 

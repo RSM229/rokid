@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 
 from app.services.knowledge_compiler.evidence import (
-    EvidenceLedger, extract_claims, verify_claims,
+    EvidenceLedger, claim_gate, extract_claims, verify_claims,
 )
 
 
@@ -84,6 +84,30 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(item["content_chars"], len("2026-12-04\n{}"))
         self.assertTrue(item["content_digest"])
         self.assertIn("2026-12-04", ledger._items[0].claim_tokens)
+
+
+    def test_gate_blocks_unsupported(self):
+        status = {"status": "unsupported_claim", "unsupported_critical": 1,
+                  "claims": [{"type": "date", "value": "2026-12-04", "status": "unsupported"}]}
+        gate = claim_gate("使用 2026-12-04。", status)
+        self.assertTrue(gate["blocked"])
+        self.assertIn("证据校验未通过", gate["reply"])
+        self.assertIn("2026-12-04", gate["reply"])
+
+    def test_gate_supported_unchanged(self):
+        status = {"status": "verified", "unsupported_critical": 0, "claims": []}
+        gate = claim_gate("使用 2026-12-04。", status)
+        self.assertFalse(gate["blocked"])
+        self.assertEqual(gate["reply"], "使用 2026-12-04。")
+
+    def test_gate_partial_warns(self):
+        gate = claim_gate("使用 2026-12-04。", {"status": "partial", "claims": []})
+        self.assertFalse(gate["blocked"])
+        self.assertIn("证据提示", gate["warning"])
+
+    def test_no_retrieval_not_blocked(self):
+        gate = claim_gate("2026-12-04", {"status": "no_retrieval", "claims": []})
+        self.assertFalse(gate["blocked"])
 
 
 if __name__ == "__main__":

@@ -388,6 +388,62 @@ def approval_get(kind: str = "", query: str = "", limit: int = 10,
     }
 
 
+def approval_decide(record_type: str = "", project_type: str = "",
+                    facts: dict[str, Any] | None = None,
+                    pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    approvals = pack.get("approvals") or []
+    with_applies = [item for item in approvals if item.get("applies_to")]
+    coverage = round(len(with_applies) / len(approvals), 4) if approvals else 0.0
+
+    def _match(item: dict[str, Any]) -> bool:
+        applies = item.get("applies_to")
+        if not isinstance(applies, dict):
+            return False
+        if record_type and applies.get("record_type") and applies.get("record_type") != record_type:
+            return False
+        if project_type and applies.get("project_type") and applies.get("project_type") != project_type:
+            return False
+        return bool(applies.get("record_type") or applies.get("project_type"))
+
+    applicable = [item for item in with_applies if _match(item)]
+    if not approvals:
+        decision, reason = "needs_review", "知识包没有审批对象"
+        selected = None
+    elif applicable:
+        selected = applicable[0]
+        if selected.get("steps"):
+            decision = "required"
+            reason = "匹配到审批对象"
+        else:
+            decision, reason = "needs_review", "审批对象缺少 steps"
+    elif coverage >= 1.0:
+        decision = "not_required"
+        reason = "全部审批对象均有 applies_to，且无匹配"
+        selected = None
+    else:
+        decision = "needs_review"
+        reason = "审批对象缺少 applies_to，无法判断是否适用"
+        selected = None
+    steps = list((selected or {}).get("steps") or [])
+    return {
+        "ok": True,
+        "reply": {"required": f"需要审批：{' → '.join(steps) or '已匹配审批对象'}。",
+                  "not_required": "未匹配到适用审批对象。",
+                  "needs_review": "审批适用性不足，需人工确认（不能推断“不需要”）。"}[decision],
+        "data": {
+            "record_type": record_type, "project_type": project_type,
+            "decision": decision, "reason": reason,
+            "steps": steps,
+            "approval_id": (selected or {}).get("approval_id"),
+            "applicability_coverage": coverage,
+            "missing_facts": [] if selected else ["applies_to"],
+            "facts": facts or {},
+        },
+        "citations": _citations([(selected or {}).get("source_locator")] if selected else []),
+    }
+
+
 def table_query(query: str = "", sheet: str = "", limit: int = 20,
                 pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()

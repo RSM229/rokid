@@ -109,6 +109,33 @@ class ValueTypeTest(unittest.TestCase):
                              "fields": {"gd_b_212_pangzhan": {"date": "2026-12-04", "section": "k10"}}}]}
         self.assertNotIn("INVALID_DATE", [issue.get("code") for issue in runtime.validate_plan(valid)])
 
+    def test_approval_decide(self):
+        current = runtime.approval_decide("旁站记录", "市政")
+        self.assertEqual(current["data"]["decision"], "needs_review")
+        self.assertEqual(current["data"]["applicability_coverage"], 0.0)
+
+        pack = runtime.load_pack()
+        synthetic = {
+            "approvals": [
+                {"approval_id": "a1", "kind": "signoff_chain",
+                 "applies_to": {"record_type": "旁站记录"}, "steps": ["提交", "复核", "签认"],
+                 "source_locator": {"doc": "x.html", "node_id": "n1"}},
+            ]
+        }
+        matched = runtime.approval_decide("旁站记录", "市政", pack=synthetic)
+        self.assertEqual(matched["data"]["decision"], "required")
+        self.assertEqual(matched["data"]["steps"], ["提交", "复核", "签认"])
+
+        no_match = runtime.approval_decide("验收记录", "市政", pack=synthetic)
+        self.assertEqual(no_match["data"]["decision"], "not_required")
+
+        partial = {"approvals": [
+            {"approval_id": "a1", "applies_to": {"record_type": "旁站记录"}, "steps": ["签认"]},
+            {"approval_id": "a2", "steps": []},
+        ]}
+        self.assertEqual(runtime.approval_decide("验收记录", pack=partial)["data"]["decision"],
+                         "needs_review")
+
     def test_pangzhan_all_valid(self):
         pack = runtime.load_pack()
         fields = {}

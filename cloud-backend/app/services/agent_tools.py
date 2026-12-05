@@ -3866,6 +3866,18 @@ async def _kb_approval_get(ctx: ToolContext, args: dict) -> dict:
                citations=result.get("citations") or [])
 
 
+async def _kb_approval_decide(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.approval_decide(
+        str(args.get("record_type") or ""),
+        str(args.get("project_type") or ""),
+        args.get("facts") if isinstance(args.get("facts"), dict) else {},
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
 async def _read_spill(ctx: ToolContext, args: dict) -> dict:
     from app.services import tool_output
 
@@ -5597,6 +5609,14 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "approval_decide",
+        "判断记录是否需要审批：无 applies_to 时返回 needs_review，不猜。",
+        {"record_type": "记录类型", "project_type": "工程类型", "facts": "事实对象"},
+        "work_record", "read", _kb_approval_decide,
+        ("这条旁站记录要不要总监签认",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "read_spill",
         "读取被输出预算裁剪的完整工具结果片段（spill_id/offset/limit）。",
         {"*spill_id": "裁剪返回的 spill_id", "offset": "字符偏移", "limit": "字符数"},
@@ -5646,14 +5666,14 @@ _READ_TOOL_NAMES = {
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
     "record_resolve", "process_path", "knowledge_query", "case_match", "text_search", "read_source",
-    "table_query", "approval_get", "read_spill",
+    "table_query", "approval_get", "approval_decide", "read_spill",
     "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
 _LIMIT_TOOL_NAMES = {
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
     "record_resolve", "process_path", "knowledge_query", "case_match", "text_search",
-    "read_source", "table_query", "approval_get",
+    "read_source", "table_query", "approval_get", "approval_decide",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
