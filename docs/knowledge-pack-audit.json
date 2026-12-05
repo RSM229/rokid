@@ -1,6 +1,6 @@
 {
-  "pack_hash": "daf59fa51dc84219",
-  "self_hash": "daf59fa51dc84219",
+  "pack_hash": "335140962c177623",
+  "self_hash": "335140962c177623",
   "hash_match": true,
   "review": {
     "status": "approved",
@@ -10,7 +10,7 @@
   },
   "review_ok": true,
   "source_hashes": {
-    "p1": "8a0423fb2c1cb056fadcb794012db025eeb87acd4b0e78520388daea697ec818",
+    "p1": "87d757b107af4739865eec58aa843dbf72a93119d5509ba1e0567e1ded585167",
     "p15": "cd1dd525e7c5c4326b19d9e8197291206c3d9521a52ed2c4f534a3dc5f2a69eb"
   },
   "source_match": true,
@@ -24,7 +24,9 @@
     "templates": 10,
     "graph_nodes": 41,
     "graph_edges": 28,
-    "graph_edges_semantic": 28
+    "graph_edges_semantic": 28,
+    "tables": 7,
+    "table_rows": 874
   },
   "coverage": {
     "cases": {
@@ -55,6 +57,16 @@
     "graph_edges": {
       "expected": 28,
       "actual": 28,
+      "ratio": 1.0
+    },
+    "tables": {
+      "expected": 7,
+      "actual": 7,
+      "ratio": 1.0
+    },
+    "table_rows": {
+      "expected": 874,
+      "actual": 874,
       "ratio": 1.0
     }
   },

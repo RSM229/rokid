@@ -19,6 +19,8 @@ EXPECTED = {
     "bindings": 41,
     "graph_nodes": 41,
     "graph_edges": 28,
+    "tables": 7,
+    "table_rows": 874,
 }
 
 
@@ -29,12 +31,14 @@ def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
     ontology = objects.get("ontology") or []
     bindings = objects.get("bindings") or []
     graphs = objects.get("graphs") or []
+    tables = objects.get("tables") or []
     rules = pack.get("rules") or []
     templates = pack.get("templates") or []
 
     locator_missing = []
     for kind, items in (("case", cases), ("field", fields), ("ontology", ontology),
-                        ("binding", bindings), ("rule", rules), ("template", templates)):
+                        ("binding", bindings), ("rule", rules), ("template", templates),
+                        ("table", tables)):
         for item in items:
             if not isinstance(item.get("source_locator"), dict) or not item["source_locator"].get("doc"):
                 locator_missing.append({"kind": kind, "id": item.get("case_id") or item.get("field_id")
@@ -61,7 +65,9 @@ def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
               "template_examples": sum(1 for item in bindings if item.get("kind") == "template_example"),
               "rules": len(rules), "templates": len(templates),
               "graph_nodes": graph_nodes, "graph_edges": graph_edges,
-              "graph_edges_semantic": semantic_edges}
+              "graph_edges_semantic": semantic_edges,
+              "tables": len(tables),
+              "table_rows": sum(len(table.get("rows") or []) for table in tables)}
     coverage = {
         key: {"expected": expected, "actual": counts[key],
               "ratio": round(min(1.0, counts[key] / expected) if expected else 1.0, 4)}

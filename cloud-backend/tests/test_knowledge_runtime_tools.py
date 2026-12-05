@@ -70,6 +70,15 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["data"]["paths"])
 
+    def test_table_query(self):
+        hit = runtime.table_query("旁站", limit=3)
+        self.assertTrue(hit["ok"])
+        self.assertEqual(len(hit["data"]["rows"]), 3)
+        sheet = runtime.table_query("", "字段清单", 2)
+        self.assertTrue(sheet["ok"])
+        self.assertEqual({row["sheet"] for row in sheet["data"]["rows"]}, {"字段清单"})
+        self.assertFalse(runtime.table_query("不可能存在的词", limit=1)["ok"])
+
     def test_text_search_and_read_source(self):
         hits = runtime.text_search("旁站", 5)
         self.assertTrue(hits["ok"])
@@ -123,7 +132,8 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
 
     def test_registered_and_safe(self):
         for name in ("template_get", "rule_eval", "validate_draft", "record_resolve",
-                     "process_path", "knowledge_query", "case_match", "text_search", "read_source"):
+                     "process_path", "knowledge_query", "case_match", "text_search", "read_source",
+                     "table_query"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 

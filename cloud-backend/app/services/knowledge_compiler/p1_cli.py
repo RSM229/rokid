@@ -61,6 +61,8 @@ def main() -> None:
             "rule_numbered": sum(1 for item in objects["rules"] if item.get("row_kind") == "numbered"),
             "rule_table_rows": sum(1 for item in objects["rules"] if item.get("row_kind") == "table_row"),
             "graphs": len(objects["graphs"]),
+            "tables": len(objects.get("tables") or []),
+            "table_rows": sum(len(table.get("rows") or []) for table in (objects.get("tables") or [])),
         },
         "graphs": [
             {"graph_id": graph["graph_id"], "nodes": len(graph["nodes"]), "edges": len(graph["edges"])}

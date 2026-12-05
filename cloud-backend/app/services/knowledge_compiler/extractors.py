@@ -299,6 +299,39 @@ def extract_system_fields(form: str, record_type: str) -> list[dict[str, Any]]:
     return fields
 
 
+def extract_tables(path: Path) -> list[dict[str, Any]]:
+    from openpyxl import load_workbook
+
+    wb = load_workbook(path, read_only=True, data_only=True)
+    tables: list[dict[str, Any]] = []
+    try:
+        for ws in wb.worksheets:
+            rows = []
+            for row_index, row in enumerate(ws.iter_rows(values_only=True), 1):
+                cells = []
+                for col_index, value in enumerate(row, 1):
+                    if value is None or not str(value).strip():
+                        continue
+                    cells.append({"col": col_index, "value": str(value).strip()})
+                if not cells:
+                    continue
+                rows.append({
+                    "row": row_index,
+                    "cells": cells,
+                    "text": " | ".join(cell["value"] for cell in cells),
+                })
+            tables.append({
+                "table_id": f"{path.stem}:{ws.title}",
+                "doc": path.name,
+                "sheet": ws.title,
+                "rows": rows,
+                "source_locator": {"doc": path.name, "sheet": ws.title},
+            })
+    finally:
+        wb.close()
+    return tables
+
+
 def extract_all(md_paths: list[Path], xlsx_paths: list[Path], svg_paths: list[Path]) -> dict[str, Any]:
     return {
         "cases": [case for path in md_paths if "旁站" in path.name for case in extract_cases(path)],
@@ -310,4 +343,6 @@ def extract_all(md_paths: list[Path], xlsx_paths: list[Path], svg_paths: list[Pa
         "bindings": [binding for path in md_paths if "填表映射" in path.name for binding in extract_bindings(path)],
         "rules": [rule for path in md_paths if "每日资料生成规则" in path.name for rule in extract_rule_candidates(path)],
         "graphs": [extract_process_graph(path) for path in svg_paths],
+        "tables": [table for path in xlsx_paths if "关键字" in path.name or "验收要点" in path.name
+                   for table in extract_tables(path)],
     }

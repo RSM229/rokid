@@ -366,6 +366,35 @@ def read_source(doc: str = "", line: int | None = None, sheet: str = "",
     }
 
 
+def table_query(query: str = "", sheet: str = "", limit: int = 20,
+                pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    needle = str(query or "").strip()
+    matches: list[dict[str, Any]] = []
+    for table in pack.get("objects", {}).get("tables", []):
+        if sheet and table.get("sheet") != sheet:
+            continue
+        for row in table.get("rows", []):
+            if needle and needle not in str(row.get("text") or ""):
+                continue
+            matches.append({
+                "table_id": table.get("table_id"),
+                "doc": table.get("doc"),
+                "sheet": table.get("sheet"),
+                "row": row.get("row"),
+                "text": row.get("text"),
+                "cells": row.get("cells"),
+            })
+    sliced = matches[:max(1, min(int(limit or 20), 100))]
+    return {
+        "ok": bool(sliced),
+        "reply": f"表格命中 {len(matches)} 行，返回 {len(sliced)} 行。" if sliced else "表格里没有命中。",
+        "data": {"query": needle, "sheet": sheet, "rows": sliced},
+        "citations": _citations([{"doc": item["doc"], "sheet": item["sheet"], "row": item["row"]}
+                                 for item in sliced]),
+    }
+
+
 def validate_draft(record_type: str, fields: dict[str, Any], text: str = "",
                    project_type: str = "市政", pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()

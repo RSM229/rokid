@@ -3842,6 +3842,18 @@ async def _kb_read_source(ctx: ToolContext, args: dict) -> dict:
                citations=result.get("citations") or [])
 
 
+async def _kb_table_query(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.table_query(
+        str(args.get("query") or ""),
+        str(args.get("sheet") or ""),
+        int(args.get("limit") or 20),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5545,6 +5557,14 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "table_query",
+        "只读查询 xlsx 表格行：按 sheet + 关键词，返回行号/单元格/locator。",
+        {"query": "关键词", "sheet": "工作表名", "limit": "行数"},
+        "work_record", "read", _kb_table_query,
+        ("查字段清单里的旁站行", "查验收要点"),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5586,6 +5606,7 @@ _READ_TOOL_NAMES = {
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
     "record_resolve", "process_path", "knowledge_query", "case_match", "text_search", "read_source",
+    "table_query",
     "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
 }
