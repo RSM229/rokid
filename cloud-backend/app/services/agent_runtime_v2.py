@@ -738,7 +738,28 @@ async def run(
     prior_events = await agent_session_events.load_events(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
     )
-    if agent_session_events.needs_compact(prior_events):
+    context_budget = None
+    context_budget_module = None
+    try:
+        from app.services import agent_context_budget as _context_budget_module
+
+        context_budget_module = _context_budget_module
+        context_budget = _context_budget_module.default_budget()
+    except Exception:
+        logger.warning("上下文预算配置不可用，本轮跳过预算门控", exc_info=True)
+    history_preview = agent_session_events.derive_messages(prior_events, limit=60)
+    projected_tokens = 0
+    if context_budget is not None and context_budget.threshold_tokens is not None:
+        projected_tokens = context_budget_module.estimate_messages_tokens(
+            [{"role": "system", "content": _system_prompt()}]
+            + history_preview + [{"role": "user", "content": message}],
+            context_budget.chars_per_token,
+        )
+    if agent_session_events.needs_compact(prior_events) or (
+        context_budget is not None
+        and context_budget.threshold_tokens is not None
+        and projected_tokens >= context_budget.threshold_tokens
+    ):
         # 预算触发：结构化 checkpoint + 保留最新尾部；原始事件保留，摘要事务落盘。
         surface = agent_session_events.derive_surface(prior_events, limit=200)
         previous_summary = next((
@@ -882,15 +903,8 @@ async def run(
     ledger = EvidenceLedger()
     signatures: set[str] = set()
     step = 0
-    context_budget = None
-    context_budget_module = None
-    try:
-        from app.services import agent_context_budget as _context_budget_module
-
-        context_budget_module = _context_budget_module
-        context_budget = _context_budget_module.default_budget()
-    except Exception:
-        logger.warning("上下文预算配置不可用，本轮跳过预算剪枝", exc_info=True)
+    aggressive_pruned = False
+    overflow_retried = False
     usage_prompt_total = 0
     usage_completion_total = 0
     usage_cached_total = 0
@@ -994,7 +1008,33 @@ async def run(
                         tools=schemas, tool_choice="auto",
                         max_tokens=settings.agent_runtime_max_output_tokens,
                     )
-            except model_gateway.ModelGatewayError:
+            except model_gateway.ModelGatewayError as exc:
+                if model_gateway.is_context_window_error(str(exc)):
+                    if overflow_retried:
+                        await _step_end(db, user, project_id, conversation_id, turn, step)
+                        return await _finish(
+                            db, user=user, project_id=project_id, conversation_id=conversation_id,
+                            turn=turn, reply="上下文窗口仍然超限；已尝试压缩一次，请新开会话或缩小材料后重试。",
+                            cards=[], actions=[], model=model or "",
+                        )
+                    overflow_retried = True
+                    if context_budget is not None and context_budget_module is not None:
+                        from app.services import tool_output
+
+                        messages, retry_stats = context_budget_module.prune_tool_results(
+                            messages,
+                            max_tool_result_tokens=200,
+                            chars_per_token=context_budget.chars_per_token,
+                            spill=tool_output.spill_text,
+                            force=True,
+                        )
+                        await progress(
+                            "context_overflow", "completed",
+                            "模型上下文超限，已强制压缩工具结果并重试一次",
+                            {"pruned": retry_stats.pruned, "chars_after": retry_stats.chars_after},
+                        )
+                    await _step_end(db, user, project_id, conversation_id, turn, step)
+                    continue
                 raw = await _json_fallback(messages, provider=provider, model=model)
                 payload = _parse_args(raw)
                 if "final" in payload:
@@ -1142,6 +1182,32 @@ async def run(
                             "chars_after": prune_stats.chars_after,
                             "tokens_before": before_tokens,
                             "spill_count": len(prune_stats.spill_ids or []),
+                        },
+                    )
+                projected = context_budget_module.estimate_messages_tokens(
+                    messages, context_budget.chars_per_token,
+                )
+                if (
+                    context_budget.threshold_tokens is not None
+                    and projected >= context_budget.threshold_tokens
+                    and not aggressive_pruned
+                ):
+                    aggressive_pruned = True
+                    messages, aggressive_stats = context_budget_module.prune_tool_results(
+                        messages,
+                        max_tool_result_tokens=max(200, context_budget.max_tool_result_tokens // 4),
+                        chars_per_token=context_budget.chars_per_token,
+                        spill=tool_output.spill_text,
+                        force=True,
+                    )
+                    await progress(
+                        "context_pressure", "completed",
+                        "上下文压力偏高，已进一步压缩工具结果",
+                        {
+                            "projected_tokens": projected,
+                            "threshold_tokens": context_budget.threshold_tokens,
+                            "pruned": aggressive_stats.pruned,
+                            "chars_after": aggressive_stats.chars_after,
                         },
                     )
             fatal_result = next(

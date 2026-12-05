@@ -1,6 +1,8 @@
 import unittest
 
-from app.services.model_gateway import _usage_from_body
+import httpx
+
+from app.services.model_gateway import _provider_http_error, _usage_from_body, is_context_window_error
 
 
 class UsageNormalizationTests(unittest.TestCase):
@@ -25,6 +27,14 @@ class UsageNormalizationTests(unittest.TestCase):
     def test_missing_usage_returns_none(self):
         self.assertIsNone(_usage_from_body({}))
         self.assertIsNone(_usage_from_body({"usage": {}}))
+
+    def test_context_window_error_is_normalized(self):
+        message = _provider_http_error(httpx.Response(
+            400, json={"error": {"message": "maximum context length exceeded"}},
+        ))
+        self.assertIn("CONTEXT_WINDOW_EXCEEDED", message)
+        self.assertTrue(is_context_window_error(message))
+        self.assertFalse(is_context_window_error("普通 400 参数错误"))
 
 
 if __name__ == "__main__":

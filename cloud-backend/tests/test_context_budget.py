@@ -102,6 +102,16 @@ class ToolPruneTests(unittest.TestCase):
         self.assertEqual(stats.pruned, 0)
         self.assertEqual(pruned[0]["content"], "ok")
 
+    def test_force_prune_can_shrink_again(self):
+        messages = [{"role": "tool", "tool_call_id": "c1", "content": "x" * 8_000}]
+        once, first = prune_tool_results(messages, max_tool_result_tokens=2_000)
+        twice, second = prune_tool_results(
+            once, max_tool_result_tokens=500, force=True,
+        )
+        self.assertEqual(first.pruned, 1)
+        self.assertEqual(second.pruned, 1)
+        self.assertLess(len(str(twice[0]["content"])), len(str(once[0]["content"])))
+
     def test_repeated_prune_is_idempotent(self):
         messages = [{"role": "tool", "tool_call_id": "c1", "content": "x" * 8_000}]
         once, first = prune_tool_results(messages, max_tool_result_tokens=2_000)

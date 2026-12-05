@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,6 +23,7 @@ from app.models.agent_draft import AgentReviewPlan  # noqa: E402
 from app.models.agent_proposal import AgentProposal  # noqa: E402
 from app.models.agent_session_event import AgentSessionEvent  # noqa: E402
 from app.models.agent_attachment import AgentAttachment  # noqa: E402
+from app.services import agent_context_budget  # noqa: E402
 from app.services import agent_review_plan, agent_runtime_v2, agent_session_events, agent_tools  # noqa: E402
 
 
@@ -492,9 +494,10 @@ class RuntimeV2Test(unittest.TestCase):
     def test_auto_compact_when_history_exceeds_budget(self):
         async def inner(db):
             user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            conversation_id = f"C11-{uuid.uuid4().hex}"
             for index in range(90):
                 await agent_session_events.append_event(
-                    db, user_id=7, project_id=16, conversation_id="C11",
+                    db, user_id=7, project_id=16, conversation_id=conversation_id,
                     type_="user/message" if index % 2 == 0 else "assistant/message",
                     data={"text": f"第{index}条会话内容"},
                     source_kind="user" if index % 2 == 0 else "agent",
@@ -508,13 +511,13 @@ class RuntimeV2Test(unittest.TestCase):
             try:
                 result = await agent_runtime_v2.run(
                     db, user=user, project=None, project_id=16,
-                    conversation_id="C11", message="继续", attachment_ids=[],
+                    conversation_id=conversation_id, message="继续", attachment_ids=[],
                 )
             finally:
                 agent_runtime_v2.model_gateway.chat_completion_message = original
             self.assertEqual(result["reply"], "压缩后继续")
             events = await agent_session_events.load_events(
-                db, user_id=7, project_id=16, conversation_id="C11",
+                db, user_id=7, project_id=16, conversation_id=conversation_id,
             )
             compacts = [event for event in events if event.type == "session/compact"]
             self.assertEqual(len(compacts), 1)
@@ -524,6 +527,79 @@ class RuntimeV2Test(unittest.TestCase):
                 summary[:200],
             )
             self.assertGreater(len(compacts[0].data_json.get("shadowed_seqs") or []), 80)
+        self._run(inner)
+
+    def test_token_budget_triggers_compact_below_char_threshold(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            conversation_id = f"TB-{uuid.uuid4().hex}"
+            for index in range(4):
+                await agent_session_events.append_event(
+                    db, user_id=7, project_id=16, conversation_id=conversation_id,
+                    type_="user/message", data={"text": f"{index}" + "长" * 1200},
+                    source_kind="user",
+                )
+
+            budget = agent_context_budget.ContextBudget(
+                context_window=4000, output_reserve=1000, headroom_tokens=1000,
+                threshold_ratio=0.8, retain_ratio=0.16,
+                max_tool_result_tokens=2000, summary_max_tokens=8192,
+                chars_per_token=2.0,
+            )
+            budget.validate()
+            original_budget = agent_context_budget.default_budget
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+
+            async def fake_message(messages, **kwargs):
+                return {"role": "assistant", "content": "继续", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            agent_context_budget.default_budget = lambda: budget
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id=conversation_id, message="继续", attachment_ids=[],
+                )
+            finally:
+                agent_context_budget.default_budget = original_budget
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+            events = await agent_session_events.load_events(
+                db, user_id=7, project_id=16, conversation_id=conversation_id,
+            )
+            self.assertEqual(len([event for event in events if event.type == "session/compact"]), 1)
+            self.assertLess(
+                sum(len(str((event.data_json or {}).get("text", ""))) for event in events
+                    if event.type == "user/message"),
+                12000,
+            )
+
+        self._run(inner)
+
+    def test_context_overflow_retries_once_after_forced_prune(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise agent_runtime_v2.model_gateway.ModelGatewayError(
+                        "文本模型上下文窗口超限（CONTEXT_WINDOW_EXCEEDED）"
+                    )
+                return {"role": "assistant", "content": "已恢复", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            original = agent_runtime_v2.model_gateway.chat_completion_message
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id=f"OV1-{uuid.uuid4().hex}", message="继续", attachment_ids=[],
+                )
+            finally:
+                agent_runtime_v2.model_gateway.chat_completion_message = original
+            self.assertEqual(result["reply"], "已恢复")
+            self.assertEqual(calls["n"], 2)
+
         self._run(inner)
 
     def test_needs_compact_respects_char_threshold(self):

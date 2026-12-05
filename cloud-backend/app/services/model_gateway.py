@@ -30,6 +30,27 @@ class ModelGatewayError(RuntimeError):
     """不包含供应商响应正文及凭证的安全错误。"""
 
 
+_CONTEXT_WINDOW_MARKERS = (
+    "context_window_exceeded",
+    "context window exceeded",
+    "context length",
+    "maximum context",
+    "max context",
+    "too many tokens",
+    "input is too long",
+    "prompt is too long",
+    "上下文窗口",
+    "上下文长度",
+    "超出上下文",
+    "输入过长",
+)
+
+
+def is_context_window_error(message: str) -> bool:
+    text = str(message or "").lower()
+    return any(marker in text for marker in _CONTEXT_WINDOW_MARKERS)
+
+
 def _headers(config: ModelConfig) -> dict[str, str]:
     headers = {"Accept": "application/json"}
     if config.api_key:
@@ -160,6 +181,8 @@ def _provider_http_error(response: httpx.Response, subject: str = "文本模型"
         return f"{subject}鉴权失败（HTTP {status}），请检查模型密钥配置。"
     if status == 404:
         return f"{subject}或接口地址不存在（HTTP 404），请检查模型配置。"
+    if status in (400, 413, 422) and is_context_window_error(haystack):
+        return f"{subject}上下文窗口超限（CONTEXT_WINDOW_EXCEEDED）：请缩短会话或清理上下文后重试。"
     if status >= 500:
         return f"{subject}供应商暂时不可用（HTTP {status}），请稍后重试。"
     return f"{subject}服务调用失败（HTTP {status}）。"

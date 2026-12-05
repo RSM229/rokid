@@ -156,8 +156,12 @@ def prune_tool_results(
     max_tool_result_tokens: int,
     chars_per_token: float = 2.0,
     spill: Callable[[str], str] | None = None,
+    force: bool = False,
 ) -> tuple[list[Message], PruneStats]:
-    """只改写 role=tool 的超大结果，保留头尾与 spill 句柄；不删除消息、不拆配对。"""
+    """只改写 role=tool 的超大结果，保留头尾与 spill 句柄；不删除消息、不拆配对。
+
+    force=False 时已压缩结果不会被再次截断；压力升级时 force=True 可再压。
+    """
     stats = PruneStats()
     result: list[Message] = []
     max_chars = max(1, int(max_tool_result_tokens * chars_per_token))
@@ -167,7 +171,7 @@ def prune_tool_results(
             continue
         text = _content_text(message.get("content"))
         stats.chars_before += len(text)
-        if "[...工具结果已压缩" in text:
+        if not force and "[...工具结果已压缩" in text:
             result.append(message)
             stats.chars_after += len(text)
             continue
