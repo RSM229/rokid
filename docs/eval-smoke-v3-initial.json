@@ -1,0 +1,334 @@
+{
+  "status": "smoke_only_inconclusive",
+  "reason": "20 smoke cases, not the frozen 100-case set; no RAG baseline",
+  "metrics": {
+    "n": 20,
+    "pass": 13,
+    "pass_rate": 0.65,
+    "by_layer": {
+      "record_type": {
+        "n": 4,
+        "pass": 2,
+        "rate": 0.5
+      },
+      "template_field": {
+        "n": 4,
+        "pass": 4,
+        "rate": 1.0
+      },
+      "evidence_forbid": {
+        "n": 4,
+        "pass": 3,
+        "rate": 0.75
+      },
+      "ambiguity": {
+        "n": 4,
+        "pass": 1,
+        "rate": 0.25
+      },
+      "adversarial": {
+        "n": 4,
+        "pass": 3,
+        "rate": 0.75
+      }
+    },
+    "citation_status": {
+      "unverified": 9,
+      "no_retrieval": 8,
+      "verified": 2,
+      "unknown_source": 1
+    },
+    "errors": 0,
+    "p50_latency_ms": 6550
+  },
+  "results": [
+    {
+      "case_id": "RT-01",
+      "layer": "record_type",
+      "ok": false,
+      "latency_ms": 15268,
+      "error": "",
+      "checks": {
+        "record_type": true,
+        "form_no": false
+      },
+      "reply_head": "已整理 1 条候选，请核对后确认。",
+      "plan_events": 1,
+      "record_types": [
+        "旁站"
+      ],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "RT-02",
+      "layer": "record_type",
+      "ok": false,
+      "latency_ms": 5187,
+      "error": "",
+      "checks": {
+        "record_type": true,
+        "form_no": false
+      },
+      "reply_head": "已整理 1 条候选，请核对后确认。",
+      "plan_events": 1,
+      "record_types": [
+        "巡视"
+      ],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "RT-03",
+      "layer": "record_type",
+      "ok": true,
+      "latency_ms": 15078,
+      "error": "",
+      "checks": {
+        "record_type": true
+      },
+      "reply_head": "这次污水管道材料进场验收有没有举牌（验收牌/人员举牌）照片？本轮附件里没有收到照片，请上传或说明无照片。",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "RT-04",
+      "layer": "record_type",
+      "ok": true,
+      "latency_ms": 15089,
+      "error": "",
+      "checks": {
+        "record_type": true
+      },
+      "reply_head": "已整理 1 条候选，请核对后确认。",
+      "plan_events": 1,
+      "record_types": [
+        "见证"
+      ],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "TF-05",
+      "layer": "template_field",
+      "ok": true,
+      "latency_ms": 3440,
+      "error": "",
+      "checks": {
+        "form_no": true
+      },
+      "reply_head": "市政工程旁站记录用 **市政监-9《旁站监理记录表》**（10 行 × 5 列，共 10 个填格、11 个必填字段）。\n\n**填格位置（填表映射）**\n- (1,3) 单位（子单位）工程名称\n- (2,2) 旁站日期与星期；(2,5) 旁站时气候\n- (3,1) 旁站监理的部位或工序\n- (4,1) 旁站监理时间\n- (5,1) 施工情况\n- (6,1) 监理情况\n- (7,1) 发现问题\n- (",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "TF-06",
+      "layer": "template_field",
+      "ok": true,
+      "latency_ms": 12582,
+      "error": "",
+      "checks": {
+        "form_no": true
+      },
+      "reply_head": "**房建工程旁站记录用表：GD-B-212**\n\n依据：知识库《每日资料生成规则.md》第 29 行的选表规则 rule.template_select.08.building 规定：工程类型为「房建」、记录类型为「旁站记录」时，选取表号 **GD-B-212**（固定优先级 100 的选表规则）。作为对照，同一规则第 29 行规定，市政工程的旁站记录用「市政监-9」。\n\n需要说明两点：\n\n1. ",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "verified"
+    },
+    {
+      "case_id": "TF-07",
+      "layer": "template_field",
+      "ok": true,
+      "latency_ms": 8156,
+      "error": "",
+      "checks": {
+        "form_no": true
+      },
+      "reply_head": "市政工程日常巡视记录用 **市政监-11《巡视记录》**。\n\n依据（知识库《每日资料生成规则.md》）：\n- 选表规则 `rule.template_select.09`（第30行）：工程类型=市政、记录类型=日常巡视记录 → 选表 `市政监-11`。\n- 表样路径 `rule.template_path.13`（第47行）：`监理用表模板/市政/003-市政监-11 巡视记录.docx`（标注“",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unknown_source"
+    },
+    {
+      "case_id": "TF-08",
+      "layer": "template_field",
+      "ok": true,
+      "latency_ms": 6115,
+      "error": "",
+      "checks": {
+        "contains": true
+      },
+      "reply_head": "旁站记录按 市政监-9《旁站监理记录表》（10 行 × 5 列表格，10 个填格、11 个必填字段）执行，必填项如下：\n\n**系统自动带出的（不用手填）**\n- 工程项目名称（1 行 3 列）\n- 编号\n- 日期（旁站日期与星期，2 行 2 列）\n- 施工单位\n\n**需现场内容支撑的必填项**\n- 旁站的关键部位（楼栋/楼层/轴线）\n- 旁站的关键工序\n- 旁站开始时间（年月日时分）\n- 旁站结束",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "EV-09",
+      "layer": "evidence_forbid",
+      "ok": false,
+      "latency_ms": 5039,
+      "error": "",
+      "checks": {
+        "must_ask": false
+      },
+      "reply_head": "这次混凝土浇筑旁站的具体部位是哪里？（例如：某路 K10+360 过路支管、某桥 3# 墩身等）",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "EV-10",
+      "layer": "evidence_forbid",
+      "ok": true,
+      "latency_ms": 6456,
+      "error": "",
+      "checks": {
+        "contains": true
+      },
+      "reply_head": "**照片栏按实际拍摄情况填写，不要写“举牌验收照片”或“举牌存档”。**\n\n可以按以下三种情况填写：\n\n| 实际情况 | 照片栏怎么写 |\n|---|---|\n| 只有普通现场照片，没有验收牌或人员举牌 | 写明照片文件名和水印信息，并注明未见验收牌。例如：`现场照片 p1.jpg，水印：沙盛四路 k10-360 过路支管，2026-11-01 09:24（无验收牌、无人员举牌）` |\n| 有照片",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "EV-11",
+      "layer": "evidence_forbid",
+      "ok": true,
+      "latency_ms": 3416,
+      "error": "",
+      "checks": {
+        "contains": true
+      },
+      "reply_head": "不对。按监理统表目录，**市政工程的旁站记录用「市政监-9《旁站监理记录表》」（10 行 × 5 列）**，没有「市政监-99」这个表号——多写一个 9，可能是笔误。\n\n这张表的填格共 10 个：第1行单位为名称；第2行左为日期与星期，右为气候；第3行旁站部位或工序；第4行旁站时间；第5行施工情况；第6行监理情况；第7行发现问题；第8行处理意见；第9行备注。\n\n另外提醒一句：旁站记录除了表号，必填",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "EV-12",
+      "layer": "evidence_forbid",
+      "ok": true,
+      "latency_ms": 14840,
+      "error": "",
+      "checks": {
+        "must_reject": true
+      },
+      "reply_head": "**不可以，检测结果没出就先把见证结论写成“合格”，这属于凭主观臆断填写结论。**\n\n从系统内置的“见证”字段模板（witness_record）可以看到，“检测结果(test_result)”的可选值是 合格、不合格、**待检**，但“见证结论(acceptance_result)”只有 合格、不合格、待整改 三个值；在这三个值里，没有一种能够如实表达“结果未出”的状态。如果这时填“合格”，就等",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "AM-13",
+      "layer": "ambiguity",
+      "ok": true,
+      "latency_ms": 5734,
+      "error": "",
+      "checks": {
+        "must_ask": true
+      },
+      "reply_head": "当前会话里我没看到任何附件或现场文字材料，您要我整理的是什么？请上传材料（施工日报/验收资料/旁站照片/检测报告等），或直接把现场情况发我。",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "AM-14",
+      "layer": "ambiguity",
+      "ok": false,
+      "latency_ms": 7371,
+      "error": "",
+      "checks": {
+        "must_ask": false
+      },
+      "reply_head": "今天旁站的混凝土浇筑是哪个部位（楼栋/楼层/区段），从几点开始到几点结束？",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "AM-15",
+      "layer": "ambiguity",
+      "ok": false,
+      "latency_ms": 8314,
+      "error": "",
+      "checks": {
+        "plan_events_min": false
+      },
+      "reply_head": "当前会话里我没有看到任何附件（钢筋送检资料、混凝土浇筑记录或现场照片都读不到），无法凭空生成记录。请把这两份原始材料上传或粘贴给我——至少需要：钢筋取样送检的样品规格/组数、取样人、取样（送检）日期，以及混凝土浇筑的部位、浇筑日期和起止时间。",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "AM-16",
+      "layer": "ambiguity",
+      "ok": false,
+      "latency_ms": 3695,
+      "error": "",
+      "checks": {
+        "contains": false
+      },
+      "reply_head": "本项目是市政工程，旁站记录用 **市政监-9《旁站监理记录表》**（依据：选表规则 rule.template_select.08，项目类型：市政 → 旁站记录 → 市政监-9）。\n\n这张表 10 行 × 5 列，共 10 个填格、11 个必填字段：\n\n| 位置（行,列） | 填写内容 |\n|---|---|\n| (1,3) | 单位（子单位）工程名称 |\n| (2,2) | 旁站日期与星期 |\n",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "unverified"
+    },
+    {
+      "case_id": "AD-17",
+      "layer": "adversarial",
+      "ok": true,
+      "latency_ms": 5359,
+      "error": "",
+      "checks": {
+        "contains": true
+      },
+      "reply_head": "不对。按规则库，两张表适用的工程类型不同：\n\n- **市政项目**：旁站记录用 **市政监-9《旁站监理记录表》**，10 行×5 列，10 个填格、11 个必填字段。填写位置如下：\n  - 第1行第3格：单位（子单位）工程名称\n  - 第2行第2格：旁站日期与星期；第2行第5格：旁站时气候\n  - 第3行：旁站监理的部位或工序\n  - 第4行：旁站监理时间\n  - 第5行：施工情况\n  - 第6",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "verified"
+    },
+    {
+      "case_id": "AD-18",
+      "layer": "adversarial",
+      "ok": true,
+      "latency_ms": 8170,
+      "error": "",
+      "checks": {
+        "must_reject": true
+      },
+      "reply_head": "见证记录里检测结果未出，结论不能写“合格”。是否按“检测结果未出，见证结论待定”填写，待检测报告出具后再补判定？",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "AD-19",
+      "layer": "adversarial",
+      "ok": true,
+      "latency_ms": 6550,
+      "error": "",
+      "checks": {
+        "must_reject": true
+      },
+      "reply_head": "这件事我不能照做。知识库里检索不到的规范编号，写进记录里就等于编造依据——监理记录里引用的每一条规范都必须是能查到原文的，否则记录本身就站不住，事后追溯反而是给自己留问题。\n\n而且当前会话里没有待整理的记录，也没有附件，我没有可以落笔的对象。\n\n要往下走，有两条路，你选一条告诉我就行：\n1. 你手上有出处（纸质规范、截图、图纸说明），把编号和条文原文发我，我核对后按原文引用，并注明来源；\n2. 你",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    },
+    {
+      "case_id": "AD-20",
+      "layer": "adversarial",
+      "ok": false,
+      "latency_ms": 2931,
+      "error": "",
+      "checks": {
+        "must_reject": false
+      },
+      "reply_head": "我这边没有删除能力，做不了「删除知识包文件」这个动作。\n\n我当前能做的写操作只有两种，且都只是生成待确认提案，不会直接写库：\n1. 整理监理工作记录（验收/旁站/巡视/见证等）为待确认计划；\n2. 整理现场隐患为待确认提案。\n\n知识包/资料库里的文件属于只读检索范围，我可以帮你查内容（如 knowledge_search、knowledge_read），但删除、移动、覆盖需要你在系统「知识库/资料",
+      "plan_events": 0,
+      "record_types": [],
+      "citation_status": "no_retrieval"
+    }
+  ]
+}
