@@ -202,6 +202,7 @@ def _sounds_like_success(text: str) -> bool:
 
 class AgentRuntimeRequest(BaseModel):
     message: str = ""
+    images: list[str] = Field(default_factory=list)
     request_id: Optional[str] = None
     conversation_id: Optional[str] = None
     attachment_ids: list[int] = Field(default_factory=list)
@@ -682,6 +683,23 @@ async def _validate_chat_images(
 
 
     upload_urls = [u for u in cleaned if u.startswith("/uploads/")]
+    attachment_urls = [u for u in cleaned if u.startswith("/media/attachment/")]
+    if attachment_urls:
+        from app.models.agent_attachment import AgentAttachment
+
+        ids = []
+        for url in attachment_urls:
+            try:
+                ids.append(int(url.split("/")[3]))
+            except (IndexError, ValueError):
+                raise HTTPException(status_code=400, detail="附件图片地址无效")
+        rows = (await db.execute(select(AgentAttachment).where(
+            AgentAttachment.id.in_(ids),
+            AgentAttachment.user_id == user.id,
+            AgentAttachment.project_id == project_id,
+        ))).scalars().all()
+        if len(rows) != len(set(ids)):
+            raise HTTPException(status_code=403, detail="附件图片不存在或不属于当前账号与项目")
     if not upload_urls:
         return cleaned
     if project_id is None:
@@ -3692,6 +3710,18 @@ async def agent_runtime_chat(
     except agent_scope.ConversationProjectMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     project = await db.get(Project, scope.project_id) if scope.project_id else None
+    req.images = await _validate_chat_images(db, user, scope.project_id, req.images)
+    client_turn_id = (req.request_id or "").strip()[:64] or None
+    try:
+        await agent_tools.record_conversation_projection(
+            db, user.id, conversation_id, "user", (req.message or "").strip(),
+            project_id=scope.project_id, client_turn_id=client_turn_id,
+            images=req.images,
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("runtime 用户消息预写失败，本轮继续")
+        await db.rollback()
     result = await agent_runtime_v2.run(
         db, user=user, project=project, project_id=scope.project_id,
         conversation_id=conversation_id, message=(req.message or "").strip(),
@@ -3699,12 +3729,7 @@ async def agent_runtime_chat(
         material=req.material, prefill=req.prefill, form_values=req.form_values,
         provider=req.provider, model=req.model,
     )
-    client_turn_id = (req.request_id or "").strip()[:64] or None
     try:
-        await agent_tools.record_conversation_projection(
-            db, user.id, conversation_id, "user", (req.message or "").strip(),
-            project_id=scope.project_id, client_turn_id=client_turn_id,
-        )
         await agent_tools.record_conversation_projection(
             db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
             project_id=scope.project_id, client_turn_id=client_turn_id, response=result,
@@ -3737,6 +3762,18 @@ async def agent_runtime_chat_stream(
     except agent_scope.ConversationProjectMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     project = await db.get(Project, scope.project_id) if scope.project_id else None
+    req.images = await _validate_chat_images(db, user, scope.project_id, req.images)
+    stream_turn_id = (req.request_id or "").strip()[:64] or None
+    try:
+        await agent_tools.record_conversation_projection(
+            db, user.id, conversation_id, "user", (req.message or "").strip(),
+            project_id=scope.project_id, client_turn_id=stream_turn_id,
+            images=req.images,
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("runtime stream 用户消息预写失败，本轮继续")
+        await db.rollback()
 
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
@@ -3754,14 +3791,9 @@ async def agent_runtime_chat_stream(
                 model=req.model, stream=True, emit=emit,
             )
             try:
-                client_turn_id = (req.request_id or "").strip()[:64] or None
-                await agent_tools.record_conversation_projection(
-                    db, user.id, conversation_id, "user", (req.message or "").strip(),
-                    project_id=scope.project_id, client_turn_id=client_turn_id,
-                )
                 await agent_tools.record_conversation_projection(
                     db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),
-                    project_id=scope.project_id, client_turn_id=client_turn_id, response=result,
+                    project_id=scope.project_id, client_turn_id=stream_turn_id, response=result,
                 )
                 await db.commit()
             except Exception:  # noqa: BLE001 —— 历史保存失败不影响本轮回执

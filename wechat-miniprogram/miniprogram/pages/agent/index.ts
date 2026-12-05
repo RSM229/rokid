@@ -1765,18 +1765,30 @@ Page(themed({
       timeText: formatMessageTime(),
     }
     const messages = [...this.data.messages, userMsg] as Message[]
-    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true })
+    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true },
+      () => this.saveCurrentSession())
     this.beginAgentProgress(requestId, messages.length - 1, '收到，我先看看附件里有什么', {
       image_count: images.length, file_count: files.length,
     })
     try {
       const conversationId = conversationIdFor(this.currentSessionId)
       const ids: number[] = []
+      const imageUrls: string[] = []
       for (const item of items) {
         void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
           `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
-        const uploaded = await uploadAttachment<{ id: number; filename?: string }>(item.path, conversationId)
+        const uploaded = await uploadAttachment<{ id: number; filename?: string; url?: string }>(item.path, conversationId)
         ids.push(uploaded.id)
+        if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
+      }
+      if (imageUrls.length) {
+        const updated = [...this.data.messages]
+        const index = updated.length - 1
+        if (updated[index]?.role === 'user') {
+          updated[index] = { ...updated[index], remoteImages: imageUrls.map(absoluteMediaUrl) }
+          this.setData({ messages: updated })
+          this.saveCurrentSession()
+        }
       }
       this.setData({ loading: true })
       const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
@@ -1787,6 +1799,7 @@ Page(themed({
           request_id: requestId,
           conversation_id: conversationId,
           attachment_ids: ids,
+          images: imageUrls,
           mode: this.data.mode,
         },
         timeout: AGENT_RUNTIME_TIMEOUT_MS,
@@ -1838,6 +1851,7 @@ Page(themed({
       }] })
     } finally {
       this.setData({ loading: false })
+      this.saveCurrentSession()
       void this.loadPendingDrafts()
     }
   },
@@ -1858,17 +1872,29 @@ Page(themed({
       timeText: formatMessageTime(),
     }
     const messages = [...this.data.messages, userMsg] as Message[]
-    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true })
+    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true },
+      () => this.saveCurrentSession())
     this.beginAgentProgress(requestId, messages.length - 1, '收到，我先上传附件', {
       image_count: images.length, file_count: items.length - images.length,
     })
     try {
       const ids: number[] = []
+      const imageUrls: string[] = []
       for (const item of items) {
         void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
           `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
-        const uploaded = await uploadAttachment<{ id: number }>(item.path, conversationId)
+        const uploaded = await uploadAttachment<{ id: number; url?: string }>(item.path, conversationId)
         ids.push(uploaded.id)
+        if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
+      }
+      if (imageUrls.length) {
+        const updated = [...this.data.messages]
+        const index = updated.length - 1
+        if (updated[index]?.role === 'user') {
+          updated[index] = { ...updated[index], remoteImages: imageUrls.map(absoluteMediaUrl) }
+          this.setData({ messages: updated })
+          this.saveCurrentSession()
+        }
       }
       const selModel = this.data.models.find(m => m.id === this.data.currentModel)
       const requestData = {
@@ -1876,6 +1902,7 @@ Page(themed({
         request_id: requestId,
         conversation_id: conversationId,
         attachment_ids: ids,
+        images: imageUrls,
         mentions: this.buildChatMentions(),
         mode: this.data.mode,
         provider: selModel?.provider || undefined,
@@ -1949,6 +1976,7 @@ Page(themed({
       })
     } finally {
       this.setData({ loading: false })
+      this.saveCurrentSession()
       void this.loadPendingDrafts()
     }
   },
@@ -3804,6 +3832,7 @@ Page(themed({
       await this.finishAgentProgress(requestId, 'failed', 'Agent 请求失败，未返回成功结果', { error: errMsg })
     } finally {
       this.setData({ loading: false })
+      this.saveCurrentSession()
       void this.loadPendingDrafts()
     }
   },
@@ -4716,6 +4745,7 @@ Page(themed({
       })
     } finally {
       this.setData({ loading: false })
+      this.saveCurrentSession()
       void this.loadPendingDrafts()
     }
   },
@@ -4811,6 +4841,7 @@ Page(themed({
       })
     } finally {
       this.setData({ loading: false })
+      this.saveCurrentSession()
       void this.loadPendingDrafts()
     }
   },

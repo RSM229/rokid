@@ -89,7 +89,7 @@ export function absoluteMediaUrl(path: string): string {
   // 小程序 <image>/wx.previewImage 只能带 query、带不了 Authorization 头，
   // 否则图片被 401 挡掉 → 看不到图（2026-11-04 用户反馈「又看不到图片」）。
   // 这里给受控路径补上当前 access_token。懒读 storage 避免与 session.ts 循环依赖。
-  if (normalized.startsWith('/uploads/') || normalized.startsWith('/exports/')) {
+  if (normalized.startsWith('/uploads/') || normalized.startsWith('/exports/') || normalized.startsWith('/media/attachment/')) {
     const token = wx.getStorageSync(`gdjl_${storageScope}_access_token`) || ''
     if (token) return `${url}${url.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`
   }

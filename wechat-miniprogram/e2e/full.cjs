@@ -264,10 +264,20 @@ async function main() {
     if (!d.showHistory) throw new Error('历史未打开')
     const items = await page.$$('.history-item')
     if (!items.length) throw new Error('历史为空')
-    await items[0].tap()
-    await page.waitFor(1600)
-    const after = await page.data()
-    if ((after.messages || []).length < 2) throw new Error('历史恢复消息不足')
+    const list = d.historyList || []
+    const index = list.findIndex(item =>
+      Number(item.messageCount || 0) >= 2 || (item.messages || []).length >= 2)
+    if (index < 0) throw new Error('没有可恢复的完整历史')
+    await items[index].tap()
+    let after = await page.data()
+    for (let i = 0; i < 12 && (after.messages || []).length < 2; i += 1) {
+      await page.waitFor(400)
+      after = await page.data()
+    }
+    if ((after.messages || []).length < 2) {
+      throw new Error(`历史恢复消息不足：index=${index} list=${JSON.stringify(list[index])} ` +
+        `messages=${(after.messages || []).length}`)
+    }
   })
 
   await caseRun('14 资料库页上传', async () => {

@@ -32,6 +32,8 @@ from app.routers.auth import (
     require_project_id,
     project_scope_id,
     can_read_project,
+    decode_access_token,
+    get_user_from_token,
 )
 from app.services.ai_client import ai_client
 from app.services import model_gateway
@@ -925,7 +927,42 @@ async def upload_agent_attachment(
         "size": row.size,
         "sha256": row.sha256,
         "handle": attachments.handle_text(row),
+        **({"url": f"/media/attachment/{row.id}/image"} if row.ext in IMAGE_EXTS else {}),
     }
+
+
+@router.get("/attachment/{attachment_id}/image")
+async def get_agent_attachment_image(
+    attachment_id: int,
+    access_token: str = Query(""),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """按附件 id 回显图片（仅图片，且校验账号/项目）。
+
+    <image> 不能带 Authorization 头，因此同时接受 ?access_token=。
+    """
+    from app.models.agent_attachment import AgentAttachment
+
+    raw = (access_token or "").strip()
+    if not raw and authorization and authorization.lower().startswith("bearer "):
+        raw = authorization[7:].strip()
+    if not raw:
+        raise HTTPException(status_code=401, detail="未登录")
+    decode_access_token(raw)
+    user = await get_user_from_token(raw, db)
+    row = await db.get(AgentAttachment, int(attachment_id))
+    if not row or int(row.user_id) != int(user.id):
+        raise HTTPException(status_code=404, detail="附件不存在")
+    if row.project_id != project_scope_id(user):
+        raise HTTPException(status_code=404, detail="附件不存在")
+    if row.ext not in IMAGE_EXTS:
+        raise HTTPException(status_code=404, detail="附件不是图片")
+    path = Path(row.storage_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="附件文件不存在")
+    return FileResponse(path, media_type=mimetypes.guess_type(row.filename or "")[0] or "image/jpeg",
+                        filename=row.filename)
 
 
 @router.post("/watermark/recognize")
