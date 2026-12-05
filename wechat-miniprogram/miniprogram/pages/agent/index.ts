@@ -1248,9 +1248,10 @@ Page(themed({
   updateAgentProgressMessage(requestId: string, update: (message: Message) => Message) {
     const index = this.data.messages.findIndex(message => message.progressRequestId === requestId)
     if (index < 0) return -1
-    const messages = [...this.data.messages]
-    messages[index] = update(messages[index])
-    this.setData({ messages })
+    const next = update(this.data.messages[index])
+    // 只更新这一条消息的路径，避免每次轮询/计时器都把整个 messages 数组
+    // 序列化传给视图层（几十条消息时是全量 O(n) setData）。
+    this.setData({ [`messages[${index}]`]: next } as Record<string, unknown>)
     return index
   },
 
