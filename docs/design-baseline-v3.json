@@ -1,0 +1,90 @@
+{
+  "version": "v3-baseline-2026-12-05",
+  "measured_at": "2026-12-05T14:20:00+08:00",
+  "pack": {
+    "path": "cloud-backend/app/services/knowledge_compiler/data/knowledge_pack.json",
+    "bytes": 999394,
+    "chars": 669345,
+    "hash": "89f620423c8a544a",
+    "objects": {
+      "cases": 19,
+      "fields": 141,
+      "ontology": 8,
+      "bindings": 44,
+      "graphs": 5,
+      "tables": 7,
+      "template_index": 1
+    },
+    "rules": 32,
+    "templates": 10,
+    "approvals": 11,
+    "approval_with_applies_to": 0,
+    "table_rows": 874,
+    "approval_kinds": {
+      "archive": 6,
+      "approval_required": 3,
+      "signoff_chain": 1,
+      "approval_route": 1
+    },
+    "rules_kinds": {
+      "template_select": 10,
+      "generation": 5,
+      "naming": 5,
+      "template_path": 4,
+      "forbid": 4,
+      "principle": 1,
+      "problem_format": 1,
+      "hazard_checkbox": 1,
+      "routing": 1
+    }
+  },
+  "fields": {
+    "total": 141,
+    "required": 102,
+    "system_generated": 47,
+    "distinct_type_hint": 28,
+    "pangzhan_required": 11,
+    "blank_type_hint_fields": 9,
+    "ask_type_hint_fields": 13,
+    "auto_type_hint_fields": 3,
+    "enum_variants": 6,
+    "text_type_hint_fields": 58,
+    "signature_type_hint_fields": 15,
+    "date_type_hint_fields": 8,
+    "datetime_type_hint_fields": 6,
+    "number_type_hint_fields": 4
+  },
+  "runtime": {
+    "prompt_chars": 2230,
+    "tools": 44,
+    "schema_chars": 11011,
+    "knowledge_tools": 11
+  },
+  "tool_output_chars": {
+    "template_get_pangzhan": 11507,
+    "knowledge_query_cases": 13037,
+    "knowledge_query_fields": 45932,
+    "table_query_100": 45340,
+    "case_match_concrete": 882,
+    "approval_get_all": 4179
+  },
+  "validation": {
+    "wrong_values_ok": true,
+    "wrong_values_case": "旁站记录 11 个 required label 全填任意字符串，validate_draft 返回 ok=True"
+  },
+  "tests": {
+    "local_tests": 37,
+    "local_skipped": 3,
+    "container_runtime_tests": 16,
+    "page_full": "14/14",
+    "page_rounds": "39/39",
+    "parity": "13/13"
+  },
+  "not_measured": [
+    "RAG baseline recall/precision on 100 cases",
+    "claim-level citation precision/recall",
+    "P95 latency",
+    "human review approval rate",
+    "context spill recall"
+  ]
+}
