@@ -67,5 +67,38 @@ def render() -> bytes:
     return generate_latest()
 
 
+async def refresh_external_gauges() -> None:
+    """把 Redis 中的全局状态同步到本进程 gauge。
+
+    uvicorn 多 worker 下 /metrics 可能由非 leader 进程响应；per-process gauge
+    会误导告警。这里以 Redis 为准覆盖 leader / model slots。
+    """
+    from app.config import settings
+
+    url = str(getattr(settings, "redis_url", "") or "")
+    if not url:
+        return
+    try:
+        import redis.asyncio as redis_asyncio
+
+        client = redis_asyncio.from_url(
+            url, encoding="utf-8", decode_responses=True,
+            socket_connect_timeout=1, socket_timeout=1,
+        )
+        try:
+            leader = await client.exists("gdjl:scheduler:leader")
+            set_scheduler_leader(bool(leader))
+            async for key in client.scan_iter(match="gdjl:model:slots:*", count=200):
+                value = await client.get(key)
+                if value is None:
+                    continue
+                label = key.rsplit(":", 1)[-1] or "default"
+                set_model_slots(label, int(value))
+        finally:
+            await client.aclose()
+    except Exception:
+        pass
+
+
 def timer() -> float:
     return time.perf_counter()

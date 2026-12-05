@@ -459,4 +459,5 @@ async def health_ready():
 
 @app.get("/metrics")
 async def metrics_endpoint():
+    await metrics.refresh_external_gauges()
     return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")

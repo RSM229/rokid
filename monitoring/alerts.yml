@@ -1,0 +1,60 @@
+groups:
+  - name: gdjl
+    rules:
+      - alert: GdjlBackendDown
+        expr: up{job="gdjl-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GDJL backend target down"
+
+      - alert: GdjlHigh5xx
+        expr: |
+          sum(rate(gdjl_http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(gdjl_http_requests_total[5m])), 1)
+          > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GDJL 5xx ratio > 1%"
+
+      - alert: GdjlHttpP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(gdjl_http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GDJL HTTP p95 > 500ms"
+
+      - alert: GdjlSchedulerLeaderMissing
+        expr: sum(gdjl_scheduler_leader) < 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No GDJL scheduler leader"
+
+      - alert: GdjlModelQueueHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(gdjl_model_queue_wait_seconds_bucket[5m])) by (le)
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GDJL model queue wait p95 > 1s"
+
+      - alert: GdjlDbPoolHigh
+        expr: gdjl_db_pool_checked_out > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GDJL DB pool checked out > 20"

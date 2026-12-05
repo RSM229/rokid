@@ -88,12 +88,19 @@ class ModelLimiter:
 
     @asynccontextmanager
     async def slot(self, provider: str, model: str, limit: int, timeout_s: float = 30.0):
+        from app.services import metrics
+
         key = f"gdjl:model:slots:{provider or 'default'}:{model or 'default'}"
+        label = model or "default"
+        started = time.monotonic()
         used_redis = await self._redis_acquire(key, limit, timeout_s)
         if used_redis:
+            metrics.observe_model_wait(label, time.monotonic() - started)
+            metrics.MODEL_SLOTS.labels(label).inc()
             try:
                 yield
             finally:
+                metrics.MODEL_SLOTS.labels(label).dec()
                 await self._redis_release(key)
             return
         sem = self._local_sem(key, limit)
@@ -101,9 +108,12 @@ class ModelLimiter:
             await asyncio.wait_for(sem.acquire(), timeout=timeout_s)
         except asyncio.TimeoutError as exc:
             raise TimeoutError("model concurrency queue timeout") from exc
+        metrics.observe_model_wait(label, time.monotonic() - started)
+        metrics.MODEL_SLOTS.labels(label).inc()
         try:
             yield
         finally:
+            metrics.MODEL_SLOTS.labels(label).dec()
             sem.release()
 
 

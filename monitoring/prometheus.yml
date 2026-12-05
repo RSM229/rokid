@@ -1,3 +1,6 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -9,3 +12,4 @@ scrape_configs:
       - targets:
           - rokid_glass-backend-1:8000
           - rokid_glass-backend-2:8000
+          - rokid_glass-backend-3:8000
