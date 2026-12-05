@@ -426,15 +426,24 @@ def validate_draft(record_type: str, fields: dict[str, Any], text: str = "",
     template = template_get(record, project_type, pack)
     text_issues = validate_text(text, {"record_type": record, "project_type": project_type},
                                 pack.get("rules", []))
-    ok = template.get("ok") and not missing and not text_issues
+    from app.services.knowledge_compiler.value_types import normalize_field, validate_fields
+
+    type_issues = validate_fields(record, fields or {}, pack)
+    type_errors = [issue for issue in type_issues if issue.get("severity") == "error"]
+    typed = [field for field in all_fields
+             if field.get("record_type") == record
+             and normalize_field(field).get("base") != "unknown"]
+    ok = template.get("ok") and not missing and not text_issues and not type_errors
     return {
         "ok": ok,
         "reply": ("草稿校验通过。" if ok else
-                  f"缺 {len(missing)} 个必填字段、{len(text_issues)} 条内容问题。"),
+                  f"缺 {len(missing)} 个必填字段、{len(text_issues)} 条内容问题、"
+                  f"{len(type_errors)} 条类型问题。"),
         "data": {
             "record_type": record, "missing_fields": missing,
-            "content_issues": text_issues, "template": template.get("data"),
-            "required_count": len(required),
+            "content_issues": text_issues, "type_issues": type_issues,
+            "template": template.get("data"),
+            "required_count": len(required), "typed_count": len(typed),
         },
         "citations": _citations([field.get("source_locator") for field in required][:10]),
     }

@@ -69,8 +69,9 @@
     "approval_get_all": 4179
   },
   "validation": {
-    "wrong_values_ok": true,
-    "wrong_values_case": "旁站记录 11 个 required label 全填任意字符串，validate_draft 返回 ok=True"
+    "wrong_values_ok": false,
+    "design_time_wrong_values_ok": true,
+    "wrong_values_case": "旁站记录 11 个 required label 全填任意字符串；设计时 validate_draft 返回 ok=True，P1 接入 ValueType 后为 False"
   },
   "tests": {
     "local_tests": 37,

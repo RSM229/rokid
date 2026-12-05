@@ -1,0 +1,78 @@
+{
+  "total": 141,
+  "typed": 131,
+  "typed_ratio": 0.9291,
+  "unknown": 10,
+  "bases": {
+    "text": 85,
+    "date": 10,
+    "enum": 8,
+    "datetime": 6,
+    "number": 6,
+    "unknown": 10,
+    "signature": 15,
+    "year_month": 1
+  },
+  "unknown_fields": [
+    {
+      "field_id": "field.012",
+      "record_type": "旁站记录",
+      "label": "材料品牌、规格、数量情况",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.014",
+      "record_type": "旁站记录",
+      "label": "施工单位是否完成自查自检并达到质量标准",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.015",
+      "record_type": "旁站记录",
+      "label": "检查内容及检查结果情况",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.041",
+      "record_type": "巡视记录",
+      "label": "巡视的问题及处理情况",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.045",
+      "record_type": "监理通知单",
+      "label": "日期",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.059",
+      "record_type": "验收记录",
+      "label": "验收日期",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.109",
+      "record_type": "危大工程巡视记录",
+      "label": "天气",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.110",
+      "record_type": "危大工程巡视记录",
+      "label": "施工单位",
+      "reason": "missing_type_hint"
+    },
+    {
+      "field_id": "field.111",
+      "record_type": "危大工程巡视记录",
+      "label": "专业分包单位",
+      "reason": "type_hint=系统无则无"
+    },
+    {
+      "field_id": "field.125",
+      "record_type": "危大工程巡视记录",
+      "label": "总监签名",
+      "reason": "missing_type_hint"
+    }
+  ]
+}
