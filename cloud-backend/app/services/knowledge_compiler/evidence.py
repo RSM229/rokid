@@ -89,7 +89,7 @@ class EvidenceLedger:
             content += "\n" + json.dumps(result.get("data") or {}, ensure_ascii=False)
         except (TypeError, ValueError):
             pass
-        content = content[:4000]
+        content = content[:8000]
         digest = hashlib.sha256(content.encode()).hexdigest()[:16]
         tokens = {claim["value"] for claim in extract_claims(content)}
         if not citations and tool not in {"final", "ask_user"} and not tool.startswith("skill"):

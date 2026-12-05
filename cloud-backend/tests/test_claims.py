@@ -79,6 +79,15 @@ class ClaimTest(unittest.TestCase):
         ledger.add_result("ask_user", {"reply": "市政监-9", "data": {}, "citations": []})
         self.assertEqual(verify_claims("市政监-9", ledger)["status"], "no_retrieval")
 
+    def test_long_tool_result_token_after_4000(self):
+        ledger = EvidenceLedger()
+        ledger.add_result("text_search", {
+            "reply": "x" * 5000 + " 市政监-9",
+            "data": {},
+            "citations": [{"kind": "knowledge", "source_name": "a.md", "source_id": "a.md"}],
+        })
+        self.assertEqual(verify_claims("市政监-9", ledger)["status"], "verified")
+
     def test_user_provided_is_supported(self):
         ledger = _ledger("市政监-9")
         result = verify_claims("2026-12-04 使用市政监-9", ledger, user_text="2026-12-04 的旁站")
