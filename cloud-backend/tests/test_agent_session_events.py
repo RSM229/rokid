@@ -91,6 +91,98 @@ class SessionEventTest(unittest.TestCase):
             self.assertIn("新诉求", texts)
         self._run(inner)
 
+    def test_compaction_transaction_stores_checkpoint_and_full_summary(self):
+        async def inner(db):
+            for index in range(1, 4):
+                await se.append_event(
+                    db, user_id=5, project_id=16, conversation_id="C2",
+                    type_="user/message", data={"text": f"第{index}条"},
+                    turn=1, source_kind="user", surface_op="append",
+                )
+            summary = "## 会话目标\n- 保留目标\n" + "x" * 3000 + "\nSUMMARY_TAIL"
+            shadowed = await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="C2",
+                summary=summary, checkpoint_id="cmp-1", summary_source="model",
+                trigger="pressure", retained_seqs=[3], token_before=5000,
+                token_after=1200, model="fake-model", usage={"prompt_tokens": 10},
+                context_window=128000,
+            )
+            self.assertEqual(shadowed, 2)  # seq 3 被 retained
+            events = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="C2",
+            )
+            compact = [event for event in events if event.type == "session/compact"][-1]
+            data = compact.data_json
+            self.assertEqual(data["checkpoint_id"], "cmp-1")
+            self.assertEqual(data["summary_source"], "model")
+            self.assertEqual(data["trigger"], "pressure")
+            self.assertEqual(data["retained_seqs"], [3])
+            self.assertEqual(data["token_before"], 5000)
+            self.assertEqual(data["token_after"], 1200)
+            self.assertEqual(data["context_window"], 128000)
+            self.assertGreater(len(data["summary"]), 2000)
+            surface = se.derive_surface(events, limit=20)
+            compact_text = next(item["text"] for item in surface if item["source"] == "compact")
+            self.assertIn("SUMMARY_TAIL", compact_text)
+
+        self._run(inner)
+
+    def test_compaction_checkpoint_is_idempotent(self):
+        async def inner(db):
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="C3",
+                type_="user/message", data={"text": "旧消息"},
+                turn=1, source_kind="user", surface_op="append",
+            )
+            first = await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="C3",
+                summary="## 会话目标\n- x", checkpoint_id="same",
+            )
+            second = await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="C3",
+                summary="## 会话目标\n- x", checkpoint_id="same",
+            )
+            self.assertGreater(first, 0)
+            self.assertEqual(second, 0)
+            events = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="C3",
+            )
+            self.assertEqual(
+                len([event for event in events if event.type == "session/compact"]), 1,
+            )
+
+        self._run(inner)
+
+    def test_recompaction_supersedes_prior_checkpoint(self):
+        async def inner(db):
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="C4",
+                type_="user/message", data={"text": "第一段"},
+                turn=1, source_kind="user", surface_op="append",
+            )
+            await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="C4",
+                summary="OLD_SUMMARY", checkpoint_id="old",
+            )
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="C4",
+                type_="user/message", data={"text": "第二段"},
+                turn=2, source_kind="user", surface_op="append",
+            )
+            await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="C4",
+                summary="NEW_SUMMARY", checkpoint_id="new",
+            )
+            events = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="C4",
+            )
+            surface = se.derive_surface(events, limit=20)
+            summaries = [item["text"] for item in surface if item["source"] == "compact"]
+            self.assertEqual(summaries, ["NEW_SUMMARY"])
+            self.assertNotIn("OLD_SUMMARY", " ".join(item["text"] for item in surface))
+
+        self._run(inner)
+
     def test_search_and_compact_are_session_scoped(self):
         async def inner(db):
             for conv in ("S1", "S2"):

@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from datetime import date, datetime
 from typing import Any
 
@@ -738,13 +739,65 @@ async def run(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
     )
     if agent_session_events.needs_compact(prior_events):
-        # 预算触发：把当前可见历史压成确定性摘要，原始事件保留（session/compact 遮蔽）。
+        # 预算触发：结构化 checkpoint + 保留最新尾部；原始事件保留，摘要事务落盘。
         surface = agent_session_events.derive_surface(prior_events, limit=200)
-        summary = agent_session_events.summarize_surface(surface)
-        shadowed = await agent_session_events.compact_session(
-            db, user_id=int(user.id), project_id=project_id,
-            conversation_id=conversation_id, summary=summary, shadow_from=1,
-        )
+        previous_summary = next((
+            str((event.data_json or {}).get("summary") or "")
+            for event in reversed(prior_events)
+            if event.type == "session/compact"
+        ), "")
+        checkpoint_id = f"cmp_{uuid.uuid4().hex}"
+        try:
+            from app.services import agent_context_budget as _budget_mod
+            from app.services import agent_context_checkpoint as _checkpoint_mod
+
+            budget = _budget_mod.default_budget()
+            retained_seqs: list[int] = []
+            if budget.retain_tokens is not None:
+                total = 0
+                for item in reversed(surface):
+                    text = str(item.get("text") or "")
+                    total += _budget_mod.estimate_text_tokens(text, budget.chars_per_token)
+                    retained_seqs.append(int(item["seq"]))
+                    if total >= budget.retain_tokens:
+                        break
+                retained_seqs.reverse()
+            checkpoint = await _checkpoint_mod.summarize_checkpoint(
+                surface, provider=provider, model=model,
+                max_tokens=budget.summary_max_tokens, prior_summary=previous_summary,
+            )
+            token_before = sum(
+                _budget_mod.estimate_text_tokens(str(item.get("text") or ""), budget.chars_per_token)
+                for item in surface
+            )
+            token_after = (
+                _budget_mod.estimate_text_tokens(checkpoint.text, budget.chars_per_token)
+                + sum(
+                    _budget_mod.estimate_text_tokens(str(item.get("text") or ""), budget.chars_per_token)
+                    for item in surface if int(item["seq"]) in set(retained_seqs)
+                )
+            )
+            shadowed = await agent_session_events.compact_session(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, summary=checkpoint.text,
+                shadow_from=1, checkpoint_id=checkpoint_id,
+                summary_source=checkpoint.source, trigger="pressure",
+                retained_seqs=retained_seqs, token_before=token_before,
+                token_after=token_after, model=model or "",
+                usage=checkpoint.usage, context_window=budget.context_window,
+            )
+            if checkpoint.source == "fallback":
+                logger.warning("上下文压缩使用 fallback 摘要: %s", checkpoint.error)
+        except Exception:
+            logger.exception("结构化上下文压缩失败，回退确定性摘要")
+            summary = agent_session_events.summarize_surface(surface)
+            shadowed = await agent_session_events.compact_session(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, summary=summary,
+                shadow_from=1, checkpoint_id=checkpoint_id,
+                summary_source="fallback", trigger="pressure",
+                retained_seqs=[], model=model or "",
+            )
         if shadowed:
             prior_events = await agent_session_events.load_events(
                 db, user_id=int(user.id), project_id=project_id,

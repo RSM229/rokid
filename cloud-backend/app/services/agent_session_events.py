@@ -109,16 +109,18 @@ def derive_surface(events: list[AgentSessionEvent], limit: int = 12) -> list[dic
             shadowed.update(int(item) for item in (event.data_json.get("shadowed_seqs") or []))
     surface: list[dict[str, Any]] = []
     for event in events:
+        if event.seq in shadowed:
+            continue
         if event.type == "session/compact":
             summary = str((event.data_json or {}).get("summary") or "").strip()
             if summary:
                 surface.append({
                     "seq": event.seq, "turn": event.turn, "role": "assistant",
-                    "text": summary[:600], "source": "compact",
+                    "text": summary[:12000], "source": "compact",
                     "source_event_seqs": event.source_event_seqs or [],
                 })
             continue
-        if event.type not in SURFACE_TYPES or event.seq in shadowed:
+        if event.type not in SURFACE_TYPES:
             continue
         data = event.data_json or {}
         text = str(data.get("text") or data.get("summary") or "").strip()
@@ -265,22 +267,64 @@ async def compact_session(
     conversation_id: str,
     summary: str,
     shadow_from: int = 1,
+    checkpoint_id: str = "",
+    summary_source: str = "fallback",
+    trigger: str = "pressure",
+    retained_seqs: list[int] | None = None,
+    token_before: int | None = None,
+    token_after: int | None = None,
+    model: str = "",
+    usage: dict[str, Any] | None = None,
+    context_window: int | None = None,
 ) -> int:
-    """写压缩事件：遮蔽旧 surface，保留原始日志。"""
+    """写压缩事件：遮蔽旧 surface，保留原始日志；同一 checkpoint 幂等。"""
+    summary_text = str(summary or "").strip()
+    if not summary_text:
+        return 0
     events = await load_events(
         db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
     )
-    shadowed = [
+    if checkpoint_id:
+        existing = next((
+            event for event in events
+            if event.type == "session/compact"
+            and str((event.data_json or {}).get("checkpoint_id") or "") == checkpoint_id
+        ), None)
+        if existing is not None:
+            return 0
+    retained = {int(seq) for seq in (retained_seqs or [])}
+    previous_compacts = [
         event.seq for event in events
         if event.seq >= shadow_from
+        and event.type == "session/compact"
+        and event.seq not in retained
+    ]
+    shadowed = previous_compacts + [
+        event.seq for event in events
+        if event.seq >= shadow_from
+        and event.seq not in retained
         and (event.type in SURFACE_TYPES or event.type == "context/inject")
     ]
+    shadowed = sorted(set(shadowed))
     if not shadowed:
         return 0
     await append_event(
         db, user_id=user_id, project_id=project_id,
         conversation_id=conversation_id, type_="session/compact",
-        data={"summary": str(summary or "")[:2000], "shadowed_seqs": shadowed},
+        data={
+            "summary": summary_text[:12000],
+            "shadowed_seqs": shadowed,
+            "retained_seqs": sorted(retained),
+            "checkpoint_id": checkpoint_id,
+            "summary_source": summary_source,
+            "trigger": trigger,
+            "token_before": token_before,
+            "token_after": token_after,
+            "context_window": context_window,
+            "model": model,
+            "usage": usage or {},
+            "version": 1,
+        },
         source_kind="system",
         source_event_seqs=shadowed,
     )

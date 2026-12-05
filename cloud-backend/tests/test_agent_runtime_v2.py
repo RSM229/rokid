@@ -518,7 +518,11 @@ class RuntimeV2Test(unittest.TestCase):
             )
             compacts = [event for event in events if event.type == "session/compact"]
             self.assertEqual(len(compacts), 1)
-            self.assertIn("会话压缩摘要", str(compacts[0].data_json.get("summary") or ""))
+            summary = str(compacts[0].data_json.get("summary") or "")
+            self.assertTrue(
+                "## 会话目标" in summary or "checkpoint_source=fallback" in summary,
+                summary[:200],
+            )
             self.assertGreater(len(compacts[0].data_json.get("shadowed_seqs") or []), 80)
         self._run(inner)
 
