@@ -71,7 +71,7 @@ function progressDetailText(detail: unknown): string {
     const entries = progressFieldEntries(data[key])
     if (entries.length) parts.push(entries.join('；'))
   }
-  for (const key of ['observation', 'ocr_text', 'text_excerpt', 'file_excerpt', 'response_excerpt', 'error', 'degraded_reason']) {
+  for (const key of ['observation', 'ocr_text', 'text_excerpt', 'file_excerpt', 'error', 'degraded_reason']) {
     const value = progressScalar(data[key]).trim()
     if (value) parts.push(value)
   }
@@ -102,8 +102,9 @@ function progressDetailText(detail: unknown): string {
   if (!parts.length) {
     if (Object.keys(data).every(key => key === 'tool_calls' && !Number(data[key]))) return ''
     const rest = Object.fromEntries(
-      Object.entries(data).filter(([key]) => !key.startsWith('chain_')),
+      Object.entries(data).filter(([key]) => !key.startsWith('chain_') && key !== 'response_excerpt'),
     )
+    if (!Object.keys(rest).length) return ''
     return JSON.stringify(rest).slice(0, 900)
   }
   return parts.join(' · ').slice(0, 1200)

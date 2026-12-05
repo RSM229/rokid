@@ -9,14 +9,17 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.agent_session_event import AgentSessionEvent
+
+logger = logging.getLogger(__name__)
 
 SURFACE_TYPES = {"user/message", "assistant/message", "tool/result"}
 
@@ -58,14 +61,11 @@ async def append_event(
     surface_op: str | None = None,
     source_event_seqs: list[int] | None = None,
 ) -> AgentSessionEvent:
-    seq = await next_seq(
-        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
-    )
     row = AgentSessionEvent(
         user_id=int(user_id),
         project_id=int(project_id) if project_id is not None else None,
         conversation_id=conversation_id[:64],
-        seq=seq,
+        seq=0,
         type=type_,
         turn=turn,
         step=step,
@@ -75,8 +75,49 @@ async def append_event(
         source_kind=source_kind,
         created_at=datetime.now(),
     )
+    if db.get_bind().dialect.name == "mysql":
+        import hashlib
+
+        bind = getattr(db, "bind", None) or db.get_bind()
+        if not hasattr(bind, "connect"):
+            raise RuntimeError("agent_session_events: no async engine bind")
+        # 先结束调用方已有事务/快照，否则锁内 max(seq) 仍是旧快照。
+        await db.commit()
+        digest = hashlib.sha1(
+            f"{int(user_id)}:{conversation_id}".encode("utf-8")
+        ).hexdigest()
+        lock_name = f"gdjl:seq:{digest}"
+        async with bind.connect() as lock_conn:
+            got = await lock_conn.scalar(
+                text("SELECT GET_LOCK(:name, 5)"), {"name": lock_name},
+            )
+            if int(got or 0) != 1:
+                raise RuntimeError("agent_session_events seq lock timeout")
+            try:
+                seq = await next_seq(
+                    db, user_id=user_id, project_id=project_id,
+                    conversation_id=conversation_id,
+                )
+                row.seq = seq
+                db.add(row)
+                await db.flush()
+                await db.commit()
+                return row
+            finally:
+                try:
+                    await lock_conn.execute(
+                        text("SELECT RELEASE_LOCK(:name)"), {"name": lock_name},
+                    )
+                except Exception:
+                    logger.warning("release seq lock failed", exc_info=True)
+    row.seq = await next_seq(
+        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    )
     db.add(row)
+    await db.flush()
+    await db.commit()
     return row
+
 
 
 async def current_turn(

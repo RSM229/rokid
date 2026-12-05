@@ -2376,7 +2376,6 @@ Page(themed({
           result.answer || result.reply || '识别未返回内容',
         )
         await this.finishAgentProgress(requestId, 'completed', '安全分析结果已返回工作台', {
-          response_excerpt: String(result.answer || result.reply || '').slice(0, 900),
           hazard_candidate_count: detections.length,
         })
         return
@@ -3910,7 +3909,6 @@ Page(themed({
         {
           tool: result.tool || '', model: result.model || '',
           missing_fields: result.need_more || [],
-          response_excerpt: String(result.reply || '').slice(0, 700),
           card_ids: (result.cards || (result.card ? [result.card] : [])).map(card => card.id).filter(Boolean),
         },
       )
@@ -4492,8 +4490,7 @@ Page(themed({
         result.need_more?.length || result.form
           ? '等待补充或确认'
           : '处理完成',
-        { tool: result.tool || '', model: result.model || '', missing_fields: result.need_more || [],
-          response_excerpt: String(result.reply || '').slice(0, 900) },
+        { tool: result.tool || '', model: result.model || '', missing_fields: result.need_more || [] },
       )
     } catch (error) {
       const errMsg = (error as Error).message || ''

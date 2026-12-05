@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Integer, String, JSON, DateTime, Index
+from sqlalchemy import Integer, String, JSON, DateTime, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -11,6 +11,10 @@ from app.db import Base
 class AgentSessionEvent(Base):
     __tablename__ = "agent_session_events"
     __table_args__ = (
+        UniqueConstraint(
+            "user_id", "conversation_id", "seq",
+            name="uq_agent_session_scope_seq",
+        ),
         Index("ix_agent_session_scope_seq", "user_id", "project_id", "conversation_id", "seq"),
     )
 

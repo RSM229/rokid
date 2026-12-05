@@ -73,8 +73,33 @@ logger = logging.getLogger(__name__)
 APP_DIR = Path(__file__).resolve().parent
 
 
+_scheduler_lock_handle = None
+
+
+def _acquire_scheduler_leader() -> bool:
+    """多 worker 只允许一个进程启动后台调度；文件锁随进程退出释放。"""
+    global _scheduler_lock_handle
+    try:
+        import fcntl
+        import os
+    except ImportError:
+        return True
+    path = os.getenv("AGENT_SCHEDULER_LOCK", "/tmp/gdjl_scheduler.lock")
+    handle = open(path, "a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return False
+    _scheduler_lock_handle = handle
+    return True
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    leader = _acquire_scheduler_leader()
+    if not leader:
+        logger.info("[调度] 本 worker 不是 leader，跳过周期文书/日记/质量守护/RAG 增量")
     # 致命项自检：不看 DEBUG 开关，永远执行（DEBUG 漏配无法掩盖认证风险）
     for issue in check_critical_security():
         logger.critical(f"[安全检查·致命] {issue}")
@@ -118,24 +143,25 @@ async def lifespan(app: FastAPI):
 
     # 索引增量守护：让「系统使用过程中新积累的记录」自动进检索，无需人工重建。
     rag_refresh = (
-        asyncio.create_task(rag.incremental_worker()) if rag is not None else None
+        asyncio.create_task(rag.incremental_worker())
+        if rag is not None and leader else None
     )
     # 周期文书守护：每天 08:00（东八区）自动生成**前一天**的监理日志，目标日
     # 为周日/月末时补该周周报、该月月报。生成端幂等，不覆盖已复核的草稿。
     daily_docs = (
         asyncio.create_task(daily_report_worker())
-        if settings.daily_doc_auto
+        if settings.daily_doc_auto and leader
         else None
     )
     # 个人日记 / 项目日志夜间单队列：00:10 入队，先日记后日志逐个生成。
     diary_docs = (
         asyncio.create_task(diary_report_worker())
-        if settings.diary_doc_auto
+        if settings.diary_doc_auto and leader
         else None
     )
     # 质量守护（2026-11-13）：60s 清扫超时后台任务 + 每日待补汇总 + 每周冒烟。
     # 与周期文书守护同批启动/收尾，不引入额外调度框架。
-    guard = asyncio.create_task(quality_guard_worker())
+    guard = asyncio.create_task(quality_guard_worker()) if leader else None
     try:
         yield
     finally:
@@ -151,10 +177,15 @@ async def lifespan(app: FastAPI):
             diary_docs.cancel()
             with suppress(asyncio.CancelledError):
                 await diary_docs
-        guard.cancel()
-        with suppress(asyncio.CancelledError):
-            await guard
+        if guard is not None:
+            guard.cancel()
+            with suppress(asyncio.CancelledError):
+                await guard
         await close_db()
+        global _scheduler_lock_handle
+        if _scheduler_lock_handle is not None:
+            _scheduler_lock_handle.close()
+            _scheduler_lock_handle = None
 
 
 app = FastAPI(
