@@ -194,6 +194,26 @@ class Settings(BaseSettings):
     agent_runtime_compact_summary_chars: int = int(
         os.getenv("AGENT_RUNTIME_COMPACT_SUMMARY_CHARS", "1800")
     )
+    # 上下文预算：窗口未知时留 0，不伪造百分比；其余按窗口比例/输出预留计算。
+    agent_context_window: int = int(os.getenv("AGENT_CONTEXT_WINDOW", "0"))
+    agent_context_headroom_tokens: int = int(
+        os.getenv("AGENT_CONTEXT_HEADROOM_TOKENS", "65536")
+    )
+    agent_context_threshold_ratio: float = float(
+        os.getenv("AGENT_CONTEXT_THRESHOLD_RATIO", "0.8")
+    )
+    agent_context_retain_ratio: float = float(
+        os.getenv("AGENT_CONTEXT_RETAIN_RATIO", "0.16")
+    )
+    agent_context_max_tool_result_tokens: int = int(
+        os.getenv("AGENT_CONTEXT_MAX_TOOL_RESULT_TOKENS", "2000")
+    )
+    agent_context_summary_max_tokens: int = int(
+        os.getenv("AGENT_CONTEXT_SUMMARY_MAX_TOKENS", "8192")
+    )
+    agent_context_chars_per_token: float = float(
+        os.getenv("AGENT_CONTEXT_CHARS_PER_TOKEN", "2.0")
+    )
     agent_reasoning_save_limit: int = int(os.getenv("AGENT_REASONING_SAVE_LIMIT", "12000"))
     # 小程序 Agent 模型目录（JSON 数组）；为空时前端使用内置目录兜底。
     agent_model_catalog_json: str = os.getenv("AGENT_MODEL_CATALOG_JSON", "")

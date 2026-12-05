@@ -113,9 +113,10 @@ data={"summary": summary[:2000], "shadowed_seqs": shadowed}
 ### 1.5 工具结果与轮内增长
 
 - 工具输出预算：`tool_output.MAX_DEFAULT=8000` 字符/结果；
+- 但 runtime 追加 tool message 时又 `json.dumps(result)[:12000]`，**实际上限是 12,000 字符/结果**；
 - 最大工具调用：32；
 - 当前轮 `messages` 会追加每次工具结果，**没有 token 预算检查**；
-- 粗略上限：32 × 8,000 = 256,000 字符；按 2–4 chars/token 约 64k–128k token，足以打爆多数上下文窗口。
+- 粗略上限：32 × 12,000 = 384,000 字符；按 2–4 chars/token 约 96k–192k token，足以打爆多数上下文窗口。
 - `derive_messages(..., limit=60)` 只限制历史条数，不限制 token。
 
 ### 1.6 缺失能力

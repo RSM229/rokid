@@ -26,6 +26,11 @@ def _spill(full: str) -> str:
     return spill_id
 
 
+def spill_text(full: str) -> str:
+    """公开入口：上下文剪枝需要把原始大结果留到 spill。"""
+    return _spill(full)
+
+
 def read_spill(spill_id: str, offset: int = 0, limit: int = 4000) -> dict[str, Any]:
     if not _SPILL_ID.match(str(spill_id or "")):
         return {"ok": False, "reply": "无效的 spill_id。", "text": "", "total_chars": 0}

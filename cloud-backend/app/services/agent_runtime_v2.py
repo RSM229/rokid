@@ -829,6 +829,15 @@ async def run(
     ledger = EvidenceLedger()
     signatures: set[str] = set()
     step = 0
+    context_budget = None
+    context_budget_module = None
+    try:
+        from app.services import agent_context_budget as _context_budget_module
+
+        context_budget_module = _context_budget_module
+        context_budget = _context_budget_module.default_budget()
+    except Exception:
+        logger.warning("上下文预算配置不可用，本轮跳过预算剪枝", exc_info=True)
     usage_prompt_total = 0
     usage_completion_total = 0
     usage_cached_total = 0
@@ -1058,6 +1067,30 @@ async def run(
                     "tool_call_id": call.get("id") or "",
                     "content": json.dumps(result, ensure_ascii=False, default=str)[:12000],
                 })
+            if context_budget is not None and context_budget_module is not None:
+                from app.services import tool_output
+
+                before_tokens = context_budget_module.estimate_messages_tokens(
+                    messages, context_budget.chars_per_token,
+                ) if hasattr(context_budget_module, "estimate_messages_tokens") else 0
+                messages, prune_stats = context_budget_module.prune_tool_results(
+                    messages,
+                    max_tool_result_tokens=context_budget.max_tool_result_tokens,
+                    chars_per_token=context_budget.chars_per_token,
+                    spill=tool_output.spill_text,
+                )
+                if prune_stats.pruned:
+                    await progress(
+                        "context_prune", "completed",
+                        f"已压缩 {prune_stats.pruned} 条工具结果",
+                        {
+                            "pruned": prune_stats.pruned,
+                            "chars_before": prune_stats.chars_before,
+                            "chars_after": prune_stats.chars_after,
+                            "tokens_before": before_tokens,
+                            "spill_count": len(prune_stats.spill_ids or []),
+                        },
+                    )
             fatal_result = next(
                 (result for result in results if (result.get("error") or {}).get("fatal")), None,
             )
