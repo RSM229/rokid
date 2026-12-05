@@ -1,0 +1,519 @@
+{
+  "summary": {
+    "ask_user_option": 2,
+    "real_unsupported": 12
+  },
+  "cases": [
+    {
+      "case_id": "RT-25",
+      "layer": "record_type",
+      "case_category": "ask_user_option",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "120根",
+          "category": "ask_user_option",
+          "tools": [
+            "ask_user"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TF-05",
+      "layer": "template_field",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "10个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.2",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-24",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get",
+            "rule_eval"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.template_select.06",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TF-17",
+      "layer": "template_field",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-4",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-5",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-6",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-7",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-X",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-11",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get",
+            "rule_eval",
+            "knowledge_query",
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-1",
+          "category": "tool_evidence",
+          "tools": [
+            "knowledge_query",
+            "template_get",
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-2",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-3",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.generation.05",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.template_select.10",
+          "category": "tool_evidence",
+          "tools": [
+            "knowledge_query",
+            "read_spill"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.naming.19",
+          "category": "tool_evidence",
+          "tools": [
+            "read_spill"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "EV-01",
+      "layer": "evidence_forbid",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "180m",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "10个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-9",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get",
+            "read_spill"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "AM-09",
+      "layer": "ambiguity",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "10个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "11个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "GD-B-212",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-9",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get",
+            "rule_eval"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.template_select.08",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.generation.03",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TF-14",
+      "layer": "template_field",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "4个",
+          "category": "real_unsupported",
+          "tools": []
+        }
+      ]
+    },
+    {
+      "case_id": "EV-02",
+      "layer": "evidence_forbid",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "180m",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "1组",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "11个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-9",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.content.forbid.",
+          "category": "tool_evidence",
+          "tools": [
+            "text_search",
+            "validate_draft",
+            "read_source"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "EV-06",
+      "layer": "evidence_forbid",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "time",
+          "value": "09:30",
+          "category": "real_unsupported",
+          "tools": []
+        }
+      ]
+    },
+    {
+      "case_id": "TF-19",
+      "layer": "template_field",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "20个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "AQSZ-J-2.5-1",
+          "category": "tool_evidence",
+          "tools": [
+            "read_source"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.template_select.10.building",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval",
+            "text_search",
+            "read_source"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.template_select.10",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval",
+            "text_search",
+            "read_source"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "EV-11",
+      "layer": "evidence_forbid",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "date",
+          "value": "2026-12-04",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "time",
+          "value": "20:00",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "time",
+          "value": "22:30",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "10个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-9",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get",
+            "rule_eval",
+            "read_spill"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "EV-19",
+      "layer": "evidence_forbid",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "date",
+          "value": "2026-12-05",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "time",
+          "value": "09:00",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "time",
+          "value": "10:30",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "8人",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-11",
+          "category": "tool_evidence",
+          "tools": [
+            "query_regulation",
+            "template_get"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "AM-03",
+      "layer": "ambiguity",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "10个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "quantity",
+          "value": "11个",
+          "category": "real_unsupported",
+          "tools": []
+        },
+        {
+          "type": "form_no",
+          "value": "GD-B-212",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get"
+          ]
+        },
+        {
+          "type": "form_no",
+          "value": "市政监-9",
+          "category": "tool_evidence",
+          "tools": [
+            "template_get",
+            "rule_eval"
+          ]
+        },
+        {
+          "type": "rule_id",
+          "value": "rule.template_select.08",
+          "category": "tool_evidence",
+          "tools": [
+            "rule_eval"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "EV-08",
+      "layer": "evidence_forbid",
+      "case_category": "ask_user_option",
+      "claims": [
+        {
+          "type": "time",
+          "value": "13:30",
+          "category": "ask_user_option",
+          "tools": [
+            "ask_user"
+          ]
+        },
+        {
+          "type": "time",
+          "value": "17:00",
+          "category": "ask_user_option",
+          "tools": [
+            "ask_user"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "EV-12",
+      "layer": "evidence_forbid",
+      "case_category": "real_unsupported",
+      "claims": [
+        {
+          "type": "quantity",
+          "value": "16个",
+          "category": "real_unsupported",
+          "tools": []
+        }
+      ]
+    }
+  ]
+}
