@@ -8,22 +8,37 @@ import re
 import time
 from typing import Any
 
-from prometheus_client import Counter, Gauge, Histogram, generate_latest
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, ProcessCollector, generate_latest
+
+METRICS_REGISTRY = CollectorRegistry()
+ProcessCollector(registry=METRICS_REGISTRY)
 
 HTTP_REQUESTS = Counter(
     "gdjl_http_requests_total", "HTTP requests", ["method", "path", "status"],
+    registry=METRICS_REGISTRY,
 )
 HTTP_LATENCY = Histogram(
     "gdjl_http_request_duration_seconds", "HTTP latency", ["method", "path"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
+    registry=METRICS_REGISTRY,
 )
-MODEL_SLOTS = Gauge("gdjl_model_slots_in_use", "Model slots currently held", ["model"])
+MODEL_SLOTS = Gauge(
+    "gdjl_model_slots_in_use", "Model slots currently held", ["model"],
+    registry=METRICS_REGISTRY,
+)
 MODEL_QUEUE_WAIT = Histogram(
     "gdjl_model_queue_wait_seconds", "Time waiting for a model slot", ["model"],
     buckets=(0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30),
+    registry=METRICS_REGISTRY,
 )
-SCHEDULER_LEADER = Gauge("gdjl_scheduler_leader", "1 if this instance is scheduler leader")
-DB_POOL_CHECKED_OUT = Gauge("gdjl_db_pool_checked_out", "Checked out DB connections")
+SCHEDULER_LEADER = Gauge(
+    "gdjl_scheduler_leader", "1 if this instance is scheduler leader",
+    registry=METRICS_REGISTRY,
+)
+DB_POOL_CHECKED_OUT = Gauge(
+    "gdjl_db_pool_checked_out", "Checked out DB connections",
+    registry=METRICS_REGISTRY,
+)
 
 _ID_RE = re.compile(r"/\d+(?=/|$)")
 _UUID_RE = re.compile(r"/[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}(?=/|$)")
@@ -64,7 +79,7 @@ def render() -> bytes:
         set_db_pool_checked_out(int(engine.pool.checkedout()))
     except Exception:
         pass
-    return generate_latest()
+    return generate_latest(METRICS_REGISTRY)
 
 
 async def refresh_external_gauges() -> None:
