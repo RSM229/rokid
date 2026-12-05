@@ -58,6 +58,10 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(fields["data"]["count"], 18)
         invalid = runtime.knowledge_query("unknown", {}, 10)
         self.assertFalse(invalid["ok"])
+        index = runtime.knowledge_query("template_index", {}, 10)
+        self.assertEqual(index["data"]["count"], 1)
+        self.assertEqual(index["data"]["items"][0]["municipal_total"], 39)
+        self.assertEqual(index["data"]["items"][0]["word_total"], 41)
 
     def test_case_match(self):
         result = runtime.case_match("混凝土施工")

@@ -22,6 +22,7 @@ EXPECTED = {
     "tables": 7,
     "table_rows": 874,
     "approvals": 11,
+    "template_index": 1,
 }
 
 
@@ -36,6 +37,7 @@ def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
     rules = pack.get("rules") or []
     templates = pack.get("templates") or []
     approvals = pack.get("approvals") or []
+    template_index = objects.get("template_index") or []
 
     locator_missing = []
     for kind, items in (("case", cases), ("field", fields), ("ontology", ontology),
@@ -70,7 +72,8 @@ def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
               "graph_edges_semantic": semantic_edges,
               "tables": len(tables),
               "table_rows": sum(len(table.get("rows") or []) for table in tables),
-              "approvals": len(approvals)}
+              "approvals": len(approvals),
+              "template_index": len(template_index)}
     coverage = {
         key: {"expected": expected, "actual": counts[key],
               "ratio": round(min(1.0, counts[key] / expected) if expected else 1.0, 4)}

@@ -25,6 +25,7 @@ def build_pack(p1: dict[str, Any], p15: dict[str, Any], version: str = "2026-12-
             "bindings": objects.get("bindings") or [],
             "graphs": objects.get("graphs") or [],
             "tables": objects.get("tables") or [],
+            "template_index": objects.get("template_index") or [],
         },
         "rules": p15.get("rules") or [],
         "templates": p15.get("templates") or [],

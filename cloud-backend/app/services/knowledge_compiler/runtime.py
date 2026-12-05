@@ -188,6 +188,7 @@ def knowledge_query(kind: str, filters: dict[str, Any] | None = None,
         "ontology": pack.get("objects", {}).get("ontology", []),
         "rules": pack.get("rules", []),
         "templates": pack.get("templates", []),
+        "template_index": pack.get("objects", {}).get("template_index", []),
     }
     if kind not in sources:
         return {"ok": False, "reply": f"不支持的 kind：{kind}；可用 {sorted(sources)}。",

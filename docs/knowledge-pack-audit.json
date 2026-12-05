@@ -1,6 +1,6 @@
 {
-  "pack_hash": "0ef82a001ae790ca",
-  "self_hash": "0ef82a001ae790ca",
+  "pack_hash": "89f620423c8a544a",
+  "self_hash": "89f620423c8a544a",
   "hash_match": true,
   "review": {
     "status": "approved",
@@ -10,7 +10,7 @@
   },
   "review_ok": true,
   "source_hashes": {
-    "p1": "87d757b107af4739865eec58aa843dbf72a93119d5509ba1e0567e1ded585167",
+    "p1": "60895b1b88d9c06c0f619463c8e7e31b9c83e492a3f6faf3330f21b11eec07e0",
     "p15": "fc025260cd985765e056f5a9efe44554714231249a2cfb430ea87355ab9a8766"
   },
   "source_match": true,
@@ -27,7 +27,8 @@
     "graph_edges_semantic": 28,
     "tables": 7,
     "table_rows": 874,
-    "approvals": 11
+    "approvals": 11,
+    "template_index": 1
   },
   "coverage": {
     "cases": {
@@ -73,6 +74,11 @@
     "approvals": {
       "expected": 11,
       "actual": 11,
+      "ratio": 1.0
+    },
+    "template_index": {
+      "expected": 1,
+      "actual": 1,
       "ratio": 1.0
     }
   },

@@ -63,6 +63,7 @@ def main() -> None:
             "graphs": len(objects["graphs"]),
             "tables": len(objects.get("tables") or []),
             "table_rows": sum(len(table.get("rows") or []) for table in (objects.get("tables") or [])),
+            "template_index": len(objects.get("template_index") or []),
         },
         "graphs": [
             {"graph_id": graph["graph_id"], "nodes": len(graph["nodes"]), "edges": len(graph["edges"])}

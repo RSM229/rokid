@@ -332,6 +332,26 @@ def extract_tables(path: Path) -> list[dict[str, Any]]:
     return tables
 
 
+def extract_template_index(path: Path) -> list[dict[str, Any]]:
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    entries = [
+        {"line": index, "text": line.strip()}
+        for index, line in enumerate(lines, 1)
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    text = "\n".join(lines)
+    municipal = re.search(r"合计\s*(\d+)\s*个", text)
+    word = re.search(r"共\s*(\d+)\s*份", text)
+    return [{
+        "index_id": "template_index.municipal",
+        "doc": path.name,
+        "municipal_total": int(municipal.group(1)) if municipal else None,
+        "word_total": int(word.group(1)) if word else None,
+        "entries": entries,
+        "source_locator": {"doc": path.name, "line": 1},
+    }]
+
+
 def extract_all(md_paths: list[Path], xlsx_paths: list[Path], svg_paths: list[Path]) -> dict[str, Any]:
     return {
         "cases": [case for path in md_paths if "旁站" in path.name for case in extract_cases(path)],
@@ -345,4 +365,6 @@ def extract_all(md_paths: list[Path], xlsx_paths: list[Path], svg_paths: list[Pa
         "graphs": [extract_process_graph(path) for path in svg_paths],
         "tables": [table for path in xlsx_paths if "关键字" in path.name or "验收要点" in path.name
                    for table in extract_tables(path)],
+        "template_index": [index for path in md_paths if "统表资料收集清单" in path.name
+                           for index in extract_template_index(path)],
     }
