@@ -89,21 +89,22 @@ class FilesAuthTestCase(unittest.TestCase):
         # 与路由里的函数对象不一致，会落到真实鉴权返回 401。
         import app.main as main_app
 
+        self.app = main_app.app
         F = main_app.files
         L = main_app.ledger
 
-        app.dependency_overrides[F._user_from_file_request] = self._fake_user_from_file_request
+        self.app.dependency_overrides[F._user_from_file_request] = self._fake_user_from_file_request
         # /ledger/download 等其它端点仍依赖 get_current_user，一并打桩。
-        app.dependency_overrides[L.get_current_user] = self._fake_user_from_file_request
+        self.app.dependency_overrides[L.get_current_user] = self._fake_user_from_file_request
         self._patcher = patch.object(F, "can_read_project", self._fake_can_read)
         self._patcher.start()
-        self.client = TestClient(app)
+        self.client = TestClient(self.app)
         self.auth = {"Authorization": "Bearer test"}
         self.query_auth = {"access_token": "test"}
 
     def tearDown(self):
         self._patcher.stop()
-        app.dependency_overrides.clear()
+        self.app.dependency_overrides.clear()
 
     def test_unauthenticated_upload_rejected(self):
         # 🔴 核心回归：以前无 token 直取返回 200 泄露文件
