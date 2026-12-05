@@ -122,10 +122,14 @@
               <text class="run-trace-chevron {{item.progressExpanded ? 'up' : ''}}">›</text>
             </view>
             <view wx:if="{{item.progressExpanded}}" class="run-trace-list">
+              <view wx:if="{{!item.progressEvents.length}}" class="run-trace-empty">本轮没有保存步骤明细</view>
               <view wx:for="{{item.progressEvents}}" wx:for-item="progress" wx:key="eventId" class="run-trace-event {{progress.status}}">
-                <text class="run-trace-event-title">{{progress.title}}</text>
-                <text wx:if="{{progress.detailText}}" class="run-trace-event-detail">{{progress.detailText}}</text>
-                <text class="run-trace-event-time">{{progress.createdAt}}</text>
+                <view class="run-trace-event-mark"></view>
+                <view class="run-trace-event-body">
+                  <text class="run-trace-event-title">{{progress.title}}</text>
+                  <text wx:if="{{progress.detailText}}" class="run-trace-event-detail">{{progress.detailText}}</text>
+                  <text class="run-trace-event-time">{{progress.createdAt}}</text>
+                </view>
               </view>
             </view>
           </view>

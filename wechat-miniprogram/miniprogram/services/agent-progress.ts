@@ -85,13 +85,22 @@ function progressDetailText(detail: unknown): string {
     created_ids: '创建编号', media_id: '资料编号', status: '状态',
     page_count: '页数', candidate_count: '候选事项数', event_count: '事项数',
     item_count: '字段数', duration_ms: '耗时毫秒', file_type: '文件类型',
+    count: '数量', ok: '成功数', tools: '工具', tool_calls: '工具调用',
   }
+  const tools = data.tools
+  if (Array.isArray(tools) && tools.length) {
+    parts.push(`工具：${tools.map(item => String(item)).join('、')}`)
+  }
+  const toolCalls = Number(data.tool_calls || 0)
+  if (toolCalls > 0) parts.push(`工具调用：${toolCalls}`)
   for (const [key, label] of Object.entries(labels)) {
+    if (key === 'tools' || key === 'tool_calls') continue
     if (data[key] == null || data[key] === '') continue
     const value = progressScalar(data[key])
     if (value && !parts.some(part => part.includes(`${label}：`))) parts.push(`${label}：${value}`)
   }
   if (!parts.length) {
+    if (Object.keys(data).every(key => key === 'tool_calls' && !Number(data[key]))) return ''
     const rest = Object.fromEntries(
       Object.entries(data).filter(([key]) => !key.startsWith('chain_')),
     )

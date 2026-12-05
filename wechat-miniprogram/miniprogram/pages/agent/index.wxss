@@ -699,11 +699,18 @@
 .run-trace-chevron { flex: none; color: #a8b2c1; font-size: 26rpx; line-height: 1; transition: transform 0.18s ease; }
 .run-trace-chevron.up { transform: rotate(-90deg); }
 .run-trace-list { margin: 10rpx 0 0 44rpx; padding-left: 12rpx; border-left: 2rpx solid rgba(17,19,26,0.08); }
-.run-trace-event { display: flex; flex-direction: column; gap: 2rpx; padding: 8rpx 0; }
+.run-trace-event { display: flex; gap: 10rpx; padding: 8rpx 0; }
+.run-trace-event-mark { flex: none; width: 12rpx; height: 12rpx; margin-top: 10rpx; border-radius: 50%; background: #c6cdd3; }
+.run-trace-event.running .run-trace-event-mark { background: var(--link, #0a84ff); }
+.run-trace-event.completed .run-trace-event-mark { background: #1f8a63; }
+.run-trace-event.failed .run-trace-event-mark { background: #c54d4d; }
+.run-trace-event.waiting .run-trace-event-mark { background: #c58a35; }
+.run-trace-event-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rpx; }
 .run-trace-event-title { font-size: 22rpx; line-height: 1.5; color: var(--ink-2, #354651); }
 .run-trace-event.completed .run-trace-event-title { color: var(--ink-3, #65737d); }
 .run-trace-event-detail { font-size: 20rpx; line-height: 1.5; color: var(--ink-3, #8a94a6); white-space: pre-wrap; word-break: break-word; }
 .run-trace-event-time { font-size: 20rpx; line-height: 1.5; color: #a8b2c1; }
+.run-trace-empty { padding: 8rpx 0; font-size: 20rpx; line-height: 1.5; color: var(--ink-3, #8a94a6); }
 @keyframes run-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* 气泡下方 meta 行：时间戳在左 + 复制图标（双框剪贴板），模仿类 Discord 消息格式（2026-11-03） */
