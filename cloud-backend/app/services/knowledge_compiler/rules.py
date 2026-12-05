@@ -61,6 +61,17 @@ def _split(text: str) -> list[str]:
 
 def compile_rules(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rules: list[dict[str, Any]] = []
+    used_ids: set[str] = set()
+
+    def unique(rule_id: str) -> str:
+        candidate = rule_id
+        suffix = 1
+        while candidate in used_ids:
+            suffix += 1
+            candidate = f"{rule_id}.{suffix}"
+        used_ids.add(candidate)
+        return candidate
+
     for index, item in enumerate(candidates, 1):
         text = item.get("text") or ""
         section = item.get("section") or ""
@@ -68,34 +79,34 @@ def compile_rules(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         cells = _split(text)
         if section.startswith("一、") and len(cells) >= 4:
             rules.append(_rule(
-                f"rule.generation.{index:02d}", "generation",
+                unique(f"rule.generation.{index:02d}"), "generation",
                 {"record_type": cells[0]},
                 {"action": "generate", "trigger": cells[1], "merge": cells[2], "output": cells[3]},
                 locator,
             ))
         elif section.startswith("二、") and len(cells) >= 3:
             rules.append(_rule(
-                f"rule.template_select.{index:02d}", "template_select",
+                unique(f"rule.template_select.{index:02d}"), "template_select",
                 {"project_type": "市政", "record_type": cells[0]},
                 {"action": "select_template", "form_no": cells[1].split("《")[0].strip() or None},
                 locator,
             ))
             rules.append(_rule(
-                f"rule.template_select.{index:02d}.building", "template_select",
+                unique(f"rule.template_select.{index:02d}.building"), "template_select",
                 {"project_type": "房建", "record_type": cells[0]},
                 {"action": "select_template", "form_no": cells[2].split("《")[0].strip() or None},
                 locator,
             ))
         elif section.startswith("三、") and len(cells) >= 2:
             rules.append(_rule(
-                f"rule.template_path.{index:02d}", "template_path",
+                unique(f"rule.template_path.{index:02d}"), "template_path",
                 {"record_type_in": [part.strip() for part in cells[0].split("、")]},
                 {"action": "template_path", "path": cells[1]},
                 locator,
             ))
         elif section.startswith("四、") and len(cells) >= 2:
             rules.append(_rule(
-                f"rule.naming.{index:02d}", "naming",
+                unique(f"rule.naming.{index:02d}"), "naming",
                 {"record_type": cells[0]},
                 {"action": "naming", "pattern": " | ".join(cells[1:])},
                 locator,
@@ -103,14 +114,14 @@ def compile_rules(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         elif section.startswith("五、") and item.get("row_kind") == "numbered":
             if "问题栏只写" in text:
                 rules.append(_rule(
-                    "rule.content.problem_format", "problem_format",
+                    unique("rule.content.problem_format"), "problem_format",
                     {"record_type_in": RECORD_ALIASES},
                     {"action": "require_problem_format", "regex": r"问题：.+处理情况："},
                     locator,
                 ))
             elif "危大巡视表逐项" in text:
                 rules.append(_rule(
-                    "rule.content.hazard_checkbox", "hazard_checkbox",
+                    unique("rule.content.hazard_checkbox"), "hazard_checkbox",
                     {"record_type": "危大巡视"},
                     {"action": "require_fact_before_check", "values": ["符合", "不符合"]},
                     locator,
@@ -127,14 +138,14 @@ def compile_rules(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 group = next((name for name, words in PATTERN_GROUPS.items() if any(word in text for word in words)), None)
                 if group:
                     rules.append(_rule(
-                        f"rule.content.forbid.{group}", "forbid",
+                        unique(f"rule.content.forbid.{group}"), "forbid",
                         {"record_type_in": RECORD_ALIASES},
                         {"action": "forbid_patterns", "patterns": PATTERN_GROUPS[group]},
                         locator,
                     ))
                 else:
                     rules.append(_rule(
-                        f"rule.content.principle.{index:02d}", "principle",
+                        unique(f"rule.content.principle.{index:02d}"), "principle",
                         {}, {"action": "note", "text": text}, locator,
                     ))
     return rules

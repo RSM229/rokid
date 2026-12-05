@@ -34,7 +34,11 @@ def compile_templates(bindings: list[dict[str, Any]]) -> dict[str, Any]:
             "heading": heading,
             "bindings": [],
             "cells": {},
+            "source_locator": binding.get("source_locator"),
+            "source_locators": [],
         })
+        if binding.get("source_locator"):
+            template["source_locators"].append(binding["source_locator"])
         template["bindings"].append(binding)
         cell = f"{binding['row']},{binding['col']}"
         previous = template["cells"].get(cell)

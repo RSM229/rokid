@@ -1,0 +1,52 @@
+{
+  "pack_hash": "c75aafe5c9c1beee",
+  "counts": {
+    "cases": 19,
+    "fields": 125,
+    "ontology": 8,
+    "bindings": 41,
+    "template_examples": 3,
+    "rules": 32,
+    "templates": 10,
+    "graph_nodes": 41,
+    "graph_edges": 28,
+    "graph_edges_semantic": 28
+  },
+  "coverage": {
+    "cases": {
+      "expected": 19,
+      "actual": 19,
+      "ratio": 1.0
+    },
+    "fields": {
+      "expected": 125,
+      "actual": 125,
+      "ratio": 1.0
+    },
+    "ontology": {
+      "expected": 8,
+      "actual": 8,
+      "ratio": 1.0
+    },
+    "bindings": {
+      "expected": 41,
+      "actual": 41,
+      "ratio": 1.0
+    },
+    "graph_nodes": {
+      "expected": 41,
+      "actual": 41,
+      "ratio": 1.0
+    },
+    "graph_edges": {
+      "expected": 28,
+      "actual": 28,
+      "ratio": 1.0
+    }
+  },
+  "locator_missing": [],
+  "duplicate_ids": [],
+  "rule_conflicts": [],
+  "template_conflicts": [],
+  "status": "pass"
+}

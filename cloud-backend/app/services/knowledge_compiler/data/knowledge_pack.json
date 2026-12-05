@@ -4321,7 +4321,7 @@
       }
     },
     {
-      "rule_id": "rule.content.forbid.系统事项",
+      "rule_id": "rule.content.forbid.系统事项.2",
       "kind": "forbid",
       "when": {
         "record_type_in": [
@@ -4850,6 +4850,68 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 53
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 53
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 54
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 55
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 56
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 57
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 58
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 65
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 66
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 67
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 68
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 69
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 70
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 71
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 72
+        }
+      ],
       "binding_count": 14
     },
     {
@@ -5120,6 +5182,52 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 82
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 82
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 83
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 84
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 85
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 91
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 92
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 93
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 94
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 95
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 96
+        }
+      ],
       "binding_count": 10
     },
     {
@@ -5390,6 +5498,52 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 106
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 106
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 107
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 108
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 109
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 110
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 111
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 112
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 113
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 114
+        },
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 115
+        }
+      ],
       "binding_count": 10
     },
     {
@@ -5426,6 +5580,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 147
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 147
+        }
+      ],
       "binding_count": 1
     },
     {
@@ -5462,6 +5626,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 148
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 148
+        }
+      ],
       "binding_count": 1
     },
     {
@@ -5498,6 +5672,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 149
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 149
+        }
+      ],
       "binding_count": 1
     },
     {
@@ -5534,6 +5718,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 150
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 150
+        }
+      ],
       "binding_count": 1
     },
     {
@@ -5570,6 +5764,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 151
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 151
+        }
+      ],
       "binding_count": 1
     },
     {
@@ -5606,6 +5810,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 152
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 152
+        }
+      ],
       "binding_count": 1
     },
     {
@@ -5642,6 +5856,16 @@
           }
         }
       },
+      "source_locator": {
+        "doc": "每日资料生成_填表映射.md",
+        "line": 153
+      },
+      "source_locators": [
+        {
+          "doc": "每日资料生成_填表映射.md",
+          "line": 153
+        }
+      ],
       "binding_count": 1
     }
   ],
@@ -5649,5 +5873,5 @@
     "p1": "",
     "p15": ""
   },
-  "hash": "8f40024498663d19"
+  "hash": "c75aafe5c9c1beee"
 }
