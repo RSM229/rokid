@@ -3728,6 +3728,7 @@ async def agent_runtime_chat(
         attachment_ids=req.attachment_ids, mentions=req.mentions,
         material=req.material, prefill=req.prefill, form_values=req.form_values,
         provider=req.provider, model=req.model,
+        request_id=req.request_id,
     )
     try:
         await agent_tools.record_conversation_projection(
@@ -3789,6 +3790,7 @@ async def agent_runtime_chat_stream(
                 material=req.material, prefill=req.prefill, form_values=req.form_values,
                 provider=req.provider,
                 model=req.model, stream=True, emit=emit,
+                request_id=req.request_id,
             )
             try:
                 await agent_tools.record_conversation_projection(

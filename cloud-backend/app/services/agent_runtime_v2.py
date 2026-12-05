@@ -665,6 +665,7 @@ async def _stream_message(
     网关负责把 tool_call 分片拼完整（step5）；这里只做累积与回调，不解析参数。
     """
     parts: list[str] = []
+    reasoning_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
     async for event in model_gateway.stream_chat_completion(
         messages, temperature=0.2, provider=provider, model=model,
@@ -672,13 +673,17 @@ async def _stream_message(
     ):
         kind = event.get("type")
         if kind == "reasoning" and event.get("text"):
+            reasoning_parts.append(str(event["text"]))
             await _safe_emit(emit, {"type": "reasoning", "text": event["text"]})
         elif kind == "content" and event.get("text"):
             parts.append(event["text"])
             await _safe_emit(emit, {"type": "answer", "text": event["text"]})
         elif kind == "tool_calls":
             tool_calls = list(event.get("tool_calls") or [])
-    return {"role": "assistant", "content": "".join(parts), "tool_calls": tool_calls}
+    message = {"role": "assistant", "content": "".join(parts), "tool_calls": tool_calls}
+    if reasoning_parts:
+        message["reasoning_content"] = "".join(reasoning_parts)
+    return message
 
 
 async def run(
@@ -698,10 +703,26 @@ async def run(
     model: str | None = None,
     stream: bool = False,
     emit: Any | None = None,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
     message = str(message or "").strip()
     if not message:
         return {"kind": "chat", "reply": "请先说一句要做什么。", "cards": [], "actions": []}
+
+    async def progress(stage: str, status: str, title: str,
+                       detail: dict[str, Any] | None = None) -> None:
+        if not request_id:
+            return
+        try:
+            from app.services import agent_runtime as progress_runtime
+
+            await progress_runtime.append_progress_event(
+                request_id=request_id, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, stage=stage, status=status,
+                title=title, detail=detail or {},
+            )
+        except Exception:
+            logger.warning("runtime progress 写入失败，本轮继续", exc_info=True)
 
     mcp_schemas: list[dict[str, Any]] = []
     try:
@@ -813,6 +834,9 @@ async def run(
     try:
         while True:
             step += 1
+            await progress(f"step_{step}", "running",
+                           f"第 {step} 步：模型正在判断下一步",
+                           {"tool_calls": tool_calls_total})
             elapsed = time.monotonic() - started
             if tool_calls_total >= MAX_TOOL_CALLS or elapsed > MAX_WALL_SECONDS:
                 await agent_session_events.append_event(
@@ -891,6 +915,11 @@ async def run(
                 calls = [call]
                 last_message = {"content": "", "tool_calls": calls}
             tool_calls = last_message.get("tool_calls") or []
+            if tool_calls:
+                names = [str(((call.get("function") or {}).get("name") or "")) for call in tool_calls]
+                await progress(f"step_{step}", "completed",
+                               f"第 {step} 步：模型选择 {len(names)} 个工具",
+                               {"tools": names})
             if not tool_calls:
                 parsed_calls, cleaned = _parse_text_tool_calls(
                     str(last_message.get("content") or "")
@@ -914,6 +943,8 @@ async def run(
                 "role": "assistant",
                 "content": last_message.get("content") or "",
                 "tool_calls": tool_calls,
+                **({"reasoning_content": last_message["reasoning_content"]}
+                   if last_message.get("reasoning_content") else {}),
             })
             for call in tool_calls:
                 function = call.get("function") or {}
@@ -930,7 +961,15 @@ async def run(
                     )
                 signatures.add(signature)
                 tool_calls_total += 1
+            await progress(f"tools_{step}", "running",
+                           "正在执行工具：" + "、".join(
+                               str(((call.get("function") or {}).get("name") or "")) for call in tool_calls),
+                           {"tools": [str(((call.get("function") or {}).get("name") or "")) for call in tool_calls]})
             results = await _execute_calls(ctx, tool_calls)
+            await progress(f"tools_{step}",
+                           "completed" if all(isinstance(item, dict) and item.get("ok") for item in results) else "failed",
+                           f"第 {step} 步：工具结果已返回",
+                           {"count": len(results), "ok": sum(1 for item in results if isinstance(item, dict) and item.get("ok"))})
             terminals: list[dict[str, Any]] = []
             for call, result in zip(tool_calls, results):
                 function = call.get("function") or {}
