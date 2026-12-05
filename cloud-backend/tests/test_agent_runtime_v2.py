@@ -555,10 +555,12 @@ class RuntimeV2Test(unittest.TestCase):
 
             agent_context_budget.default_budget = lambda: budget
             agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            runtime_meta = {}
             try:
                 await agent_runtime_v2.run(
                     db, user=user, project=None, project_id=16,
                     conversation_id=conversation_id, message="继续", attachment_ids=[],
+                    runtime_meta=runtime_meta,
                 )
             finally:
                 agent_context_budget.default_budget = original_budget
@@ -567,6 +569,8 @@ class RuntimeV2Test(unittest.TestCase):
                 db, user_id=7, project_id=16, conversation_id=conversation_id,
             )
             self.assertEqual(len([event for event in events if event.type == "session/compact"]), 1)
+            self.assertTrue(runtime_meta["run_meta"]["compacted"])
+            self.assertEqual(runtime_meta["run_meta"]["context_window"], 4000)
             self.assertLess(
                 sum(len(str((event.data_json or {}).get("text", ""))) for event in events
                     if event.type == "user/message"),

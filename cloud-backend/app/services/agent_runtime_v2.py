@@ -740,6 +740,10 @@ async def run(
     )
     context_budget = None
     context_budget_module = None
+    compacted = False
+    compaction_count = 0
+    compact_before = 0
+    compact_after = 0
     try:
         from app.services import agent_context_budget as _context_budget_module
 
@@ -798,6 +802,8 @@ async def run(
                     for item in surface if int(item["seq"]) in set(retained_seqs)
                 )
             )
+            compact_before = token_before
+            compact_after = token_after
             shadowed = await agent_session_events.compact_session(
                 db, user_id=int(user.id), project_id=project_id,
                 conversation_id=conversation_id, summary=checkpoint.text,
@@ -820,6 +826,18 @@ async def run(
                 retained_seqs=[], model=model or "",
             )
         if shadowed:
+            compacted = True
+            compaction_count += 1
+            await progress(
+                "context_compact", "completed",
+                f"上下文已压缩：{compact_before}→{compact_after} tokens",
+                {
+                    "shadowed": shadowed,
+                    "token_before": compact_before,
+                    "token_after": compact_after,
+                    "retained": len(retained_seqs) if 'retained_seqs' in locals() else 0,
+                },
+            )
             prior_events = await agent_session_events.load_events(
                 db, user_id=int(user.id), project_id=project_id,
                 conversation_id=conversation_id,
@@ -931,14 +949,18 @@ async def run(
                 "model": usage_model,
                 "source": "provider",
             }
+        window = context_budget.context_window if context_budget is not None else None
+        ratio = (last_prompt_tokens / window) if window and last_prompt_tokens else None
         runtime_meta["usage"] = usage
         runtime_meta["run_meta"] = {
             "steps": step,
             "tool_calls": tool_calls_total,
             "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
             "context_tokens": last_prompt_tokens,
-            "context_window": None,
-            "context_ratio": None,
+            "context_window": window,
+            "context_ratio": round(ratio, 4) if ratio is not None else None,
+            "compacted": compacted,
+            "compaction_count": compaction_count,
         }
 
     # DSH next-step 收件箱：工具结果可带 contexts，下一步模型前注入。

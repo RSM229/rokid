@@ -77,6 +77,11 @@ function progressMetricsText(message: Message): string {
   }
   if (meta?.context_tokens) parts.push(`上下文 ${formatTokenCount(meta.context_tokens)} tok`)
   if (meta?.context_ratio != null) parts.push(`占 ${Math.round(meta.context_ratio * 100)}%`)
+  if (meta?.compacted) {
+    parts.push(meta.compaction_count && meta.compaction_count > 1
+      ? `已压缩 ${meta.compaction_count} 次`
+      : '已压缩')
+  }
   return parts.join(' · ')
 }
 
@@ -338,6 +343,8 @@ interface AgentRunMeta {
   context_tokens: number
   context_window: number | null
   context_ratio: number | null
+  compacted?: boolean
+  compaction_count?: number
 }
 
 interface AgentChatResponse {

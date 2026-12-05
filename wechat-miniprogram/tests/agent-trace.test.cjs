@@ -31,6 +31,8 @@ test('trace metrics only show reported cache and real context', () => {
   assert.match(page, /usage\?\.cache_reported && usage\.cache_ratio != null/)
   assert.match(page, /meta\?\.context_tokens/)
   assert.match(page, /meta\?\.context_ratio != null/)
+  assert.match(page, /meta\?\.compacted/)
+  assert.match(page, /已压缩/)
   assert.match(page, /prompt_tokens_total/)
   assert.match(page, /context_tokens/)
 })
