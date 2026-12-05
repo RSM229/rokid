@@ -13,3 +13,18 @@ scrape_configs:
           - rokid_glass-backend-1:8000
           - rokid_glass-backend-2:8000
           - rokid_glass-backend-3:8000
+
+  - job_name: node
+    static_configs:
+      - targets:
+          - rokid-node-exporter:9100
+
+  - job_name: nginx
+    static_configs:
+      - targets:
+          - rokid-nginx-exporter:9113
+
+  - job_name: mysql
+    static_configs:
+      - targets:
+          - rokid-mysqld-exporter:9104
