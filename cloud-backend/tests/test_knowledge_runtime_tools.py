@@ -95,6 +95,16 @@ class RuntimeTest(unittest.TestCase):
                                "fields": {"witness_record": {"acceptance_result": "待定（检测结果未出）"}}}]}
         self.assertIn("witness_conclusion_pending",
                       [item["type"] for item in runtime.validate_plan(witness)])
+        required = {"events": [{"id": "e1", "record_type": "旁站记录", "content": "施工",
+                                "fields": {"gd_b_212_pangzhan": {"section": "k10"}}}]}
+        issues = runtime.validate_plan(required)
+        self.assertTrue(any(item["type"] == "missing_required_field" and item["severity"] == "error"
+                            for item in issues))
+        acceptance = {"events": [{"id": "e1", "record_type": "验收记录", "content": "验收",
+                                  "fields": {"acceptance_record": {"section": "k10"}}}]}
+        issues = runtime.validate_plan(acceptance)
+        self.assertFalse([item for item in issues
+                          if item["type"] == "missing_required_field" and item["severity"] == "error"])
 
     def test_validate_draft_problem_format(self):
         result = runtime.validate_draft("巡视记录", {}, "问题：积水")

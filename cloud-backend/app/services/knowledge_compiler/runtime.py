@@ -236,6 +236,37 @@ def case_match(process: str = "", record_type: str = "", text: str = "",
     }
 
 
+def _required_issues(event: dict[str, Any], record: str,
+                     pack: dict[str, Any]) -> list[dict[str, Any]]:
+    from app.services import record_field_spec
+
+    fields_obj = event.get("fields") or {}
+    if not isinstance(fields_obj, dict) or not fields_obj:
+        return []
+    form = str(next(iter(fields_obj.keys())) or "")
+    required = record_field_spec.required_ask_fields(form)
+    if not required:
+        return []
+    flattened: dict[str, Any] = {}
+    for form_fields in fields_obj.values():
+        if isinstance(form_fields, dict):
+            flattened.update(form_fields)
+    for key in ("section", "content", "problems", "treatment"):
+        if event.get(key) and key not in flattened:
+            flattened[key] = event.get(key)
+    missing = [field for field in required if field.get("key") not in flattened]
+    if not missing:
+        return []
+    p1_labels = {field.get("label") for field in pack.get("objects", {}).get("fields", [])
+                 if field.get("record_type") == record}
+    sys_labels = [str(field.get("label")) for field in record_field_spec.fields_of(form) if field.get("label")]
+    overlap = (sum(1 for label in sys_labels if label in p1_labels) / len(sys_labels)) if sys_labels else 0.0
+    severity = "error" if overlap >= 0.8 and len(sys_labels) >= 5 else "warning"
+    return [{"type": "missing_required_field", "severity": severity, "event": event.get("id"),
+             "form": form, "overlap": round(overlap, 3),
+             "missing": [field.get("label") for field in missing][:8]}]
+
+
 def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """生成前硬门禁：模板存在 + 内容约束；不校验 form key 必填映射。"""
     pack = pack or load_pack()
@@ -265,6 +296,7 @@ def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> l
             if not conclusion or any(token in conclusion for token in pending_tokens):
                 issues.append({"type": "witness_conclusion_pending", "severity": "error",
                                "event": event.get("id"), "value": conclusion})
+        issues.extend(_required_issues(event, record, pack))
     return issues
 
 def text_search(query: str, limit: int = 10, pack: dict[str, Any] | None = None) -> dict[str, Any]:
