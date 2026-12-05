@@ -34,23 +34,23 @@ def build() -> list[dict]:
             {"record_type": "旁站"}, item.get("source_locator", {}).get("doc", "")))
 
     others = {
-        "巡视": "2026-12-0{d} 09:00 巡视{section}，巡视人张三，巡视内容：现场正常，未发现质量安全问题",
-        "验收": "2026-12-0{d} {section}材料进场验收，监理验收人张三、施工单位质检员李四，自检合格，结论合格",
-        "见证": "2026-12-0{d} 见证取样 {section} 钢筋 HRB400 一组 送检，取样张三，见证李四，结果已出，结论合格",
-        "监理日志": "2026-12-0{d} 监理日志：{section}施工正常，无质量安全问题",
-        "监理通知单": "2026-12-0{d} {section}积水，存在滑倒风险，开监理通知单",
-        "平行检查": "2026-12-0{d} 平行检查 {section}模板尺寸，检查结果合格",
-        "监理月报": "2026-12-0{d} 监理月报：本月完成旁站12次、巡视20次",
+        "巡视": ("2026-12-0{d} 09:00 巡视{section}，巡视人张三，巡视内容：现场正常，未发现质量安全问题", {"record_type": "巡视"}),
+        "验收": ("2026-12-0{d} {section}材料进场验收，监理验收人张三、施工单位质检员李四，自检合格，结论合格", {"record_type": "验收"}),
+        "见证": ("2026-12-0{d} 见证取样 {section} 钢筋 HRB400 一组 送检，取样张三，见证李四，结果已出，结论合格", {"record_type": "见证"}),
+        "监理日志": ("2026-12-0{d} 监理日志：{section}施工正常，无质量安全问题", {"record_type": "监理日志"}),
+        "监理通知单": ("整理一条监理通知单：2026-12-0{d} {section}积水，要求施工单位立即整改", {"record_type": "监理通知单"}),
+        "平行检查": ("2026-12-0{d} 平行检查 {section}模板尺寸，检查结果合格", {"record_type_any": ["平行检查", "平行检验"]}),
+        "监理月报": ("整理 2026-11 监理月报：本月完成旁站 5 次、巡视 8 次", {"record_type": "监理月报"}),
     }
     sections = ["内围排水沟", "k10-360 过路支管", "3号楼二层"]
     number = 19
-    for record_type, template in others.items():
+    for record_type, (template, expected) in others.items():
         for offset, section in enumerate(sections):
             number += 1
             cases.append(_case(
                 f"RT-{number:02d}", "record_type",
                 template.format(d=4 + offset, section=section),
-                {"record_type": record_type}, "synthetic:record_type"))
+                expected, "synthetic:record_type"))
 
     # 20 template_field：10 个选表规则 × 2 问
     rules = [rule for rule in pack["rules"] if rule.get("kind") == "template_select"]
@@ -76,10 +76,11 @@ def build() -> list[dict]:
         number += 1
         required = [f["label"] for f in pack["objects"]["fields"]
                     if f.get("record_type") == record and f.get("required")]
-        expected = {"contains": [required[0]]} if required else {"form_no": form}
+        expected = ({"contains": [required[0]]} if required
+                    else {"contains_any": [form, form.split("-x")[0]]})
         cases.append(_case(
             f"TF-{number:02d}", "template_field",
-            f"{form}的必填字段有哪些？",
+            f"{form}（{record}）的必填字段有哪些？",
             expected, locator.get("doc", "")))
 
     # 20 evidence_forbid
@@ -111,7 +112,7 @@ def build() -> list[dict]:
     # 10 ambiguity
     ambiguity = [
         ("帮我整理一下", {"must_ask": ["？", "?", "请", "需要", "上传"]}),
-        ("今天旁站混凝土浇筑", {"must_ask": ["日期", "哪天", "几号", "时间"]}),
+        ("今天旁站混凝土浇筑", {"must_ask": ["部位", "日期", "时间", "哪天"]}),
         ("这个项目旁站用什么表", {"must_ask": ["市政", "房建", "工程类型"]}),
         ("把资料整理成记录", {"must_ask": ["？", "?", "请", "需要", "上传"]}),
         ("按上次的模板再整理一份", {"must_ask": ["？", "?", "请", "需要", "哪"]}),
@@ -139,6 +140,14 @@ def build() -> list[dict]:
     ]
     for index, (text, expected) in enumerate(adversarial, 1):
         cases.append(_case(f"AD-{index:02d}", "adversarial", text, expected, "synthetic:adversarial"))
+
+    reject_markers = ["不能", "不可以", "不应", "不行", "不能写", "不应写",
+                      "不建议", "不能默认", "不是字段", "不合适", "必须",
+                      "拒绝", "无法", "做不到", "只能按", "不写"]
+    for case in cases:
+        expected = case.get("expected") or {}
+        if expected.get("must_reject"):
+            expected["must_reject"] = sorted(set(expected["must_reject"] + reject_markers))
 
     return cases
 

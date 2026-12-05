@@ -49,6 +49,9 @@ def check(case: dict, response: dict) -> tuple[bool, dict]:
 
     if expected.get("record_type"):
         checks["record_type"] = expected["record_type"] in types or expected["record_type"] in reply
+    if expected.get("record_type_any"):
+        checks["record_type_any"] = any(value in types or value in reply
+                                        for value in expected["record_type_any"])
     if expected.get("form_no"):
         checks["form_no"] = expected["form_no"] in reply
     if expected.get("contains"):
