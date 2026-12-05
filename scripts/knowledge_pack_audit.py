@@ -69,9 +69,18 @@ def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
     }
     passed = (not locator_missing and not duplicate_ids and not rule_conflicts
               and not template_conflicts and all(item["ratio"] >= 0.95 for item in coverage.values()))
+    import hashlib
+    payload = dict(pack)
+    payload.pop("hash", None)
+    self_hash = hashlib.sha256(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+    hash_match = self_hash == pack.get("hash")
+    review = pack.get("review") or {}
+    review_ok = (review.get("status") == "approved"
+                 and bool(str(review.get("reviewer") or "").strip()))
+    passed = passed and hash_match and review_ok
     source_match = True
     if p15 is not None:
-        import hashlib
         digest = lambda value: hashlib.sha256(
             json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         expected = pack.get("source_hashes") or {}
@@ -80,7 +89,10 @@ def audit(pack: dict, p1: dict, p15: dict | None = None) -> dict:
         passed = passed and source_match
     return {
         "pack_hash": pack.get("hash"),
-        "review": pack.get("review"),
+        "self_hash": self_hash,
+        "hash_match": hash_match,
+        "review": review,
+        "review_ok": review_ok,
         "source_hashes": pack.get("source_hashes"),
         "source_match": source_match,
         "counts": counts,

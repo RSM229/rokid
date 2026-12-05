@@ -5875,8 +5875,9 @@
   },
   "review": {
     "status": "approved",
-    "reviewer": "automated-audit",
+    "review_mode": "automated-audit",
+    "reviewer": "agent-dev-automated",
     "reviewed_at": "2026-12-05.1"
   },
-  "hash": "97fc62af329b9c72"
+  "hash": "340e7adec9c7b46f"
 }

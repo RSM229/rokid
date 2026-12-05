@@ -238,6 +238,15 @@ class KnowledgeCompilerTest(unittest.TestCase):
         pack = compile_templates(bindings)
         self.assertEqual(len(pack["conflicts"]), 1)
 
+    def test_pack_requires_reviewer(self):
+        from app.services.knowledge_compiler.pack import build_pack
+        with self.assertRaises(ValueError):
+            build_pack({"objects": {}}, {}, reviewer="")
+        pack = build_pack({"objects": {}}, {}, reviewer="agent-test")
+        self.assertEqual(pack["review"]["reviewer"], "agent-test")
+        self.assertTrue(pack["hash"])
+        self.assertTrue(pack["source_hashes"]["p1"])
+
     def test_write_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.md"

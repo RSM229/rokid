@@ -1,10 +1,14 @@
 {
-  "pack_hash": "97fc62af329b9c72",
+  "pack_hash": "340e7adec9c7b46f",
+  "self_hash": "340e7adec9c7b46f",
+  "hash_match": true,
   "review": {
     "status": "approved",
-    "reviewer": "automated-audit",
+    "review_mode": "automated-audit",
+    "reviewer": "agent-dev-automated",
     "reviewed_at": "2026-12-05.1"
   },
+  "review_ok": true,
   "source_hashes": {
     "p1": "1c3d967807323b473687e8c73a325bed9c9d7ae571e088e7a2914184cd0d52c3",
     "p15": "cd1dd525e7c5c4326b19d9e8197291206c3d9521a52ed2c4f534a3dc5f2a69eb"
