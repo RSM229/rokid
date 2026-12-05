@@ -2,6 +2,7 @@
 import logging
 import os
 import asyncio
+import socket
 import uuid
 from contextlib import suppress
 from contextlib import asynccontextmanager
@@ -9,14 +10,14 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import (
     settings,
     get_cors_origins,
     check_production_security,
-    check_critical_security,
-)
+    check_critical_security,)
 from app.routers import auth, hazard, document, knowledge, ledger, watermark, simulator, local_ai
 from app.routers import work_record, task, collaboration, knowledge_graph, project
 from app.routers import media, miniprogram_auth
@@ -39,6 +40,7 @@ from app.routers import image_archive
 from app.services.period_report_service import daily_report_worker
 from app.services.daily_diary_service import diary_report_worker
 from app.services.quality_guard import quality_guard_worker
+from app.services import metrics
 from app.db import close_db, ensure_agent_history_schema, init_db
 
 # 项目原先没有任何 logging 配置：root logger 无 handler，于是所有 logger.info
@@ -54,7 +56,7 @@ _LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 _logs_dir = Path(os.getenv("LOG_DIR", str(Path(os.getenv("EXPORT_DIR", "./exports")).parent / "logs")))
 _logs_dir.mkdir(parents=True, exist_ok=True)
 _file_handler = RotatingFileHandler(
-    _logs_dir / "app.log",
+    _logs_dir / f"app-{socket.gethostname()}-{os.getpid()}.log",
     maxBytes=int(os.getenv("LOG_MAX_BYTES", str(10 * 1024 * 1024))),  # 10MB
     backupCount=int(os.getenv("LOG_BACKUP_COUNT", "10")),
     encoding="utf-8",
@@ -159,6 +161,7 @@ async def lifespan(app: FastAPI):
         if settings.diary_doc_auto:
             scheduler_tasks.append(asyncio.create_task(diary_report_worker()))
         scheduler_tasks.append(asyncio.create_task(quality_guard_worker()))
+        metrics.set_scheduler_leader(True)
         logger.info("[调度] 本实例成为 leader，启动后台任务")
 
     async def stop_schedulers() -> None:
@@ -167,6 +170,7 @@ async def lifespan(app: FastAPI):
             with suppress(asyncio.CancelledError):
                 await task
         scheduler_tasks.clear()
+        metrics.set_scheduler_leader(False)
 
     async def scheduler_controller() -> None:
         nonlocal scheduler_client
@@ -400,6 +404,59 @@ app.include_router(
 app.include_router(files.router)
 
 
+@app.middleware("http")
+async def metrics_middleware(request, call_next):
+    started = metrics.timer()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        metrics.observe_http(
+            request.method, request.url.path, status, metrics.timer() - started,
+        )
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "gdjl-cloud-backend"}
+
+
+@app.get("/health/live")
+async def health_live():
+    return {"status": "alive", "service": "gdjl-cloud-backend"}
+
+
+@app.get("/health/ready")
+async def health_ready():
+    try:
+        from sqlalchemy import text
+
+        from app.db import async_session
+
+        async with async_session() as db:
+            await db.scalar(text("SELECT 1"))
+        redis_url = str(getattr(settings, "redis_url", "") or "")
+        if redis_url:
+            import redis.asyncio as redis_asyncio
+
+            client = redis_asyncio.from_url(
+                redis_url, socket_connect_timeout=2, socket_timeout=2,
+            )
+            try:
+                await client.ping()
+            finally:
+                await client.aclose()
+        return {"status": "ready", "service": "gdjl-cloud-backend"}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("readiness check failed", exc_info=True)
+        return JSONResponse(
+            {"status": "not_ready", "error": type(exc).__name__},
+            status_code=503,
+        )
+
+
+@app.get("/metrics")
+async def metrics_endpoint():
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")

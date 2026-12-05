@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: gdjl-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - rokid_glass-backend-1:8000
+          - rokid_glass-backend-2:8000
