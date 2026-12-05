@@ -58,3 +58,11 @@ groups:
           severity: warning
         annotations:
           summary: "GDJL DB pool checked out > 20"
+
+      - alert: GdjlBackupStale
+        expr: time() - gdjl_backup_last_success_timestamp_seconds > 90000
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GDJL MySQL backup older than 25h"

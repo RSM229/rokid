@@ -18,4 +18,10 @@ gzip -t "$OUT"
 SIZE="$(du -h "$OUT" | cut -f1)"
 echo "[backup] $OUT $SIZE"
 
+METRIC_DIR="${METRIC_DIR:-$(dirname "$BACKUP_DIR")/var/node-exporter-textfile}"
+mkdir -p "$METRIC_DIR"
+TMP="$METRIC_DIR/gdjl_backup.prom.tmp"
+printf '# HELP gdjl_backup_last_success_timestamp_seconds Last successful MySQL backup\n# TYPE gdjl_backup_last_success_timestamp_seconds gauge\ngdjl_backup_last_success_timestamp_seconds %s\n' "$(date +%s)" > "$TMP"
+mv "$TMP" "$METRIC_DIR/gdjl_backup.prom"
+
 find "$BACKUP_DIR" -name 'gdjl-*.sql.gz' -type f -mtime "+$RETAIN_DAYS" -print -delete
