@@ -1,0 +1,14 @@
+{
+  "n": 100,
+  "layers": {
+    "record_type": 40,
+    "template_field": 20,
+    "evidence_forbid": 20,
+    "ambiguity": 10,
+    "adversarial": 10
+  },
+  "frozen_hash": "820d5e59af6566eb",
+  "synthetic": true,
+  "reviewers": [],
+  "note": "合成集，未双人复核；不得当作真实业务分布"
+}

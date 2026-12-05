@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import time
 import urllib.request
 from collections import Counter, defaultdict
@@ -66,7 +68,18 @@ def check(case: dict, response: dict) -> tuple[bool, dict]:
         "plan_events": len(events),
         "record_types": types,
         "citation_status": (response.get("citation_status") or {}).get("status"),
+        "claim_status": (response.get("claim_status") or {}).get("status"),
     }
+
+
+def _wilson(passed: int, total: int, z: float = 1.96) -> list[float]:
+    if total <= 0:
+        return [0.0, 0.0]
+    p = passed / total
+    denom = 1 + z * z / total
+    centre = (p + z * z / (2 * total)) / denom
+    margin = z * math.sqrt((p * (1 - p) + z * z / (4 * total)) / total) / denom
+    return [round(max(0.0, centre - margin), 4), round(min(1.0, centre + margin), 4)]
 
 
 def main() -> int:
@@ -75,6 +88,7 @@ def main() -> int:
     parser.add_argument("--out", default="docs/eval-smoke-v3.json")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--only", default="")
+    parser.add_argument("--manifest", default="")
     args = parser.parse_args()
 
     global BASE, USER, PASSWORD, MODEL, PROVIDER
@@ -87,6 +101,15 @@ def main() -> int:
     PROVIDER = os.environ.get("EVAL_PROVIDER", PROVIDER)
 
     cases = [json.loads(line) for line in Path(args.cases).read_text(encoding="utf-8").splitlines() if line.strip()]
+    frozen_hash = None
+    if args.manifest:
+        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        payload = "\n".join(json.dumps(case, ensure_ascii=False) for case in cases) + "\n"
+        frozen_hash = hashlib.sha256(payload.encode()).hexdigest()[:16]
+        if frozen_hash != manifest.get("frozen_hash"):
+            print(json.dumps({"status": "hash_mismatch", "actual": frozen_hash,
+                              "expected": manifest.get("frozen_hash")}, ensure_ascii=False))
+            return 2
     if args.only:
         wanted = {item.strip() for item in args.only.split(",") if item.strip()}
         cases = [case for case in cases if case["case_id"] in wanted]
@@ -126,16 +149,21 @@ def main() -> int:
         "n": len(results),
         "pass": sum(1 for item in results if item["ok"]),
         "pass_rate": round(sum(1 for item in results if item["ok"]) / len(results), 4) if results else 0.0,
+        "pass_ci95": _wilson(sum(1 for item in results if item["ok"]), len(results)),
         "by_layer": {layer: {"n": len(values), "pass": sum(values),
-                             "rate": round(sum(values) / len(values), 4)}
+                             "rate": round(sum(values) / len(values), 4),
+                             "ci95": _wilson(sum(values), len(values))}
                      for layer, values in layers.items()},
         "citation_status": dict(Counter(item.get("citation_status") for item in results)),
+        "claim_status": dict(Counter(item.get("claim_status") for item in results)),
+        "claim_status": dict(Counter(item.get("claim_status") for item in results)),
         "errors": sum(1 for item in results if item["error"]),
         "p50_latency_ms": sorted(item["latency_ms"] for item in results)[len(results) // 2] if results else 0,
     }
     report = {
         "status": "smoke_only_inconclusive",
-        "reason": "20 smoke cases, not the frozen 100-case set; no RAG baseline",
+        "reason": "no RAG baseline; synthetic/unreviewed cases" if len(results) == 100 else "smoke subset",
+        "frozen_hash": frozen_hash,
         "metrics": metrics,
         "results": results,
     }
