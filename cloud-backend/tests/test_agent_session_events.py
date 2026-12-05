@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 
 _WORKDIR = tempfile.mkdtemp(prefix="gdjl_session_events_")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///" + str(
-    Path(_WORKDIR) / "test.db").replace("\\", "/"))
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str(
+    Path(_WORKDIR) / "test.db").replace("\\", "/")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
@@ -36,6 +36,11 @@ class SessionEventTest(unittest.TestCase):
             from sqlalchemy.ext.asyncio import AsyncSession
 
             async with AsyncSession(self.engine) as db:
+                if db.get_bind().dialect.name != "sqlite":
+                    raise RuntimeError(
+                        "session event tests must use SQLite, got "
+                        + db.get_bind().dialect.name
+                    )
                 return await fn(db)
         return asyncio.run(main())
 

@@ -63,3 +63,33 @@ async def allocate_seq(
         _failed = True
         logger.warning("Redis seq failed; falling back to DB lock", exc_info=True)
         return None
+
+
+async def allocate_turn(
+    db: AsyncSession, *, user_id: int, project_id: int | None, conversation_id: str,
+) -> int | None:
+    """原子分配 turn，避免多副本 max(turn)+1 拿到同一个 turn。"""
+    from app.config import settings
+
+    url = str(getattr(settings, "redis_url", "") or "")
+    if not url or db.get_bind().dialect.name != "mysql":
+        return None
+    client = await _redis_client(url)
+    if client is None:
+        return None
+    key = f"gdjl:turn:{int(user_id)}:{conversation_id}"
+    try:
+        if not await client.exists(key):
+            existing = await db.scalar(select(
+                func.coalesce(func.max(AgentSessionEvent.turn), 0)
+            ).where(
+                AgentSessionEvent.user_id == int(user_id),
+                AgentSessionEvent.conversation_id == conversation_id,
+            ))
+            await client.set(key, int(existing or 0), nx=True)
+        return int(await client.incr(key))
+    except Exception:
+        global _failed
+        _failed = True
+        logger.warning("Redis turn failed; falling back to DB max+1", exc_info=True)
+        return None

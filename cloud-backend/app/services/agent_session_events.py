@@ -133,6 +133,11 @@ async def append_event(
 async def current_turn(
     db: AsyncSession, *, user_id: int, project_id: int | None, conversation_id: str,
 ) -> int:
+    redis_turn = await agent_seq.allocate_turn(
+        db, user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    )
+    if redis_turn is not None:
+        return redis_turn
     value = await db.scalar(_scope(
         select(func.coalesce(func.max(AgentSessionEvent.turn), 0)),
         user_id=user_id, project_id=project_id, conversation_id=conversation_id,
