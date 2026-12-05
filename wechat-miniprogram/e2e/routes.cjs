@@ -27,7 +27,7 @@ module.exports = [
   {
     id: 'D', name: '见证记录', confirm: 'review',
     variants: [
-      { id: 'D1', text: '2026-12-04 见证取样 3号楼二层 钢筋 HRB400 Φ25 一组 送检，取样人张三，见证人李四，见证结论合格', expect: ['已整理', '见证'] },
+      { id: 'D1', text: '2026-12-04 见证取样 3号楼二层 钢筋 HRB400 Φ25 一组 送检，取样人张三，见证人李四，检测结果已出，见证结论合格', expect: ['已整理', '见证'] },
       { id: 'D2', text: '2026-12-04 见证取样 3号楼二层 钢筋 HRB400 Φ25 一组 送检，取样人张三，见证人李四，检测结果还没出', expect: ['结论', '合格'], confirm: false, expectAnyBlocked: true },
     ],
   },

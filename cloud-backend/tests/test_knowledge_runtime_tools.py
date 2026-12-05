@@ -92,7 +92,7 @@ class RuntimeTest(unittest.TestCase):
         issues = runtime.validate_plan(xunshi)
         self.assertFalse([item for item in issues if item.get("severity") == "error"])
         witness = {"events": [{"id": "e1", "record_type": "见证记录", "content": "送检",
-                               "fields": {"witness_record": {"acceptance_result": "待定"}}}]}
+                               "fields": {"witness_record": {"acceptance_result": "待定（检测结果未出）"}}}]}
         self.assertIn("witness_conclusion_pending",
                       [item["type"] for item in runtime.validate_plan(witness)])
 

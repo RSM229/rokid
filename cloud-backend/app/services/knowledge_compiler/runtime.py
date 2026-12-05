@@ -261,7 +261,8 @@ def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> l
                 if isinstance(form_fields, dict):
                     flattened.update(form_fields)
             conclusion = str(flattened.get("acceptance_result") or flattened.get("witness_accept_result") or "").strip()
-            if conclusion in {"", "待定", "待检", "未出"}:
+            pending_tokens = ("待定", "待检", "未出", "未检测", "待报告")
+            if not conclusion or any(token in conclusion for token in pending_tokens):
                 issues.append({"type": "witness_conclusion_pending", "severity": "error",
                                "event": event.get("id"), "value": conclusion})
     return issues
