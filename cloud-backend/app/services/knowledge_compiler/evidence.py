@@ -168,17 +168,23 @@ def claim_gate(reply: str, claim_status: dict[str, Any]) -> dict[str, Any]:
     return {"blocked": False, "warning": "", "reply": str(reply or ""), "claims": []}
 
 
-def verify_claims(reply: str, ledger: EvidenceLedger) -> dict[str, Any]:
+def verify_claims(reply: str, ledger: EvidenceLedger, user_text: str = "") -> dict[str, Any]:
     claims = extract_claims(reply)
+    user_values = {claim["value"] for claim in extract_claims(user_text)}
     items = ledger._items
     for claim in claims:
+        if claim["value"] in user_values:
+            claim["evidence_ids"] = ["user"]
+            claim["status"] = "user_provided"
+            continue
         matches = [item.evidence_id for item in items if claim["value"] in item.claim_tokens]
         digests = {item.content_digest for item in items if claim["value"] in item.claim_tokens}
         claim["evidence_ids"] = matches
         claim["status"] = ("supported" if len(digests) == 1
                            else "ambiguous" if len(digests) > 1
                            else "unsupported")
-    supported = sum(1 for claim in claims if claim["status"] == "supported")
+    supported = sum(1 for claim in claims if claim["status"] in {"supported", "user_provided"})
+    user_provided = sum(1 for claim in claims if claim["status"] == "user_provided")
     unsupported = [claim for claim in claims if claim["status"] == "unsupported"]
     ambiguous = sum(1 for claim in claims if claim["status"] == "ambiguous")
     critical_types = {"date", "time", "quantity", "form_no", "rule_id"}
@@ -206,6 +212,7 @@ def verify_claims(reply: str, ledger: EvidenceLedger) -> dict[str, Any]:
         "metrics": {
             "checkable_claims": len(claims),
             "supported": supported,
+            "user_provided": user_provided,
             "unsupported": len(unsupported),
             "ambiguous": ambiguous,
             "citation_precision": precision,

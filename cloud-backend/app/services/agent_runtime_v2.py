@@ -905,7 +905,7 @@ async def run(
                     turn=turn, reply=reply or "这次没有得出可执行的结果。",
                     cards=[], actions=[], model=model or "", citations=citations_acc,
                     evidence=ledger.items, citation_status=verify_citation(reply, ledger),
-                    claim_status=verify_claims(reply, ledger),
+                    claim_status=verify_claims(reply, ledger, user_text=str(message or "")),
                 )
 
             messages.append({
@@ -1003,7 +1003,8 @@ async def run(
                     terminal["citations"] = citations_acc
                 terminal["evidence"] = ledger.items
                 terminal["citation_status"] = verify_citation(terminal.get("reply") or "", ledger)
-                terminal["claim_status"] = verify_claims(terminal.get("reply") or "", ledger)
+                terminal["claim_status"] = verify_claims(terminal.get("reply") or "", ledger,
+                                                          user_text=str(message or ""))
                 return await _from_tool_result(
                     db, user=user, project_id=project_id,
                     conversation_id=conversation_id, turn=turn,

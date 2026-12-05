@@ -66,6 +66,19 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["metrics"]["supported"], 2)
 
+    def test_user_provided_is_supported(self):
+        ledger = _ledger("市政监-9")
+        result = verify_claims("2026-12-04 使用市政监-9", ledger, user_text="2026-12-04 的旁站")
+        statuses = {claim["value"]: claim["status"] for claim in result["claims"]}
+        self.assertEqual(statuses["2026-12-04"], "user_provided")
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["metrics"]["user_provided"], 1)
+
+    def test_user_text_not_grounding_unknown(self):
+        ledger = _ledger("市政监-9")
+        result = verify_claims("2026-12-04 使用市政监-9", ledger)
+        self.assertEqual(result["status"], "unsupported_claim")
+
     def test_zero_supported_not_verified(self):
         ledger = _ledger("2026-12-04")
         result = verify_claims("市政监-9", ledger)
