@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 
 _WORKDIR = os.environ.get("TMPDIR", ".")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///" + str(
-    Path(_WORKDIR) / "gdjl_real_material_test.db").replace("\\", "/"))
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str(
+    Path(_WORKDIR) / "gdjl_real_material_test.db").replace("\\", "/")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.routers.media import _extract_pdf_blocks, _extract_xlsx_blocks  # noqa: E402

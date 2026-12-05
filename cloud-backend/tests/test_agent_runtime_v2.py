@@ -12,8 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 _WORKDIR = tempfile.mkdtemp(prefix="gdjl_runtime_v2_")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///" + str(
-    Path(_WORKDIR) / "test.db").replace("\\", "/"))
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str(
+    Path(_WORKDIR) / "test.db").replace("\\", "/")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402

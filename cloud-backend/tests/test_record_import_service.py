@@ -11,8 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 _WORKDIR = tempfile.mkdtemp(prefix="gdjl_record_import_")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///" + str(
-    Path(_WORKDIR) / "test.db").replace("\\", "/"))
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str(
+    Path(_WORKDIR) / "test.db").replace("\\", "/")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.routers.media import _extract_xlsx_blocks  # noqa: E402

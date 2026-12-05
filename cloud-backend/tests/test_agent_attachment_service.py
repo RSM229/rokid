@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 
 _WORKDIR = tempfile.mkdtemp(prefix="gdjl_attachments_")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///" + str(
-    Path(_WORKDIR) / "test.db").replace("\\", "/"))
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str(
+    Path(_WORKDIR) / "test.db").replace("\\", "/")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from openpyxl import Workbook  # noqa: E402
