@@ -68,7 +68,7 @@ def extract_fields(path: Path) -> list[dict[str, Any]]:
         c = ws.cell(row=row, column=3).value
         d = ws.cell(row=row, column=4).value
         if b and str(b).strip():
-            record_type = _clean(b)
+            record_type = re.sub(r"\s*（[^）]*）\s*$", "", _clean(b))
             section = ""
         if c and str(c).strip():
             section = _clean(c)

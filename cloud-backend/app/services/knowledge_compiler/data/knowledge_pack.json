@@ -1080,7 +1080,7 @@
       },
       {
         "field_id": "field.043",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "基本信息",
         "label": "工程项目名称",
         "system_generated": true,
@@ -1096,7 +1096,7 @@
       },
       {
         "field_id": "field.044",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "基本信息",
         "label": "编号",
         "system_generated": true,
@@ -1112,7 +1112,7 @@
       },
       {
         "field_id": "field.045",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "基本信息",
         "label": "日期",
         "system_generated": false,
@@ -1128,7 +1128,7 @@
       },
       {
         "field_id": "field.046",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "基本信息",
         "label": "抄送单位（默认建设单位）",
         "system_generated": true,
@@ -1144,7 +1144,7 @@
       },
       {
         "field_id": "field.047",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "基本信息",
         "label": "致（施工单位）",
         "system_generated": true,
@@ -1160,7 +1160,7 @@
       },
       {
         "field_id": "field.048",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "事由（关于XXXX问题）",
         "system_generated": false,
@@ -1176,7 +1176,7 @@
       },
       {
         "field_id": "field.049",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "问题区域",
         "system_generated": false,
@@ -1192,7 +1192,7 @@
       },
       {
         "field_id": "field.050",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "存在问题描述",
         "system_generated": false,
@@ -1208,7 +1208,7 @@
       },
       {
         "field_id": "field.051",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "违反的规范/图纸/合同条款",
         "system_generated": false,
@@ -1224,7 +1224,7 @@
       },
       {
         "field_id": "field.052",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "整改要求",
         "system_generated": false,
@@ -1240,7 +1240,7 @@
       },
       {
         "field_id": "field.053",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "整改完成时限",
         "system_generated": false,
@@ -1256,7 +1256,7 @@
       },
       {
         "field_id": "field.054",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "内容",
         "label": "附件（问题照片编号/检测报告）",
         "system_generated": false,
@@ -1272,7 +1272,7 @@
       },
       {
         "field_id": "field.055",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "签章",
         "label": "项目监理机构（项目章）",
         "system_generated": true,
@@ -1288,7 +1288,7 @@
       },
       {
         "field_id": "field.056",
-        "record_type": "监理通知单 （隐患识别/安隐单）",
+        "record_type": "监理通知单",
         "section": "签章",
         "label": "总监理工程师（代表）/专业监理工程师（签名）",
         "system_generated": false,
@@ -1304,7 +1304,7 @@
       },
       {
         "field_id": "field.057",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "基本信息",
         "label": "工程项目名称",
         "system_generated": true,
@@ -1320,7 +1320,7 @@
       },
       {
         "field_id": "field.058",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "基本信息",
         "label": "编号",
         "system_generated": true,
@@ -1336,7 +1336,7 @@
       },
       {
         "field_id": "field.059",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "基本信息",
         "label": "验收日期",
         "system_generated": false,
@@ -1352,7 +1352,7 @@
       },
       {
         "field_id": "field.060",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "内容",
         "label": "验收类型",
         "system_generated": false,
@@ -1368,7 +1368,7 @@
       },
       {
         "field_id": "field.061",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "内容",
         "label": "验收部位、工序、材料、设备进场",
         "system_generated": false,
@@ -1384,7 +1384,7 @@
       },
       {
         "field_id": "field.062",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "内容",
         "label": "验收内容（验收要点）",
         "system_generated": false,
@@ -1400,7 +1400,7 @@
       },
       {
         "field_id": "field.063",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "内容",
         "label": "施工单位自检结论",
         "system_generated": false,
@@ -1416,7 +1416,7 @@
       },
       {
         "field_id": "field.064",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "内容",
         "label": "监理验收结论",
         "system_generated": false,
@@ -1432,7 +1432,7 @@
       },
       {
         "field_id": "field.065",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "内容",
         "label": "举牌验收照片",
         "system_generated": false,
@@ -1448,7 +1448,7 @@
       },
       {
         "field_id": "field.066",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "签章",
         "label": "验收单位及人员",
         "system_generated": true,
@@ -1464,7 +1464,7 @@
       },
       {
         "field_id": "field.067",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "签章",
         "label": "监理验收人（签名）",
         "system_generated": false,
@@ -1480,7 +1480,7 @@
       },
       {
         "field_id": "field.068",
-        "record_type": "验收记录 （隐蔽验收/进场验收）",
+        "record_type": "验收记录",
         "section": "签章",
         "label": "施工单位质检员（签名）",
         "system_generated": false,
@@ -5870,7 +5870,7 @@
     }
   ],
   "source_hashes": {
-    "p1": "1c3d967807323b473687e8c73a325bed9c9d7ae571e088e7a2914184cd0d52c3",
+    "p1": "2bab4efd0a372b252682a1d37ea9ef5c3300755a2b503aae786cba808b328687",
     "p15": "cd1dd525e7c5c4326b19d9e8197291206c3d9521a52ed2c4f534a3dc5f2a69eb"
   },
   "review": {
@@ -5879,5 +5879,5 @@
     "reviewer": "agent-dev-automated",
     "reviewed_at": "2026-12-05.1"
   },
-  "hash": "340e7adec9c7b46f"
+  "hash": "e4620c1779348c1c"
 }
