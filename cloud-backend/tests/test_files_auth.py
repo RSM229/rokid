@@ -84,15 +84,17 @@ class FilesAuthTestCase(unittest.TestCase):
         return project_id == user.project_id or user.is_super_admin()
 
     def setUp(self):
-        import app.routers.files as F
-        from app.routers.auth import get_current_user
+        # 测试套件里有些模块会清理/重导入 app.*；必须用 app.main 实际注册
+        # 路由时捕获的 files/ledger 模块，否则 dependency_overrides 的 key
+        # 与路由里的函数对象不一致，会落到真实鉴权返回 401。
+        import app.main as main_app
 
-        # 图片 <image> 标签只能带 query、带不了 Authorization 头（2026-11-04 修复）：
-        # 受控文件端点改用 _user_from_file_request，同时接受 header 与 ?access_token=。
+        F = main_app.files
+        L = main_app.ledger
+
         app.dependency_overrides[F._user_from_file_request] = self._fake_user_from_file_request
-        # /ledger/download 等其它端点仍依赖 auth.get_current_user，一并打桩，
-        # 否则无真实 token 时这些用例会先被 401 拦掉。
-        app.dependency_overrides[get_current_user] = self._fake_user_from_file_request
+        # /ledger/download 等其它端点仍依赖 get_current_user，一并打桩。
+        app.dependency_overrides[L.get_current_user] = self._fake_user_from_file_request
         self._patcher = patch.object(F, "can_read_project", self._fake_can_read)
         self._patcher.start()
         self.client = TestClient(app)
