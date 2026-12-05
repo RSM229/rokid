@@ -3735,6 +3735,8 @@ async def agent_runtime_chat(
         result["usage"] = runtime_meta["usage"]
     if runtime_meta.get("run_meta") is not None:
         result["run_meta"] = runtime_meta["run_meta"]
+    if runtime_meta.get("progress_events"):
+        result["progress_events"] = runtime_meta["progress_events"]
     result["request_id"] = req.request_id
     try:
         await agent_tools.record_conversation_projection(
@@ -3803,6 +3805,8 @@ async def agent_runtime_chat_stream(
                 result["usage"] = runtime_meta["usage"]
             if runtime_meta.get("run_meta") is not None:
                 result["run_meta"] = runtime_meta["run_meta"]
+            if runtime_meta.get("progress_events"):
+                result["progress_events"] = runtime_meta["progress_events"]
             result["request_id"] = req.request_id
             try:
                 await agent_tools.record_conversation_projection(

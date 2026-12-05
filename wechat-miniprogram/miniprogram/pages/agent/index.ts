@@ -370,6 +370,7 @@ interface AgentChatResponse {
   degraded?: boolean
   usage?: AgentUsage | null
   run_meta?: AgentRunMeta | null
+  progress_events?: Array<Record<string, unknown>>
   request_plan?: AgentRequestPlan
   review_plan?: any
   proposal?: any
@@ -1552,11 +1553,17 @@ Page(themed({
       const requestId = String(raw.response.request_id || '').trim()
       const previous = messages[index - 1]
       if (!requestId || previous?.role !== 'user') continue
+      const rawEvents = Array.isArray(raw.response.progress_events)
+        ? raw.response.progress_events as Array<Record<string, unknown>>
+        : []
+      const progressEvents = rawEvents
+        .map(progressEventView)
+        .filter((item): item is AgentProgressEventView => item !== null)
       messages[index] = {
-        ...messages[index], progressRequestId: requestId, progressEvents: [],
+        ...messages[index], progressRequestId: requestId, progressEvents,
         progressExpanded: false, progressStartedAt: Date.now(), progressTerminal: true,
         progressHeadline: '本轮已完成',
-        progressMetrics: progressMetricsText(messages[index]),
+        progressMetrics: progressMetricsText({ ...messages[index], progressEvents }),
       }
     }
     const visibleMessages = messages.filter(message =>
@@ -4029,6 +4036,9 @@ Page(themed({
         : undefined,
       usage: result.usage || undefined,
       runMeta: result.run_meta || undefined,
+      progressEvents: (result.progress_events || [])
+        .map(progressEventView)
+        .filter((item): item is AgentProgressEventView => item !== null),
       docReview: result.review && (result.review.items || []).length
         ? {
             items: (result.review.items || []).map((item, index) => ({

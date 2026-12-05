@@ -571,6 +571,10 @@ class RuntimeV2Test(unittest.TestCase):
             self.assertEqual(len([event for event in events if event.type == "session/compact"]), 1)
             self.assertTrue(runtime_meta["run_meta"]["compacted"])
             self.assertEqual(runtime_meta["run_meta"]["context_window"], 4000)
+            self.assertTrue(any(
+                str(event.get("title") or "").startswith("上下文已压缩")
+                for event in runtime_meta.get("progress_events") or []
+            ))
             self.assertLess(
                 sum(len(str((event.data_json or {}).get("text", ""))) for event in events
                     if event.type == "user/message"),

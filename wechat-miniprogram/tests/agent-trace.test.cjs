@@ -40,6 +40,9 @@ test('trace metrics only show reported cache and real context', () => {
 test('usage and run meta survive response mapping and history restore', () => {
   assert.match(page, /usage: result\.usage \|\| undefined/)
   assert.match(page, /runMeta: result\.run_meta \|\| undefined/)
+  assert.match(page, /result\.progress_events/)
+  assert.match(page, /raw\.response\.progress_events/)
+  assert.match(page, /progressEvents,/)
   assert.match(page, /return this\.agentReplyToMessage\(response\)/)
 })
 

@@ -710,9 +710,25 @@ async def run(
     message = str(message or "").strip()
     if not message:
         return {"kind": "chat", "reply": "请先说一句要做什么。", "cards": [], "actions": []}
+    progress_sequence = 0
 
     async def progress(stage: str, status: str, title: str,
                        detail: dict[str, Any] | None = None) -> None:
+        nonlocal progress_sequence
+        if runtime_meta is not None:
+            progress_sequence += 1
+            event = {
+                "event_id": f"runtime-{progress_sequence}",
+                "sequence": progress_sequence,
+                "status": status,
+                "title": title[:180],
+                "detail": json.loads(json.dumps(detail or {}, ensure_ascii=False, default=str)),
+                "created_at": datetime.now().isoformat(timespec="seconds"),
+            }
+            events = runtime_meta.setdefault("progress_events", [])
+            events.append(event)
+            if len(events) > 40:
+                del events[:-40]
         if not request_id:
             return
         try:
