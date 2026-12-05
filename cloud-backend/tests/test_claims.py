@@ -66,6 +66,19 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["metrics"]["supported"], 2)
 
+    def test_citationless_tool_result_is_evidence(self):
+        ledger = EvidenceLedger()
+        ledger.add_result("rule_eval", {"reply": "市政监-9", "data": {}, "citations": []})
+        result = verify_claims("市政监-9", ledger)
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(ledger.items[0]["kind"], "tool_result")
+
+    def test_final_and_ask_user_not_evidence(self):
+        ledger = EvidenceLedger()
+        ledger.add_result("final", {"reply": "市政监-9", "data": {}, "citations": []})
+        ledger.add_result("ask_user", {"reply": "市政监-9", "data": {}, "citations": []})
+        self.assertEqual(verify_claims("市政监-9", ledger)["status"], "no_retrieval")
+
     def test_user_provided_is_supported(self):
         ledger = _ledger("市政监-9")
         result = verify_claims("2026-12-04 使用市政监-9", ledger, user_text="2026-12-04 的旁站")

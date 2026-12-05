@@ -92,6 +92,16 @@ class EvidenceLedger:
         content = content[:4000]
         digest = hashlib.sha256(content.encode()).hexdigest()[:16]
         tokens = {claim["value"] for claim in extract_claims(content)}
+        if not citations and tool not in {"final", "ask_user"} and not tool.startswith("skill"):
+            self._items.append(EvidenceItem(
+                evidence_id=f"ev_{len(self._items) + 1}",
+                kind="tool_result",
+                source_name=tool,
+                source_id=tool,
+                content_chars=len(content),
+                content_digest=digest,
+                claim_tokens=tokens,
+            ))
         for citation in citations:
             source_name = str(citation.get("source_name") or citation.get("source_id") or "").strip()
             source_id = str(citation.get("source_id") or "").strip()
