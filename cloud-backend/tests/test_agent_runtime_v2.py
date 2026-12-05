@@ -606,6 +606,58 @@ class RuntimeV2Test(unittest.TestCase):
 
         self._run(inner)
 
+    def test_pressure_replay_30_large_tool_results(self):
+        async def inner(db):
+            user = SimpleNamespace(id=7, has_permission=lambda permission: True)
+            conversation_id = f"PR-{uuid.uuid4().hex}"
+            budget = agent_context_budget.ContextBudget(
+                context_window=8000, output_reserve=1000, headroom_tokens=1000,
+                threshold_ratio=0.8, retain_ratio=0.16,
+                max_tool_result_tokens=2000, summary_max_tokens=8192,
+                chars_per_token=2.0,
+            )
+            budget.validate()
+            original_budget = agent_context_budget.default_budget
+            original_message = agent_runtime_v2.model_gateway.chat_completion_message
+            original_execute = agent_runtime_v2._execute_calls
+            calls = {"n": 0}
+
+            async def fake_message(messages, **kwargs):
+                calls["n"] += 1
+                if calls["n"] <= 30:
+                    return {
+                        "role": "assistant", "content": "",
+                        "tool_calls": [{
+                            "id": f"c{calls['n']}",
+                            "function": {"name": "record_type_catalog",
+                                         "arguments": json.dumps({"i": calls["n"]})},
+                        }],
+                    }, SimpleNamespace(model_id="fake")
+                return {"role": "assistant", "content": "压力回放完成", "tool_calls": []}, SimpleNamespace(model_id="fake")
+
+            async def fake_execute(ctx, tool_calls):
+                return [{"ok": True, "reply": "x" * 12000} for _ in tool_calls]
+
+            agent_context_budget.default_budget = lambda: budget
+            agent_runtime_v2.model_gateway.chat_completion_message = fake_message
+            agent_runtime_v2._execute_calls = fake_execute
+            runtime_meta = {}
+            try:
+                result = await agent_runtime_v2.run(
+                    db, user=user, project=None, project_id=16,
+                    conversation_id=conversation_id, message="压力测试", attachment_ids=[],
+                    runtime_meta=runtime_meta,
+                )
+            finally:
+                agent_context_budget.default_budget = original_budget
+                agent_runtime_v2.model_gateway.chat_completion_message = original_message
+                agent_runtime_v2._execute_calls = original_execute
+            self.assertEqual(result["reply"], "压力回放完成")
+            self.assertEqual(runtime_meta["run_meta"]["tool_calls"], 30)
+            self.assertEqual(runtime_meta["run_meta"]["context_window"], 8000)
+
+        self._run(inner)
+
     def test_needs_compact_respects_char_threshold(self):
         user_events = [
             SimpleNamespace(
