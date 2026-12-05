@@ -33,6 +33,16 @@ function log(line) {
   fs.appendFileSync(LOG, text + '\n', 'utf-8')
 }
 
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`HARNESS_TIMEOUT ${label}`)), ms)
+    promise.then(
+      value => { clearTimeout(timer); resolve(value) },
+      error => { clearTimeout(timer); reject(error) },
+    )
+  })
+}
+
 async function shot(name) {
   shotNo += 1
   const file = path.join(OUT, `${String(shotNo).padStart(3, '0')}-${name}.png`)
@@ -276,7 +286,13 @@ async function connect() {
           for (let rep = 1; rep <= REPEAT; rep += 1) {
             if (fs.existsSync(STOP)) { log('检测到 STOP，结束'); return }
             if (blocked) break
-            await runVariant(route, variant)
+            try {
+              await withTimeout(runVariant(route, variant), 360000, `${variant.id}-r${round}`)
+            } catch (e) {
+              blocked = true
+              results.push({ round, route: route.name, variant: variant.id, ok: false, reply: '', error: e.message, shot: '' })
+              log(`✗ ${variant.id} 第${round}轮：${e.message}`)
+            }
             if (!blocked) await page.waitFor(1500)
           }
           if (blocked) break
@@ -288,7 +304,7 @@ async function connect() {
         continue
       }
       try {
-        await checkHistory()
+        await withTimeout(checkHistory(), 60000, 'history')
         results.push({ round, route: '历史恢复', variant: 'H1', ok: true, reply: '历史列表可打开并恢复', error: '', shot: '' })
         log('✓ H1 历史恢复')
       } catch (e) {
