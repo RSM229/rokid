@@ -23136,9 +23136,158 @@
       "binding_count": 1
     }
   ],
+  "approvals": [
+    {
+      "approval_id": "approval.七类资料分类图.n2",
+      "kind": "archive",
+      "label": "独立表 · 确认归档",
+      "steps": [],
+      "graph_id": "七类资料分类图",
+      "node_id": "n2",
+      "source_locator": {
+        "doc": "七类资料分类图.html",
+        "graph_id": "七类资料分类图",
+        "node_id": "n2"
+      }
+    },
+    {
+      "approval_id": "approval.七类资料分类图.n5",
+      "kind": "approval_required",
+      "label": "独立表 · 需审批",
+      "steps": [],
+      "graph_id": "七类资料分类图",
+      "node_id": "n5",
+      "source_locator": {
+        "doc": "七类资料分类图.html",
+        "graph_id": "七类资料分类图",
+        "node_id": "n5"
+      }
+    },
+    {
+      "approval_id": "approval.七类资料分类图.n7",
+      "kind": "archive",
+      "label": "并入日志 · 随日志归档",
+      "steps": [],
+      "graph_id": "七类资料分类图",
+      "node_id": "n7",
+      "source_locator": {
+        "doc": "七类资料分类图.html",
+        "graph_id": "七类资料分类图",
+        "node_id": "n7"
+      }
+    },
+    {
+      "approval_id": "approval.多记录生成文书与审批分流图.n3",
+      "kind": "approval_required",
+      "label": "逐份判定是否需审批",
+      "steps": [],
+      "graph_id": "多记录生成文书与审批分流图",
+      "node_id": "n3",
+      "source_locator": {
+        "doc": "多记录生成文书与审批分流图.html",
+        "graph_id": "多记录生成文书与审批分流图",
+        "node_id": "n3"
+      }
+    },
+    {
+      "approval_id": "approval.多记录生成文书与审批分流图.n4",
+      "kind": "archive",
+      "label": "确认归档",
+      "steps": [],
+      "graph_id": "多记录生成文书与审批分流图",
+      "node_id": "n4",
+      "source_locator": {
+        "doc": "多记录生成文书与审批分流图.html",
+        "graph_id": "多记录生成文书与审批分流图",
+        "node_id": "n4"
+      }
+    },
+    {
+      "approval_id": "approval.多记录生成文书与审批分流图.n5",
+      "kind": "approval_required",
+      "label": "需审批流转",
+      "steps": [],
+      "graph_id": "多记录生成文书与审批分流图",
+      "node_id": "n5",
+      "source_locator": {
+        "doc": "多记录生成文书与审批分流图.html",
+        "graph_id": "多记录生成文书与审批分流图",
+        "node_id": "n5"
+      }
+    },
+    {
+      "approval_id": "approval.多记录生成文书与审批分流图.n6",
+      "kind": "signoff_chain",
+      "label": "提交 → 专监复核 → 总监签认",
+      "steps": [
+        "提交",
+        "专监复核",
+        "总监签认"
+      ],
+      "graph_id": "多记录生成文书与审批分流图",
+      "node_id": "n6",
+      "source_locator": {
+        "doc": "多记录生成文书与审批分流图.html",
+        "graph_id": "多记录生成文书与审批分流图",
+        "node_id": "n6"
+      }
+    },
+    {
+      "approval_id": "approval.多记录生成文书与审批分流图.n7",
+      "kind": "archive",
+      "label": "归档资料库",
+      "steps": [],
+      "graph_id": "多记录生成文书与审批分流图",
+      "node_id": "n7",
+      "source_locator": {
+        "doc": "多记录生成文书与审批分流图.html",
+        "graph_id": "多记录生成文书与审批分流图",
+        "node_id": "n7"
+      }
+    },
+    {
+      "approval_id": "approval.监理日志项目级自动任务机制图.n5",
+      "kind": "archive",
+      "label": "直接归档资料库",
+      "steps": [],
+      "graph_id": "监理日志项目级自动任务机制图",
+      "node_id": "n5",
+      "source_locator": {
+        "doc": "监理日志项目级自动任务机制图.html",
+        "graph_id": "监理日志项目级自动任务机制图",
+        "node_id": "n5"
+      }
+    },
+    {
+      "approval_id": "approval.记录分流总图.n8",
+      "kind": "approval_route",
+      "label": "审批分流",
+      "steps": [],
+      "graph_id": "记录分流总图",
+      "node_id": "n8",
+      "source_locator": {
+        "doc": "记录分流总图.html",
+        "graph_id": "记录分流总图",
+        "node_id": "n8"
+      }
+    },
+    {
+      "approval_id": "approval.记录分流总图.n10",
+      "kind": "archive",
+      "label": "归档资料库 · 机构域项目文件夹",
+      "steps": [],
+      "graph_id": "记录分流总图",
+      "node_id": "n10",
+      "source_locator": {
+        "doc": "记录分流总图.html",
+        "graph_id": "记录分流总图",
+        "node_id": "n10"
+      }
+    }
+  ],
   "source_hashes": {
     "p1": "87d757b107af4739865eec58aa843dbf72a93119d5509ba1e0567e1ded585167",
-    "p15": "cd1dd525e7c5c4326b19d9e8197291206c3d9521a52ed2c4f534a3dc5f2a69eb"
+    "p15": "fc025260cd985765e056f5a9efe44554714231249a2cfb430ea87355ab9a8766"
   },
   "review": {
     "status": "approved",
@@ -23146,5 +23295,5 @@
     "reviewer": "agent-dev-automated",
     "reviewed_at": "2026-12-05.1"
   },
-  "hash": "335140962c177623"
+  "hash": "0ef82a001ae790ca"
 }

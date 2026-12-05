@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
+from app.services.knowledge_compiler.approvals import compile_approvals
 from app.services.knowledge_compiler.rules import compile_rules, conflicts
 from app.services.knowledge_compiler.templates import compile_templates
 
@@ -28,6 +29,7 @@ def main() -> None:
         "template_conflicts": template_pack["conflicts"],
         "rule_conflicts": conflicts(rules),
         "graphs": p1["objects"]["graphs"],
+        "approvals": compile_approvals(p1["objects"]["graphs"]),
         "graph_edges_semantic": semantic_edges,
         "graph_edges_total": len(edges),
     }
@@ -38,6 +40,7 @@ def main() -> None:
         "rules": len(rules),
         "rule_counts": report["rule_counts"],
         "templates": len(report["templates"]),
+        "approvals": len(report["approvals"]),
         "template_conflicts": len(report["template_conflicts"]),
         "rule_conflicts": len(report["rule_conflicts"]),
         "graph_edges_semantic": semantic_edges,

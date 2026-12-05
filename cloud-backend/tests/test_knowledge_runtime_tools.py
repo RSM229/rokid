@@ -70,6 +70,12 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["data"]["paths"])
 
+    def test_approval_get(self):
+        chain = runtime.approval_get("signoff_chain")
+        self.assertTrue(chain["ok"])
+        self.assertEqual(chain["data"]["approvals"][0]["steps"], ["提交", "专监复核", "总监签认"])
+        self.assertFalse(runtime.approval_get(query="不存在")["ok"])
+
     def test_table_query(self):
         hit = runtime.table_query("旁站", limit=3)
         self.assertTrue(hit["ok"])
@@ -133,7 +139,7 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
     def test_registered_and_safe(self):
         for name in ("template_get", "rule_eval", "validate_draft", "record_resolve",
                      "process_path", "knowledge_query", "case_match", "text_search", "read_source",
-                     "table_query"):
+                     "table_query", "approval_get"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 

@@ -28,6 +28,7 @@ def build_pack(p1: dict[str, Any], p15: dict[str, Any], version: str = "2026-12-
         },
         "rules": p15.get("rules") or [],
         "templates": p15.get("templates") or [],
+        "approvals": p15.get("approvals") or [],
         "source_hashes": {"p1": _digest(p1), "p15": _digest(p15)},
         "review": {"status": "approved", "review_mode": "automated-audit",
                    "reviewer": str(reviewer).strip(), "reviewed_at": version},

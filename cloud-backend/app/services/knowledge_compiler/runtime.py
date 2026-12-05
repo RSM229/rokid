@@ -366,6 +366,24 @@ def read_source(doc: str = "", line: int | None = None, sheet: str = "",
     }
 
 
+def approval_get(kind: str = "", query: str = "", limit: int = 10,
+                 pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    pack = pack or load_pack()
+    needle = str(query or "").strip()
+    matches = [
+        item for item in pack.get("approvals", [])
+        if (not kind or item.get("kind") == kind)
+        and (not needle or needle in str(item.get("label") or ""))
+    ]
+    sliced = matches[:max(1, min(int(limit or 10), 50))]
+    return {
+        "ok": bool(sliced),
+        "reply": f"审批对象命中 {len(sliced)} 条。" if sliced else "没有匹配的审批对象。",
+        "data": {"approvals": sliced},
+        "citations": _citations([item.get("source_locator") for item in sliced]),
+    }
+
+
 def table_query(query: str = "", sheet: str = "", limit: int = 20,
                 pack: dict[str, Any] | None = None) -> dict[str, Any]:
     pack = pack or load_pack()
