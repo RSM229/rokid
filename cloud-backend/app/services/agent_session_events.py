@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.agent_session_event import AgentSessionEvent
+from app.services import agent_seq
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,15 @@ async def append_event(
         source_kind=source_kind,
         created_at=datetime.now(),
     )
+    redis_seq = await agent_seq.allocate_seq(
+        db, user_id=user_id, project_id=project_id,
+        conversation_id=conversation_id,
+    )
+    if redis_seq is not None:
+        row.seq = redis_seq
+        db.add(row)
+        await db.flush()
+        return row
     if db.get_bind().dialect.name == "mysql":
         import hashlib
 
