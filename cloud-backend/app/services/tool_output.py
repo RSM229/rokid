@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 MAX_DEFAULT = int(os.environ.get("AGENT_TOOL_OUTPUT_MAX_CHARS", "8000"))
-SPILL_DIR = Path(tempfile.gettempdir()) / "rokid_agent_spill"
+SPILL_DIR = Path(os.environ.get(
+    "AGENT_SPILL_DIR", str(Path(tempfile.gettempdir()) / "rokid_agent_spill"),
+))
 _SPILL_ID = re.compile(r"^[0-9a-f]{32}$")
 _PRIORITY_KEYS = {"required_fields", "required_labels", "citations", "spill_id", "truncated",
                   "missing_fields", "type_issues", "content_issues"}

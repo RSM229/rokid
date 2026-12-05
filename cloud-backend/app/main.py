@@ -2,6 +2,7 @@
 import logging
 import os
 import asyncio
+import uuid
 from contextlib import suppress
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
@@ -85,6 +86,9 @@ def _acquire_scheduler_leader() -> bool:
     except ImportError:
         return True
     path = os.getenv("AGENT_SCHEDULER_LOCK", "/tmp/gdjl_scheduler.lock")
+    # 有 Redis 时由 scheduler_controller 做跨进程租约；文件锁只用于无 Redis 单容器。
+    if os.getenv("REDIS_URL", "").strip():
+        return False
     handle = open(path, "a+")
     try:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -141,46 +145,70 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[RAG] 预热失败，检索将回退关键词模式：{exc}")
 
-    # 索引增量守护：让「系统使用过程中新积累的记录」自动进检索，无需人工重建。
-    rag_refresh = (
-        asyncio.create_task(rag.incremental_worker())
-        if rag is not None and leader else None
-    )
-    # 周期文书守护：每天 08:00（东八区）自动生成**前一天**的监理日志，目标日
-    # 为周日/月末时补该周周报、该月月报。生成端幂等，不覆盖已复核的草稿。
-    daily_docs = (
-        asyncio.create_task(daily_report_worker())
-        if settings.daily_doc_auto and leader
-        else None
-    )
-    # 个人日记 / 项目日志夜间单队列：00:10 入队，先日记后日志逐个生成。
-    diary_docs = (
-        asyncio.create_task(diary_report_worker())
-        if settings.diary_doc_auto and leader
-        else None
-    )
-    # 质量守护（2026-11-13）：60s 清扫超时后台任务 + 每日待补汇总 + 每周冒烟。
-    # 与周期文书守护同批启动/收尾，不引入额外调度框架。
-    guard = asyncio.create_task(quality_guard_worker()) if leader else None
+    # 后台调度：Redis 租约 leader；只有一个实例启动周期文书/日记/质量守护/RAG 增量。
+    scheduler_tasks: list[asyncio.Task] = []
+    scheduler_client = None
+
+    async def start_schedulers() -> None:
+        if scheduler_tasks:
+            return
+        if rag is not None:
+            scheduler_tasks.append(asyncio.create_task(rag.incremental_worker()))
+        if settings.daily_doc_auto:
+            scheduler_tasks.append(asyncio.create_task(daily_report_worker()))
+        if settings.diary_doc_auto:
+            scheduler_tasks.append(asyncio.create_task(diary_report_worker()))
+        scheduler_tasks.append(asyncio.create_task(quality_guard_worker()))
+        logger.info("[调度] 本实例成为 leader，启动后台任务")
+
+    async def stop_schedulers() -> None:
+        for task in list(scheduler_tasks):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        scheduler_tasks.clear()
+
+    async def scheduler_controller() -> None:
+        nonlocal scheduler_client
+        token = uuid.uuid4().hex
+        key = "gdjl:scheduler:leader"
+        redis_url = str(getattr(settings, "redis_url", "") or "")
+        if redis_url:
+            import redis.asyncio as redis_asyncio
+
+            scheduler_client = redis_asyncio.from_url(
+                redis_url, encoding="utf-8", decode_responses=True,
+                socket_connect_timeout=2, socket_timeout=2,
+            )
+        while True:
+            try:
+                if not scheduler_tasks:
+                    if scheduler_client is not None:
+                        acquired = await scheduler_client.set(key, token, nx=True, px=30000)
+                    else:
+                        acquired = leader
+                    if acquired:
+                        await start_schedulers()
+                elif scheduler_client is not None:
+                    renewed = await scheduler_client.set(key, token, xx=True, px=30000)
+                    if not renewed:
+                        logger.warning("[调度] leader 租约丢失，停止本实例后台任务")
+                        await stop_schedulers()
+            except Exception:
+                logger.warning("[调度] leader 租约异常，停止后台任务并重试", exc_info=True)
+                await stop_schedulers()
+            await asyncio.sleep(5)
+
+    scheduler_controller_task = asyncio.create_task(scheduler_controller())
     try:
         yield
     finally:
-        if rag_refresh is not None:
-            rag_refresh.cancel()
-            with suppress(asyncio.CancelledError):
-                await rag_refresh
-        if daily_docs is not None:
-            daily_docs.cancel()
-            with suppress(asyncio.CancelledError):
-                await daily_docs
-        if diary_docs is not None:
-            diary_docs.cancel()
-            with suppress(asyncio.CancelledError):
-                await diary_docs
-        if guard is not None:
-            guard.cancel()
-            with suppress(asyncio.CancelledError):
-                await guard
+        scheduler_controller_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await scheduler_controller_task
+        await stop_schedulers()
+        if scheduler_client is not None:
+            await scheduler_client.aclose()
         await close_db()
         global _scheduler_lock_handle
         if _scheduler_lock_handle is not None:

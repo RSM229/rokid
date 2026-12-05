@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
-from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway
+from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway, model_limiter
 from app.services.knowledge_compiler.evidence import EvidenceLedger, claim_gate, verify_citation, verify_claims
 
 logger = logging.getLogger(__name__)
@@ -765,6 +765,7 @@ async def run(
     from app.services import model_profiles
 
     model_profile = model_profiles.profile_for(provider, model)
+    limiter = model_limiter.get_limiter()
     try:
         from app.services import agent_context_budget as _context_budget_module
 
@@ -808,10 +809,14 @@ async def run(
                     if total >= budget.retain_tokens:
                         break
                 retained_seqs.reverse()
-            checkpoint = await _checkpoint_mod.summarize_checkpoint(
-                surface, provider=provider, model=model,
-                max_tokens=budget.summary_max_tokens, prior_summary=previous_summary,
-            )
+            async with limiter.slot(
+                provider or "", model or "", model_profile.max_concurrency,
+                timeout_s=float(model_profile.timeout_s),
+            ):
+                checkpoint = await _checkpoint_mod.summarize_checkpoint(
+                    surface, provider=provider, model=model,
+                    max_tokens=budget.summary_max_tokens, prior_summary=previous_summary,
+                )
             token_before = sum(
                 _budget_mod.estimate_text_tokens(str(item.get("text") or ""), budget.chars_per_token)
                 for item in surface
@@ -1039,20 +1044,31 @@ async def run(
                 data={"turn": turn, "step": step}, turn=turn, source_kind="system",
             )
             try:
-                if stream and emit is not None:
-                    last_message = await _stream_message(
-                        messages, schemas, emit, provider, model,
-                        model_profile.max_output_tokens,
-                        thinking=model_profile.thinking_enabled,
-                    )
-                    _config = None
-                else:
-                    last_message, _config = await model_gateway.chat_completion_message(
-                        messages, temperature=0.2, provider=provider, model=model,
-                        tools=schemas, tool_choice="auto",
-                        max_tokens=model_profile.max_output_tokens,
-                        thinking=model_profile.thinking_enabled,
-                    )
+                async with limiter.slot(
+                    provider or "", model or "", model_profile.max_concurrency,
+                    timeout_s=float(model_profile.timeout_s),
+                ):
+                    if stream and emit is not None:
+                        last_message = await _stream_message(
+                            messages, schemas, emit, provider, model,
+                            model_profile.max_output_tokens,
+                            thinking=model_profile.thinking_enabled,
+                        )
+                        _config = None
+                    else:
+                        last_message, _config = await model_gateway.chat_completion_message(
+                            messages, temperature=0.2, provider=provider, model=model,
+                            tools=schemas, tool_choice="auto",
+                            max_tokens=model_profile.max_output_tokens,
+                            thinking=model_profile.thinking_enabled,
+                        )
+            except TimeoutError:
+                await _step_end(db, user, project_id, conversation_id, turn, step)
+                return await _finish(
+                    db, user=user, project_id=project_id, conversation_id=conversation_id,
+                    turn=turn, reply="模型当前排队繁忙，请稍后重试或切换模型。",
+                    cards=[], actions=[], model=model or "",
+                )
             except model_gateway.ModelGatewayError as exc:
                 if model_gateway.is_context_window_error(str(exc)):
                     if overflow_retried:

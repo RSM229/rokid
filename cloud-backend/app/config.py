@@ -313,6 +313,7 @@ class Settings(BaseSettings):
         "DATABASE_URL",
         "mysql+aiomysql://root@127.0.0.1:3306/gdjl?charset=utf8mb4"
     )
+    redis_url: str = os.getenv("REDIS_URL", "")
 
     # 文件存储
     upload_dir: Path = Path(os.getenv("UPLOAD_DIR", "./uploads"))

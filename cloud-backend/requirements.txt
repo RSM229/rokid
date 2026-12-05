@@ -29,3 +29,4 @@ rank-bm25==0.2.2
 # ---- 照片水印识别（OCR，本地推理）----
 # 注意：清华镜像无此包，安装需走官方 PyPI；容器内运行需 libgl1（opencv 依赖）
 rapidocr-onnxruntime==1.2.3
+redis==5.2.1
