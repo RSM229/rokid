@@ -91,6 +91,24 @@ class ValueTypeTest(unittest.TestCase):
         issues = validate_fields("旁站记录", fields, pack)
         self.assertIn("TIME_ORDER", [issue["code"] for issue in issues])
 
+    def test_plan_value_gate(self):
+        bad = {"events": [{"id": "e1", "record_type": "旁站记录", "content": "施工",
+                           "fields": {"gd_b_212_pangzhan": {"date": "2026-13-40", "section": "k10"}}}]}
+        codes = [issue.get("code") for issue in runtime.validate_plan(bad)]
+        self.assertIn("INVALID_DATE", codes)
+
+        label_bad = {"events": [{"id": "e1", "record_type": "旁站记录", "content": "施工",
+                                 "fields": {"gd_b_212_pangzhan": {"日期": "2026-13-40"}}}]}
+        self.assertIn("INVALID_DATE", [issue.get("code") for issue in runtime.validate_plan(label_bad)])
+
+        enum_bad = {"events": [{"id": "e1", "record_type": "旁站记录", "content": "施工",
+                                "fields": {"gd_b_212_pangzhan": {"weather": "也许"}}}]}
+        self.assertIn("INVALID_ENUM", [issue.get("code") for issue in runtime.validate_plan(enum_bad)])
+
+        valid = {"events": [{"id": "e1", "record_type": "旁站记录", "content": "施工",
+                             "fields": {"gd_b_212_pangzhan": {"date": "2026-12-04", "section": "k10"}}}]}
+        self.assertNotIn("INVALID_DATE", [issue.get("code") for issue in runtime.validate_plan(valid)])
+
     def test_pangzhan_all_valid(self):
         pack = runtime.load_pack()
         fields = {}

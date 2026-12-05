@@ -304,6 +304,9 @@ def validate_plan(plan: dict[str, Any], pack: dict[str, Any] | None = None) -> l
                 issues.append({"type": "witness_conclusion_pending", "severity": "error",
                                "event": event.get("id"), "value": conclusion})
         issues.extend(_required_issues(event, record, pack))
+        from app.services.knowledge_compiler.value_types import validate_plan_fields
+
+        issues.extend(validate_plan_fields(record, event.get("fields") or {}, pack))
     return issues
 
 def text_search(query: str, limit: int = 10, pack: dict[str, Any] | None = None) -> dict[str, Any]:

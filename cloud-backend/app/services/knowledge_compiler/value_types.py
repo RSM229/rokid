@@ -171,6 +171,41 @@ def validate_value(value: Any, value_type: dict[str, Any], field_label: str = ""
     return issues
 
 
+def validate_plan_fields(record_type: str, fields_obj: dict[str, Any],
+                         pack: dict[str, Any]) -> list[dict[str, Any]]:
+    """校验提案 fields：兼容 form canonical key 与中文 label 两种键。"""
+    from app.services import record_field_spec
+
+    label_index = {
+        str(field.get("label")): field
+        for field in pack.get("objects", {}).get("fields", [])
+        if field.get("record_type") == record_type
+    }
+    issues: list[dict[str, Any]] = []
+    for form_code, values in (fields_obj or {}).items():
+        if not isinstance(values, dict):
+            continue
+        canon_to_label: dict[str, str] = {}
+        for spec in record_field_spec.fields_of(str(form_code)):
+            label = str(spec.get("label") or "")
+            if not label or label not in label_index:
+                continue
+            for key in (spec.get("canonical"), spec.get("key")):
+                if key:
+                    canon_to_label[str(key)] = label
+        for key, value in values.items():
+            label = str(key) if str(key) in label_index else canon_to_label.get(str(key))
+            if not label:
+                continue
+            field = label_index[label]
+            value_type = normalize_field(field)
+            for issue in validate_value(value, value_type, label):
+                issue["form"] = str(form_code)
+                issue["key"] = str(key)
+                issues.append(issue)
+    return issues
+
+
 def validate_fields(record_type: str, fields: dict[str, Any],
                     pack: dict[str, Any]) -> list[dict[str, Any]]:
     index = {
