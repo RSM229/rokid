@@ -37,7 +37,12 @@ PEAK_SLOTS 4
 - Model slots in use；
 - Scheduler leader；
 - DB pool checked out；
-- Targets up。
+- Targets up；
+- MySQL connections；
+- MySQL buffer pool reads/s；
+- Nginx active connections；
+- Node load1；
+- Node available memory GiB。
 
 验证：
 
