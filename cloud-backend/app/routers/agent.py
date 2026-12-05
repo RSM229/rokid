@@ -293,6 +293,10 @@ class AgentProgressEventRequest(BaseModel):
     terminal: bool = False
 
 
+class AgentProgressBatchRequest(BaseModel):
+    events: list[AgentProgressEventRequest] = Field(default_factory=list, max_length=50)
+
+
 def _record_form_code(tool: str, args: dict, message: str = "") -> str | None:
     if tool != "create_work_record":
         return None
@@ -4340,6 +4344,48 @@ async def append_agent_progress(
         terminal=req.terminal,
     )
     return {"event": event}
+
+
+@router.post("/requests/{request_id}/progress/batch")
+async def append_agent_progress_batch(
+    request_id: str,
+    req: AgentProgressBatchRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not req.events:
+        return {"events": []}
+    project_id = getattr(user, "project_id", None)
+    existing = await agent_runtime.get_request_trace(
+        db, agent_runtime.normalize_request_id(request_id), int(user.id),
+    )
+    if existing and existing.project_id is not None and existing.project_id != project_id:
+        raise HTTPException(403, "请求追踪不属于当前项目")
+    persisted = []
+    for item in req.events:
+        if item.status not in {"running", "completed", "failed", "waiting", "skipped"}:
+            raise HTTPException(422, "进度状态无效")
+        try:
+            detail_size = len(json.dumps(item.detail, ensure_ascii=False, default=str))
+        except (TypeError, ValueError):
+            raise HTTPException(422, "进度详情格式无效")
+        if detail_size > 16_000:
+            raise HTTPException(413, "进度详情过长")
+        event = await agent_runtime.append_progress_event(
+            request_id=request_id,
+            user_id=int(user.id),
+            project_id=project_id,
+            endpoint="/api/agent/progress",
+            event_id=item.event_id,
+            stage=item.stage,
+            status=item.status,
+            title=item.title,
+            detail=item.detail,
+            terminal=item.terminal,
+        )
+        if event:
+            persisted.append(event)
+    return {"events": persisted}
 
 
 @router.get("/executions/{execution_id}")
