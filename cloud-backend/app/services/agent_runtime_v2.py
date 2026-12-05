@@ -23,7 +23,7 @@ from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
 from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway
-from app.services.knowledge_compiler.evidence import EvidenceLedger, verify_citation
+from app.services.knowledge_compiler.evidence import EvidenceLedger, verify_citation, verify_claims
 
 logger = logging.getLogger(__name__)
 
@@ -905,6 +905,7 @@ async def run(
                     turn=turn, reply=reply or "这次没有得出可执行的结果。",
                     cards=[], actions=[], model=model or "", citations=citations_acc,
                     evidence=ledger.items, citation_status=verify_citation(reply, ledger),
+                    claim_status=verify_claims(reply, ledger),
                 )
 
             messages.append({
@@ -1002,6 +1003,7 @@ async def run(
                     terminal["citations"] = citations_acc
                 terminal["evidence"] = ledger.items
                 terminal["citation_status"] = verify_citation(terminal.get("reply") or "", ledger)
+                terminal["claim_status"] = verify_claims(terminal.get("reply") or "", ledger)
                 return await _from_tool_result(
                     db, user=user, project_id=project_id,
                     conversation_id=conversation_id, turn=turn,
@@ -1068,6 +1070,8 @@ async def _from_tool_result(
         "citations": _filter_citations(result.get("citations") or [], reply),
         "evidence": result.get("evidence") or [],
         "citation_status": result.get("citation_status") or {"status": "no_retrieval", "mentioned": [], "unknown": []},
+        "claim_status": result.get("claim_status") or {"status": "no_retrieval", "claims": [], "metrics": {}, "unsupported_critical": 0},
+        "claims": (result.get("claim_status") or {}).get("claims") or [],
         "tool": (result.get("proposal") or {}).get("kind") if result.get("proposal") else None,
     }
     await agent_session_events.append_event(
@@ -1091,6 +1095,7 @@ async def _finish(
     citations: list[dict[str, Any]] | None = None,
     evidence: list[dict[str, Any]] | None = None,
     citation_status: dict[str, Any] | None = None,
+    claim_status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     await agent_session_events.append_event(
         db, user_id=int(user.id), project_id=project_id,
@@ -1110,4 +1115,6 @@ async def _finish(
         "citations": _filter_citations(citations or [], reply),
         "evidence": evidence or [],
         "citation_status": citation_status or {"status": "no_retrieval", "mentioned": [], "unknown": []},
+        "claim_status": claim_status or {"status": "no_retrieval", "claims": [], "metrics": {}, "unsupported_critical": 0},
+        "claims": (claim_status or {}).get("claims") or [],
     }
