@@ -81,14 +81,19 @@ class ContextBudget:
         return int(message_budget * self.retain_ratio)
 
 
-def default_budget() -> ContextBudget:
-    """从部署配置构建预算；窗口未知时为 None，不伪造百分比。"""
-    from app.config import settings
+def default_budget(provider: str | None = None, model: str | None = None) -> ContextBudget:
+    """从部署配置构建预算；窗口未知时为 None，不伪造百分比。
 
-    window = int(getattr(settings, "agent_context_window", 0) or 0)
+    provider/model 用于取 per-model profile；不再使用单一全局窗口。
+    """
+    from app.config import settings
+    from app.services.model_profiles import profile_for
+
+    profile = profile_for(provider, model)
+    window = int(profile.context_window or 0)
     budget = ContextBudget(
         context_window=window if window > 0 else None,
-        output_reserve=int(settings.agent_runtime_max_output_tokens),
+        output_reserve=int(profile.max_output_tokens or settings.agent_runtime_max_output_tokens),
         headroom_tokens=int(getattr(settings, "agent_context_headroom_tokens", 65536)),
         threshold_ratio=float(getattr(settings, "agent_context_threshold_ratio", 0.8)),
         retain_ratio=float(getattr(settings, "agent_context_retain_ratio", 0.16)),

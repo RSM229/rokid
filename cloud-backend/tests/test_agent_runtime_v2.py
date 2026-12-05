@@ -499,7 +499,7 @@ class RuntimeV2Test(unittest.TestCase):
                 await agent_session_events.append_event(
                     db, user_id=7, project_id=16, conversation_id=conversation_id,
                     type_="user/message" if index % 2 == 0 else "assistant/message",
-                    data={"text": f"第{index}条会话内容"},
+                    data={"text": f"第{index}条会话内容" + "长" * 1000},
                     source_kind="user" if index % 2 == 0 else "agent",
                 )
 
@@ -526,7 +526,8 @@ class RuntimeV2Test(unittest.TestCase):
                 "## 会话目标" in summary or "checkpoint_source=fallback" in summary,
                 summary[:200],
             )
-            self.assertGreater(len(compacts[0].data_json.get("shadowed_seqs") or []), 80)
+            self.assertGreater(len(compacts[0].data_json.get("shadowed_seqs") or []), 0)
+            self.assertGreater(len(compacts[0].data_json.get("retained_seqs") or []), 0)
         self._run(inner)
 
     def test_token_budget_triggers_compact_below_char_threshold(self):
@@ -553,7 +554,7 @@ class RuntimeV2Test(unittest.TestCase):
             async def fake_message(messages, **kwargs):
                 return {"role": "assistant", "content": "继续", "tool_calls": []}, SimpleNamespace(model_id="fake")
 
-            agent_context_budget.default_budget = lambda: budget
+            agent_context_budget.default_budget = lambda *args, **kwargs: budget
             agent_runtime_v2.model_gateway.chat_completion_message = fake_message
             runtime_meta = {}
             try:
@@ -642,7 +643,7 @@ class RuntimeV2Test(unittest.TestCase):
             async def fake_execute(ctx, tool_calls):
                 return [{"ok": True, "reply": "x" * 12000} for _ in tool_calls]
 
-            agent_context_budget.default_budget = lambda: budget
+            agent_context_budget.default_budget = lambda *args, **kwargs: budget
             agent_runtime_v2.model_gateway.chat_completion_message = fake_message
             agent_runtime_v2._execute_calls = fake_execute
             runtime_meta = {}

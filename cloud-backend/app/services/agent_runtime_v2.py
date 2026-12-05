@@ -660,6 +660,7 @@ async def _stream_message(
     provider: str | None,
     model: str | None,
     max_tokens: int,
+    thinking: bool = False,
 ) -> dict[str, Any]:
     """用网关流式接口跑一次模型请求，累积 reasoning/content/tool_calls。
 
@@ -671,6 +672,7 @@ async def _stream_message(
     async for event in model_gateway.stream_chat_completion(
         messages, temperature=0.2, provider=provider, model=model,
         tools=schemas, tool_choice="auto", max_tokens=max_tokens,
+        thinking=thinking,
     ):
         kind = event.get("type")
         if kind == "reasoning" and event.get("text"):
@@ -760,11 +762,14 @@ async def run(
     compaction_count = 0
     compact_before = 0
     compact_after = 0
+    from app.services import model_profiles
+
+    model_profile = model_profiles.profile_for(provider, model)
     try:
         from app.services import agent_context_budget as _context_budget_module
 
         context_budget_module = _context_budget_module
-        context_budget = _context_budget_module.default_budget()
+        context_budget = _context_budget_module.default_budget(provider, model)
     except Exception:
         logger.warning("上下文预算配置不可用，本轮跳过预算门控", exc_info=True)
     history_preview = agent_session_events.derive_messages(prior_events, limit=60)
@@ -792,7 +797,7 @@ async def run(
             from app.services import agent_context_budget as _budget_mod
             from app.services import agent_context_checkpoint as _checkpoint_mod
 
-            budget = _budget_mod.default_budget()
+            budget = _budget_mod.default_budget(provider, model)
             retained_seqs: list[int] = []
             if budget.retain_tokens is not None:
                 total = 0
@@ -1037,14 +1042,16 @@ async def run(
                 if stream and emit is not None:
                     last_message = await _stream_message(
                         messages, schemas, emit, provider, model,
-                        settings.agent_runtime_max_output_tokens,
+                        model_profile.max_output_tokens,
+                        thinking=model_profile.thinking_enabled,
                     )
                     _config = None
                 else:
                     last_message, _config = await model_gateway.chat_completion_message(
                         messages, temperature=0.2, provider=provider, model=model,
                         tools=schemas, tool_choice="auto",
-                        max_tokens=settings.agent_runtime_max_output_tokens,
+                        max_tokens=model_profile.max_output_tokens,
+                        thinking=model_profile.thinking_enabled,
                     )
             except model_gateway.ModelGatewayError as exc:
                 if model_gateway.is_context_window_error(str(exc)):
