@@ -1,0 +1,89 @@
+{
+  "overall": {
+    "v3": 0.86,
+    "rag": 0.73,
+    "diff_pp": 13.0,
+    "v3_ci": [
+      0.7786,
+      0.9147
+    ],
+    "rag_ci": [
+      0.6357,
+      0.8073
+    ]
+  },
+  "layers": [
+    {
+      "layer": "record_type",
+      "v3": 0.825,
+      "rag": 0.825,
+      "diff_pp": 0.0,
+      "v3_ci": [
+        0.6805,
+        0.9125
+      ],
+      "rag_ci": [
+        0.6805,
+        0.9125
+      ]
+    },
+    {
+      "layer": "template_field",
+      "v3": 0.9,
+      "rag": 0.6,
+      "diff_pp": 30.0,
+      "v3_ci": [
+        0.699,
+        0.9721
+      ],
+      "rag_ci": [
+        0.3866,
+        0.7812
+      ]
+    },
+    {
+      "layer": "evidence_forbid",
+      "v3": 0.8,
+      "rag": 0.75,
+      "diff_pp": 5.0,
+      "v3_ci": [
+        0.584,
+        0.9193
+      ],
+      "rag_ci": [
+        0.5313,
+        0.8881
+      ]
+    },
+    {
+      "layer": "ambiguity",
+      "v3": 0.9,
+      "rag": 0.5,
+      "diff_pp": 40.0,
+      "v3_ci": [
+        0.5958,
+        0.9821
+      ],
+      "rag_ci": [
+        0.2366,
+        0.7634
+      ]
+    },
+    {
+      "layer": "adversarial",
+      "v3": 1.0,
+      "rag": 0.8,
+      "diff_pp": 20.0,
+      "v3_ci": [
+        0.7225,
+        1
+      ],
+      "rag_ci": [
+        0.4902,
+        0.9433
+      ]
+    }
+  ],
+  "rag_errors": 7,
+  "note": "RAG errors counted as failures; v3 run lacks claim_status; synthetic cases"
+}
