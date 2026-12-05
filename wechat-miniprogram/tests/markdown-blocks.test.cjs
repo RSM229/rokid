@@ -116,3 +116,22 @@ test('parses 10k characters under 50ms', () => {
   assert.ok(blocks.length > 0)
   assert.ok(elapsed < 50, `parse took ${elapsed}ms`)
 })
+
+test('renders 20 representative table fixtures without losing columns', () => {
+  for (let index = 0; index < 20; index += 1) {
+    const columns = 2 + (index % 5)
+    const rows = 1 + (index % 4)
+    const header = Array.from({ length: columns }, (_, col) => `H${index}-${col}`)
+    const body = Array.from({ length: rows }, (_, row) =>
+      `| ${Array.from({ length: columns }, (_, col) => `R${row}C${col}`).join(' | ')} |`)
+    const blocks = parseMarkdown([
+      `| ${header.join(' | ')} |`,
+      `| ${header.map(() => '---').join(' | ')} |`,
+      ...body,
+    ].join('\n'))
+    const table = blocks.find(block => block.type === 'table')
+    assert.ok(table, `fixture ${index} not parsed as table`)
+    assert.equal(table.header.length, columns, `fixture ${index} header`)
+    assert.equal(table.rows.length, rows, `fixture ${index} rows`)
+  }
+})
