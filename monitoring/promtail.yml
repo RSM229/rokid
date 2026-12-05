@@ -1,4 +1,4 @@
-server:
+﻿server:
   http_listen_port: 9080
   grpc_listen_port: 0
 
@@ -14,4 +14,5 @@ scrape_configs:
       - targets: [localhost]
         labels:
           job: gdjl-backend
-          __path__: /var/log/gdjl/app-*.log
+          __path__: /var/log/gdjl/*.log
+

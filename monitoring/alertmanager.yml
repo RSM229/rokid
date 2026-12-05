@@ -1,9 +1,12 @@
 route:
-  receiver: noop
+  receiver: webhook
   group_by: ["alertname"]
   group_wait: 5s
   group_interval: 1m
   repeat_interval: 1h
 
 receivers:
-  - name: noop
+  - name: webhook
+    webhook_configs:
+      - url: http://rokid-alert-sink:8080/alert
+        send_resolved: false
