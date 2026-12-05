@@ -143,7 +143,7 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
     def test_registered_and_safe(self):
         for name in ("template_get", "rule_eval", "validate_draft", "record_resolve",
                      "process_path", "knowledge_query", "case_match", "text_search", "read_source",
-                     "table_query", "approval_get"):
+                     "table_query", "approval_get", "read_spill"):
             self.assertIn(name, self.agent_tools.TOOL_BY_NAME)
             self.assertTrue(self.agent_tools.TOOL_BY_NAME[name].concurrency_safe)
 
@@ -151,6 +151,17 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         result = await self.agent_tools.dispatch(self.ctx, "template_get", {"record_type": "旁站", "project_type": "市政"})
         self.assertTrue(result["ok"])
         self.assertEqual(result["data"]["form_no"], "市政监-9")
+
+    async def test_dispatch_output_budget(self):
+        result = await self.agent_tools.dispatch(self.ctx, "knowledge_query", {"kind": "fields", "limit": 100})
+        self.assertTrue(result["ok"])
+        self.assertTrue(result.get("spill_id"))
+        self.assertIn("truncated", result)
+        self.assertLessEqual(len(__import__("json").dumps(result, ensure_ascii=False)), 8000)
+        self.assertNotIn("proposal_create_work_records", self.agent_tools._LIMIT_TOOL_NAMES)
+        chunk = await self.agent_tools.dispatch(self.ctx, "read_spill", {"spill_id": result["spill_id"]})
+        self.assertTrue(chunk["ok"])
+        self.assertGreater(len(chunk["data"]["text"]), 0)
 
     async def test_dispatch_validate(self):
         result = await self.agent_tools.dispatch(self.ctx, "validate_draft", {

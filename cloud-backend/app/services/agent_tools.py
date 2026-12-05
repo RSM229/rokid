@@ -3866,6 +3866,18 @@ async def _kb_approval_get(ctx: ToolContext, args: dict) -> dict:
                citations=result.get("citations") or [])
 
 
+async def _read_spill(ctx: ToolContext, args: dict) -> dict:
+    from app.services import tool_output
+
+    spill_id = str(args.get("spill_id") or "").strip()
+    result = tool_output.read_spill(
+        spill_id,
+        int(args.get("offset") or 0),
+        int(args.get("limit") or 4000),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result)
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
@@ -5585,6 +5597,14 @@ TOOLS: tuple[ToolSpec, ...] = (
         concurrency_safe=True,
     ),
     ToolSpec(
+        "read_spill",
+        "读取被输出预算裁剪的完整工具结果片段（spill_id/offset/limit）。",
+        {"*spill_id": "裁剪返回的 spill_id", "offset": "字符偏移", "limit": "字符数"},
+        "work_record", "read", _read_spill,
+        ("读取 spill 全文",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
         "query_regulation",
         "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
         {"*keyword": "检索关键词", "question": "用户原始问法（可省略）"},
@@ -5626,9 +5646,14 @@ _READ_TOOL_NAMES = {
     "query_work_records", "query_documents", "query_regulation", "query_hazards",
     "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
     "record_resolve", "process_path", "knowledge_query", "case_match", "text_search", "read_source",
-    "table_query", "approval_get",
+    "table_query", "approval_get", "read_spill",
     "record_type_catalog", "record_field_template",
     "ask_user", "final", "navigate",
+}
+_LIMIT_TOOL_NAMES = {
+    "knowledge_search", "knowledge_read", "template_get", "rule_eval", "validate_draft",
+    "record_resolve", "process_path", "knowledge_query", "case_match", "text_search",
+    "read_source", "table_query", "approval_get",
 }
 _TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -5688,6 +5713,10 @@ async def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
         return _ok(f"你没有「{spec.permission}」权限，无法执行该操作，请联系项目负责人开通。")
     try:
         result = await spec.handler(ctx, args or {})
+        if name in _LIMIT_TOOL_NAMES and isinstance(result, dict):
+            from app.services import tool_output
+
+            result = tool_output.limit_result(result, name)
         if name.startswith("attachment_") and isinstance(result, dict) and result.get("ok"):
             try:
                 attachment_id = int((args or {}).get("id"))
