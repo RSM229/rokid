@@ -53,7 +53,7 @@ def _proposal_ctx(read_ids):
     return SimpleNamespace(
         attachment_ids=list(read_ids), read_attachment_ids=set(read_ids),
         message="", conversation_id="c", user=SimpleNamespace(id=1),
-        db=_FakeDb(), project_id=None,
+        db=_FakeDb(), project_id=None, project=None,
     )
 
 
@@ -146,10 +146,10 @@ class RuntimeV2Test(unittest.TestCase):
         ctx = SimpleNamespace(
             attachment_ids=[9], read_attachment_ids=set(),
             message="", conversation_id="c", user=SimpleNamespace(id=1),
-            db=None, project_id=None,
+            db=None, project_id=None, project=None,
         )
         result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
-            "candidates": [{"record_type": "巡视", "content": "现场巡视"}],
+            "candidates": [{"record_type": "巡视", "date": "2026-12-02", "content": "现场巡视"}],
         }))
         self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
 
@@ -157,11 +157,11 @@ class RuntimeV2Test(unittest.TestCase):
         ctx = SimpleNamespace(
             attachment_ids=[9], read_attachment_ids=set(),
             message="", conversation_id="c", user=SimpleNamespace(id=1),
-            db=None, project_id=None,
+            db=None, project_id=None, project=None,
         )
         result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
             "candidates": [{
-                "record_type": "巡视", "content": "现场巡视",
+                "record_type": "巡视", "date": "2026-12-02", "content": "现场巡视",
                 "sources": [{"attachment_id": 9}],
             }],
         }))
@@ -171,10 +171,10 @@ class RuntimeV2Test(unittest.TestCase):
         ctx = SimpleNamespace(
             attachment_ids=[9], read_attachment_ids=set(),
             message="", conversation_id="c", user=SimpleNamespace(id=1),
-            db=None, project_id=None,
+            db=None, project_id=None, project=None,
         )
         result = asyncio.run(agent_tools._proposal_create_work_records(ctx, {
-            "candidates": [{"record_type": "巡视", "content": "现场巡视"}],
+            "candidates": [{"record_type": "巡视", "date": "2026-12-02", "content": "现场巡视"}],
         }))
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
@@ -183,11 +183,11 @@ class RuntimeV2Test(unittest.TestCase):
         ctx = SimpleNamespace(
             attachment_ids=[9], read_attachment_ids=set(),
             message="", conversation_id="c", user=SimpleNamespace(id=1),
-            db=None, project_id=None,
+            db=None, project_id=None, project=None,
         )
         result = asyncio.run(agent_tools._proposal_create_work_records(ctx, {
             "candidates": [{
-                "record_type": "巡视", "content": "现场巡视",
+                "record_type": "巡视", "date": "2026-12-02", "content": "现场巡视",
                 "sources": [{"attachment_id": 9}],
             }],
         }))
@@ -197,7 +197,7 @@ class RuntimeV2Test(unittest.TestCase):
     def test_old_proposal_accepts_read_source_and_builds_evidence(self):
         result = asyncio.run(agent_tools._proposal_create_work_records(_proposal_ctx({9}), {
             "candidates": [{
-                "record_type": "巡视", "content": "旧路径现场巡视",
+                "record_type": "巡视", "date": "2026-12-02", "content": "旧路径现场巡视",
                 "sources": [{"attachment_id": 9, "locator": {"cell": "B3"}}],
             }],
         }))
@@ -229,11 +229,11 @@ class RuntimeV2Test(unittest.TestCase):
         ctx = SimpleNamespace(
             attachment_ids=[9], read_attachment_ids={9},
             message="", conversation_id="c", user=SimpleNamespace(id=1),
-            db=FakeDb(), project_id=None,
+            db=FakeDb(), project_id=None, project=None,
         )
         result = asyncio.run(agent_runtime_v2._proposal_work_records(ctx, {
             "candidates": [{
-                "record_type": "巡视", "content": "现场巡视",
+                "record_type": "巡视", "date": "2026-12-02", "content": "现场巡视",
                 "sources": [{"attachment_id": 9, "locator": {"page": 1}}],
             }],
         }))
@@ -246,9 +246,9 @@ class RuntimeV2Test(unittest.TestCase):
     def test_proposal_supports_multiple_candidates_and_sources(self):
         result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx({9, 12}), {
             "candidates": [
-                {"record_type": "巡视", "content": "现场巡视 A",
+                {"record_type": "巡视", "date": "2026-12-02", "content": "现场巡视 A",
                  "sources": [{"attachment_id": 9, "locator": {"page": 2}}]},
-                {"record_type": "旁站", "content": "旁站记录 B",
+                {"record_type": "旁站", "date": "2026-12-02", "content": "旁站记录 B",
                  "sources": [{"attachment_id": 12, "locator": {"row": 3}}]},
             ],
         }))
@@ -261,9 +261,9 @@ class RuntimeV2Test(unittest.TestCase):
     def test_proposal_allows_same_attachment_in_multiple_candidates(self):
         result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx({9}), {
             "candidates": [
-                {"record_type": "巡视", "content": "候选 A",
+                {"record_type": "巡视", "date": "2026-12-02", "content": "候选 A",
                  "sources": [{"attachment_id": 9}]},
-                {"record_type": "旁站", "content": "候选 B",
+                {"record_type": "旁站", "date": "2026-12-02", "content": "候选 B",
                  "sources": [{"attachment_id": 9}]},
             ],
         }))
@@ -694,7 +694,7 @@ class RuntimeV2Test(unittest.TestCase):
             agent_runtime_v2.model_gateway.stream_chat_completion = fake_stream
             try:
                 message = await agent_runtime_v2._stream_message(
-                    [{"role": "user", "content": "hi"}], [], emit, None, None,
+                    [{"role": "user", "content": "hi"}], [], emit, None, None, 1024,
                 )
             finally:
                 agent_runtime_v2.model_gateway.stream_chat_completion = original
