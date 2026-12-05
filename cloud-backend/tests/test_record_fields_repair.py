@@ -46,7 +46,7 @@ from app.services.weather import daily_weather
 
 class RecordRepairTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[4] / '.planning/record-field-audit-20261012')
+        self.tmp = tempfile.TemporaryDirectory()
         self.old_export, self.old_upload = settings.export_dir, settings.upload_dir
         settings.export_dir, settings.upload_dir = Path(self.tmp.name)/'exports', Path(self.tmp.name)/'uploads'
         settings.export_dir.mkdir(); settings.upload_dir.mkdir()
