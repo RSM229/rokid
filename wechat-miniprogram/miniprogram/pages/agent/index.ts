@@ -10,7 +10,9 @@ import { absoluteMediaUrl, config } from '../../config'
 import { getCached, invalidateCache, invalidateByPrefix, CACHE_KEYS } from '../../services/cache'
 import { ensurePrivacy } from '../../utils/privacy'
 import { themed } from '../../utils/theme'
-import { cleanMarkdown } from '../../utils/markdown'
+import { withMarkdownBlocks } from '../../utils/message-markdown'
+import type { MdBlock } from '../../utils/markdown-blocks'
+import type { MdTableView } from '../../utils/message-markdown'
 import { normalizeDateTimeInput, resolveDateTimeRange } from '../../utils/date-time-picker'
 import { DEFAULT_MODEL_ID, MODEL_CATALOG_UNIQUE, fetchModelCatalog } from '../../services/modelCatalog'
 import { FORM_CODE_BY_LABEL, createReviewPlan, saveReviewPlan, listReviewPlans, confirmReviewPlan, executeReviewPlan, editEvent, editFormField, editEvidenceWatermark, addEvidenceWatermark, confirmPlan, reviewIssues, evidenceTargetConflicts, reviewPlanFromItemPlan, reviewPlanFromServer, mergeEvents, splitEvidence, releaseEvidence, assignEvidence, addEvent, removeEvent, type ReviewPlan, type RequestPlanItemPlan } from '../../services/work-review'
@@ -145,6 +147,9 @@ interface Message {
    *  只在发送时刻按 mentions 快照算一次并随消息存下；老消息没有这个字段时
    *  WXML 回退到整段纯文本，不会出现「半个 token 被高亮」的幽灵样式。 */
   segments?: Array<{ kind: 'text' | 'mention' | 'cite'; value: string; token?: string }>
+  /** 原始 Markdown 与解析后的块；blocks 存在时 WXML 走结构化渲染，text 仅作纯文本兜底。 */
+  markdown?: string
+  blocks?: MdBlock[]
   /** 这条消息引用了哪些资料（发送时的快照）。
    *  输入框现在只写名字、文本里没有 @[ ] token，所以分段要靠名字反查；
    *  没有这个快照，用户消息里的引用名就只能显示成普通文字（用户反馈"气泡也是纯文本"）。 */
@@ -951,7 +956,7 @@ Page(themed({
     ) => {
       const p = patch as { messages?: Message[] } | null
       if (p && Array.isArray(p.messages)) {
-        patch = { ...p, messages: p.messages.map(m => withMentionSegments(m)) }
+        patch = { ...p, messages: p.messages.map(m => withMarkdownBlocks(withMentionSegments(m))) }
       }
       rawSetData(patch as never, cb)
     }
@@ -1132,8 +1137,23 @@ Page(themed({
     player.stop()
   },
 
-  toggleAgentProgress(event: WechatMiniprogram.TouchEvent) {
-    const index = Number(event.currentTarget.dataset.index)
+  toggleBlockRows(event: WechatMiniprogram.TouchEvent) {
+    const messageIndex = Number(event.currentTarget.dataset.mi)
+    const blockIndex = Number(event.currentTarget.dataset.bi)
+    const message = this.data.messages[messageIndex]
+    const block = message?.blocks?.[blockIndex]
+    if (!block || block.type !== 'table') return
+    const table = block as MdTableView
+    const expanded = !table.expanded
+    const blocks = (message.blocks || []).map((item, index) => index === blockIndex
+      ? { ...table, expanded, visibleRows: expanded ? table.rows : table.rows.slice(0, 8) }
+      : item)
+    const messages = [...this.data.messages]
+    messages[messageIndex] = { ...message, blocks }
+    this.setData({ messages })
+  },
+
+  toggleAgentProgress(event: WechatMiniprogram.TouchEvent) {    const index = Number(event.currentTarget.dataset.index)
     const messages = [...this.data.messages]
     if (!messages[index]?.progressRequestId) return
     messages[index] = { ...messages[index], progressExpanded: !messages[index].progressExpanded }
@@ -5662,9 +5682,8 @@ Page(themed({
   },
 
   addMessage(msg: Message): number {
-    if (msg.role === 'assistant' && msg.text) {
-      msg = { ...msg, text: cleanMarkdown(msg.text) }
-    }
+    // 不再在这里 cleanMarkdown：表格/列表结构需要保留，统一由 setData 包装器
+    // withMarkdownBlocks 解析成块；text 仍会得到纯文本兜底。
     // 引用 token → 气泡分段（只对带 token 的消息生效，其余走原渲染路径）
     msg = withMentionSegments(msg)
     if (!msg.timeText) {

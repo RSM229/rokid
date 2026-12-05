@@ -370,8 +370,8 @@ message 同时包含 `content`、`reasoning_content`、`role`。
 
 ### 8.1 块渲染
 
-- heading：`h1 34rpx/700`、`h2 30rpx/700`、`h3 28rpx/600`；
-- body：28rpx，line-height 1.7，段间距 12rpx；
+- heading：`h1 32rpx/700`、`h2 28rpx/700`、`h3 26rpx/600`（全部取现有字号阶梯）；
+- body：28rpx，line-height 1.65，段间距 12rpx；
 - list：项目符号/序号 + 缩进 20rpx；
 - table：`scroll-view scroll-x`，单元格 24rpx，边框仅横线；sticky 为增强项，未验证则回退；
 - code：等宽字体、浅灰底、横向滚动；

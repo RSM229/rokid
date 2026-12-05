@@ -62,16 +62,41 @@
               <image wx:for="{{item.images}}" wx:for-item="img" wx:for-index="ii" wx:key="*this" class="msg-image-grid"
                      src="{{img}}" mode="aspectFill" data-url="{{img}}" bindtap="previewImageUrl" binderror="onMsgImgError" data-mi="{{mi}}" data-imgidx="{{ii}}" />
             </view>
-            <!-- 引用块：@[资料库 …] / @名字 渲染成蓝色链接，AI 来源 [[n]] 渲染成角标。
-                 分段在发送时刻算好并随消息存下，所以老消息（无 segments）走下面的纯文本兜底。
-
-                 注意：三个 <text> 必须紧挨着写、标签之间不能有换行缩进 ——
-                 父级 .bubble-segments 是 white-space: pre-wrap，
-                 模板里的空白会被当成真实文本节点渲染，表现为
-                 「引用单独占一行、下面还空一行」。 -->
-            <view wx:if="{{item.segments}}" class="bubble-text bubble-segments"><block wx:for="{{item.segments}}" wx:for-item="seg" wx:key="index"><text wx:if="{{seg.kind === 'mention'}}" class="bubble-mention" data-token="{{seg.token}}" data-name="{{seg.value}}" catchtap="onBubbleMentionTap">{{seg.value}}</text><text wx:elif="{{seg.kind === 'cite'}}" class="bubble-cite">{{seg.value}}</text><text wx:else class="bubble-plain" user-select="{{true}}">{{seg.value}}</text></block></view>
+            <!-- 结构化 Markdown：横幅表格/列表/标题不再走纯文本。
+                 所有 setData 入口由 withMarkdownBlocks 预解析；无 blocks 的老消息仍走 segments/text。 -->
+            <view wx:if="{{item.blocks && item.blocks.length}}" class="bubble-text bubble-blocks">
+              <block wx:for="{{item.blocks}}" wx:for-item="block" wx:for-index="bi" wx:key="bi">
+                <view wx:if="{{block.type === 'heading'}}" class="md-heading md-heading-{{block.level}}"><block wx:for="{{block.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
+                <view wx:if="{{block.type === 'paragraph'}}" class="md-paragraph"><block wx:for="{{block.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
+                <view wx:if="{{block.type === 'list'}}" class="md-list">
+                  <view wx:for="{{block.items}}" wx:for-item="li" wx:for-index="liIndex" wx:key="liIndex" class="md-list-row {{li.depth ? 'md-list-depth-1' : ''}}">
+                    <text class="md-list-marker">{{block.ordered ? (liIndex + 1) + '.' : '•'}}</text>
+                    <view class="md-list-text"><block wx:for="{{li.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
+                  </view>
+                </view>
+                <view wx:if="{{block.type === 'table'}}" class="md-table-wrap">
+                  <scroll-view scroll-x class="md-table-scroll">
+                    <view class="md-table">
+                      <view class="md-tr md-thead">
+                        <block wx:for="{{block.header}}" wx:for-item="cell" wx:for-index="ci" wx:key="ci"><view class="md-td md-th"><block wx:for="{{cell}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view></block>
+                      </view>
+                      <block wx:for="{{block.visibleRows}}" wx:for-item="row" wx:for-index="ri" wx:key="ri">
+                        <view class="md-tr"><block wx:for="{{row}}" wx:for-item="cell" wx:for-index="ci" wx:key="ci"><view class="md-td"><block wx:for="{{cell}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view></block></view>
+                      </block>
+                    </view>
+                  </scroll-view>
+                  <text wx:if="{{block.expandable}}" class="md-table-toggle" data-mi="{{mi}}" data-bi="{{bi}}" bindtap="toggleBlockRows">{{block.expanded ? '收起表格' : '展开全部 ' + block.totalRows + ' 行'}}</text>
+                </view>
+                <view wx:if="{{block.type === 'code'}}" class="md-code-wrap"><scroll-view scroll-x class="md-code-scroll"><text class="md-code-block" user-select="{{true}}">{{block.text}}</text></scroll-view></view>
+                <view wx:if="{{block.type === 'quote'}}" class="md-quote"><block wx:for="{{block.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
+                <view wx:if="{{block.type === 'hr'}}" class="md-hr"></view>
+              </block>
+            </view>
             <block wx:else>
-              <text wx:if="{{item.text}}" class="bubble-text" user-select="{{true}}">{{item.text}}</text>
+              <view wx:if="{{item.segments}}" class="bubble-text bubble-segments"><block wx:for="{{item.segments}}" wx:for-item="seg" wx:key="index"><text wx:if="{{seg.kind === 'mention'}}" class="bubble-mention" data-token="{{seg.token}}" data-name="{{seg.value}}" catchtap="onBubbleMentionTap">{{seg.value}}</text><text wx:elif="{{seg.kind === 'cite'}}" class="bubble-cite">{{seg.value}}</text><text wx:else class="bubble-plain" user-select="{{true}}">{{seg.value}}</text></block></view>
+              <block wx:else>
+                <text wx:if="{{item.text}}" class="bubble-text" user-select="{{true}}">{{item.text}}</text>
+              </block>
             </block>
           </view>
           <view wx:if="{{item.text}}" class="bubble-meta">

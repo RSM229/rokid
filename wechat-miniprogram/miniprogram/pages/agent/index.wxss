@@ -142,6 +142,33 @@
 /* 气泡内的引用胶囊：@[资料库 …] 不再和普通文字混在一起 */
 .bubble-segments { white-space: pre-wrap; word-break: break-word; line-height: 1.65; }
 .bubble-plain { white-space: pre-wrap; }
+/* ===== 结构化 Markdown：标题/段落/列表/表格/代码/引用 ===== */
+.bubble-blocks { white-space: normal; word-break: break-word; }
+.md-paragraph { font-size: 28rpx; line-height: 1.65; color: var(--ink, #243447); margin: 0 0 12rpx; white-space: pre-wrap; }
+.md-heading { font-weight: 700; line-height: 1.35; color: var(--ink, #11131a); margin: 18rpx 0 10rpx; }
+.md-heading-1 { font-size: 32rpx; }
+.md-heading-2 { font-size: 28rpx; }
+.md-heading-3, .md-heading-4, .md-heading-5, .md-heading-6 { font-size: 26rpx; font-weight: 600; }
+.md-bold { font-weight: 600; color: var(--ink, #11131a); }
+.md-inline-code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 24rpx; line-height: 1.5; padding: 2rpx 8rpx; border-radius: 6rpx; background: rgba(17,19,26,0.06); color: var(--ink, #243447); }
+.md-list { margin: 4rpx 0 12rpx; }
+.md-list-row { display: flex; align-items: flex-start; gap: 10rpx; font-size: 28rpx; line-height: 1.65; }
+.md-list-depth-1 { padding-left: 22rpx; }
+.md-list-marker { flex: none; color: var(--ink-3, #8a94a6); font-size: 28rpx; line-height: 1.65; }
+.md-list-text { flex: 1; min-width: 0; white-space: pre-wrap; }
+.md-table-wrap { width: 100%; margin: 6rpx 0 16rpx; }
+.md-table-scroll { width: 100%; }
+.md-table { display: inline-block; vertical-align: top; border-top: 1rpx solid rgba(17,19,26,0.10); }
+.md-tr { display: flex; align-items: stretch; }
+.md-td { flex: 0 0 auto; min-width: 140rpx; max-width: 420rpx; padding: 10rpx 14rpx; font-size: 24rpx; line-height: 1.5; border-bottom: 1rpx solid rgba(17,19,26,0.08); border-right: 1rpx solid rgba(17,19,26,0.08); white-space: nowrap; color: var(--ink, #243447); }
+.md-td:last-child { border-right: 0; }
+.md-th { font-weight: 600; background: rgba(17,19,26,0.04); }
+.md-table-toggle { display: block; padding: 10rpx 0 2rpx; font-size: 20rpx; line-height: 1.5; color: var(--link, #0a84ff); }
+.md-code-wrap { width: 100%; margin: 6rpx 0 14rpx; }
+.md-code-scroll { width: 100%; box-sizing: border-box; padding: 12rpx 14rpx; border-radius: 12rpx; background: rgba(17,19,26,0.05); }
+.md-code-block { font-family: "SFMono-Regular", Consolas, monospace; font-size: 24rpx; line-height: 1.5; white-space: pre; color: var(--ink, #243447); }
+.md-quote { margin: 6rpx 0 14rpx; padding-left: 16rpx; border-left: 4rpx solid rgba(17,19,26,0.14); color: var(--ink-3, #65737d); font-size: 28rpx; line-height: 1.65; white-space: pre-wrap; }
+.md-hr { height: 1rpx; margin: 16rpx 0; background: rgba(17,19,26,0.10); }
 /* 气泡里的 @ 引用：只显示名字、蓝色、像链接一样可点（外壳 @[ ] 已去掉）。
    用户要求 2026-11-23：不要胶囊底色，做成文字链接观感。
    蓝色是「链接」语义色，与黑白主题不冲突（iOS 里链接本身就是蓝色）。 */
