@@ -55,8 +55,11 @@ class _FakeSession:
         return _Scalars(self._default_kb_id)
 
 
-def _make_doc(path, kb_id=12, name="测试文书"):
-    return SimpleNamespace(path=path, kb_id=kb_id, name=name)
+def _make_doc(path, kb_id=12, name="测试文书", doc_id=42):
+    return SimpleNamespace(
+        path=path, kb_id=kb_id, name=name,
+        filename=name, id=doc_id,
+    )
 
 
 class UserKbOrphanTests(unittest.TestCase):
@@ -91,6 +94,7 @@ class UserKbOrphanTests(unittest.TestCase):
         by_sid = {s["source_id"]: s for s in sources}
         self.assertIn("user_kb/12/doc.pdf", by_sid)
         self.assertEqual(by_sid["user_kb/12/doc.pdf"]["kb_id"], 12)
+        self.assertEqual(by_sid["user_kb/12/doc.pdf"]["source_entity_id"], 42)
 
     def test_orphan_user_kb_file_is_skipped(self):
         reg = str(self.root / "user_kb" / "12" / "doc.pdf")

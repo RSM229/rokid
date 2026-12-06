@@ -668,6 +668,7 @@ def index_source(
     source_id: str,
     source_name: str,
     text: str,
+    source_entity_id: int | None = None,
     kb_id: int | None = None,
     project_id: int | None = None,
     bridge_doc: str | None = None,
@@ -731,6 +732,7 @@ def index_source(
     for position, (chunk_index, value) in enumerate(head_texts):
         vector = _vector_at(position)
         rows.append(KbChunk(
+            source_entity_id=source_entity_id,
             kb_id=kb_id,
             project_id=project_id,
             source_type=source_type,
@@ -747,6 +749,7 @@ def index_source(
     for position, chunk in enumerate(chunks):
         vector = _vector_at(position + offset)
         rows.append(KbChunk(
+            source_entity_id=source_entity_id,
             kb_id=kb_id,
             project_id=project_id,
             source_type=source_type,
@@ -790,7 +793,7 @@ def _collect_knowledge_files(session: Session) -> list[dict]:
     # 已登记文档 → (kb_id, 显示名) 映射（按绝对路径）。
     # 显示名必须取自 DB：上传时文件以 uuid 落盘，若用 path.stem，
     # 索引里的文档名会变成一串十六进制，标题块（chunk_index=-1）随之失效。
-    registered: dict[str, tuple[int, str]] = {}
+    registered: dict[str, tuple[int, str, int]] = {}
     for doc in session.execute(
         select(KnowledgeDocument).where(
             KnowledgeDocument.is_deleted.is_(None)
@@ -798,7 +801,9 @@ def _collect_knowledge_files(session: Session) -> list[dict]:
         )
     ).scalars().all():
         if doc.path:
-            registered[os.path.normpath(doc.path)] = (doc.kb_id, doc.filename or doc.name or "")
+            registered[os.path.normpath(doc.path)] = (
+                doc.kb_id, doc.filename or doc.name or "", int(doc.id),
+            )
     default_kb_id = session.execute(select(KnowledgeBase.id).order_by(KnowledgeBase.id)).scalars().first()
 
     # 知识图谱实体是对文档内容的凝练。把它们作为**独立的实体摘要块**编进该文档
@@ -847,6 +852,7 @@ def _collect_knowledge_files(session: Session) -> list[dict]:
             "source_name": display_name or path.stem,
             "path": path,
             "kb_id": kb_id,
+            "source_entity_id": hit[2] if hit else None,
             "project_id": None,
             "extra_text": "\n".join(notes) if notes else "",
         })
@@ -907,6 +913,7 @@ def _collect_work_records(session: Session) -> list[dict]:
             "source_id": str(record.id),
             "source_name": f"{record.record_type or '工作'}记录 #{record.id}",
             "text": "\n".join(part for part in parts if part),
+            "source_entity_id": int(record.id),
             "kb_id": None,
             "project_id": record.project_id,
         })
@@ -936,6 +943,7 @@ def _collect_documents(session: Session) -> list[dict]:
             "source_id": str(doc.id),
             "source_name": doc.title or f"文书 #{doc.id}",
             "text": "\n".join(part for part in parts if part),
+            "source_entity_id": int(doc.id),
             "kb_id": None,
             "project_id": doc.project_id,
         })
@@ -952,6 +960,7 @@ def _collect_notes(session: Session) -> list[dict]:
             "source_id": str(note.id),
             "source_name": note.title or f"笔记 #{note.id}",
             "text": f"{note.title or ''}\n{_readable(note.content)}",
+            "source_entity_id": int(note.id),
             "kb_id": note.source_kb_id,
             "project_id": None,
         })
@@ -972,6 +981,7 @@ def _collect_kg_entities(session: Session) -> list[dict]:
             ),
             "source_id": str(entity.id),
             "source_name": entity.name or f"实体 #{entity.id}",
+            "source_entity_id": int(entity.id),
             "bridge_doc": entity.source_doc,
             "text": "\n".join(part for part in [
                 f"实体类型：{entity.entity_type or ''}",
@@ -1091,6 +1101,7 @@ def build_all(
                         source_id=source["source_id"],
                         source_name=source["source_name"],
                         text=text,
+                        source_entity_id=source.get("source_entity_id"),
                         kb_id=source.get("kb_id"),
                         project_id=source.get("project_id"),
                         bridge_doc=source.get("bridge_doc"),
