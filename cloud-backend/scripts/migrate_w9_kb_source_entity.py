@@ -6,7 +6,8 @@
 
 只做 expand：
   - 加 nullable source_entity_id + 索引；
-  - 回填 knowledge_doc/work_record/document/note；
+  - knowledge_doc -> knowledge_documents.id（按 path 后缀匹配，歧义源跳过）；
+  - work_record -> work_records.id；document -> documents.id；note -> notes.id；
   - 不删 source_id，不改 API/读路径。
 未知 source_type 保持 NULL，后续单独处理。
 """
@@ -20,31 +21,26 @@ from sqlalchemy import text
 
 from app.database import engine
 
+RESET_KNOWLEDGE_DOC = (
+    "UPDATE kb_chunks SET source_entity_id = NULL "
+    "WHERE source_type = 'knowledge_doc'"
+)
+
 UPDATES = [
     (
-        "knowledge_doc:user_kb",
-        "UPDATE kb_chunks c JOIN documents d "
-        "ON d.id = CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(c.source_id, 'document_', -1), '_r', 1) AS UNSIGNED) "
+        "knowledge_doc:suffix",
+        "UPDATE kb_chunks c "
+        "JOIN knowledge_documents d ON d.path LIKE CONCAT('%', c.source_id) "
+        "LEFT JOIN knowledge_documents d2 ON d2.path LIKE CONCAT('%', c.source_id) "
+        "AND d2.id <> d.id "
         "SET c.source_entity_id = d.id "
-        "WHERE c.source_type = 'knowledge_doc' AND c.source_id LIKE 'user_kb/%' "
-        "AND c.source_id REGEXP 'document_[0-9]+_r[0-9]+' AND c.source_entity_id IS NULL",
-        "SELECT COUNT(*) FROM kb_chunks c JOIN documents d "
-        "ON d.id = CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(c.source_id, 'document_', -1), '_r', 1) AS UNSIGNED) "
-        "WHERE c.source_type = 'knowledge_doc' AND c.source_id LIKE 'user_kb/%' "
-        "AND c.source_id REGEXP 'document_[0-9]+_r[0-9]+'",
-        "SELECT COUNT(*) FROM kb_chunks WHERE source_type = 'knowledge_doc' AND source_id LIKE 'user_kb/%' AND source_id REGEXP 'document_[0-9]+_r[0-9]+'",
-    ),
-    (
-        "knowledge_doc:builtin",
-        "UPDATE kb_chunks c JOIN knowledge_documents d "
-        "ON d.filename = SUBSTRING_INDEX(c.source_id, '/', -1) AND d.kb_id = c.kb_id "
-        "SET c.source_entity_id = d.id "
-        "WHERE c.source_type = 'knowledge_doc' AND c.source_id NOT LIKE 'user_kb/%' "
-        "AND c.source_entity_id IS NULL",
-        "SELECT COUNT(*) FROM kb_chunks c JOIN knowledge_documents d "
-        "ON d.filename = SUBSTRING_INDEX(c.source_id, '/', -1) AND d.kb_id = c.kb_id "
-        "WHERE c.source_type = 'knowledge_doc' AND c.source_id NOT LIKE 'user_kb/%'",
-        "SELECT COUNT(*) FROM kb_chunks WHERE source_type = 'knowledge_doc' AND source_id NOT LIKE 'user_kb/%'",
+        "WHERE c.source_type = 'knowledge_doc' AND d2.id IS NULL",
+        "SELECT COUNT(*) FROM kb_chunks c "
+        "JOIN knowledge_documents d ON d.path LIKE CONCAT('%', c.source_id) "
+        "LEFT JOIN knowledge_documents d2 ON d2.path LIKE CONCAT('%', c.source_id) "
+        "AND d2.id <> d.id "
+        "WHERE c.source_type = 'knowledge_doc' AND d2.id IS NULL",
+        "SELECT COUNT(*) FROM kb_chunks WHERE source_type = 'knowledge_doc'",
     ),
     (
         "work_record",
@@ -124,6 +120,7 @@ async def main() -> int:
             print(f"source_entity_id_exists={has_col}")
             await _report(conn, has_col)
             if args.dry_run:
+                print("  would reset knowledge_doc source_entity_id")
                 for label, _sql, preview, total_sql in UPDATES:
                     matched = (await conn.execute(text(preview))).scalar() or 0
                     total = (await conn.execute(text(total_sql))).scalar() or 0
@@ -140,6 +137,8 @@ async def main() -> int:
                     "CREATE INDEX ix_kb_chunks_source_entity "
                     "ON kb_chunks (source_type, source_entity_id)"
                 ))
+            reset = await conn.execute(text(RESET_KNOWLEDGE_DOC))
+            print(f"  reset knowledge_doc source_entity_id: rowcount={reset.rowcount}")
             for label, sql, _preview, _total in UPDATES:
                 result = await conn.execute(text(sql))
                 print(f"  backfilled {label}: rowcount={result.rowcount}")

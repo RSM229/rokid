@@ -44,28 +44,40 @@ source_type:
 - 用 `source_name = documents.name` 也 0；
 - 说明这是路径/名字绑定，不是 ID。
 
-## 3. 映射方案
+## 3. 映射方案（已被修正）
 
-### user_kb 路径
+### 第一次尝试：knowledge_doc 混用 documents.id / knowledge_documents.id
 
-`user_kb/{kb_id}/document_{document_id}_r{revision}.ext`
+最初把：
 
-直接解析 `document_{id}` -> `documents.id`。
+- `user_kb/.../document_{id}` -> `documents.id`
+- builtin 路径 -> `knowledge_documents.id`
 
-匹配：
+这导致 **同一 `source_entity_id` 列混用两张表的 ID**，语义不唯一，不能切读。
+影子审计发现后推翻。
+
+### 修正：knowledge_doc 统一 knowledge_documents.id
+
+`knowledge_documents` 里也有 411 个 user_kb 行，`path` 是绝对路径，但以相对
+`source_id` 结尾：
 
 ```text
-1384 / 1541
+source_id:  user_kb/12/document_191_r1.pdf
+d.path:     /app/知识库/user_kb/12/document_191_r1.pdf
 ```
 
-### builtin 知识库路径
+因此统一：
 
-`{目录}/{filename}` -> `knowledge_documents.filename + kb_id`。
+```sql
+JOIN knowledge_documents d ON d.path LIKE CONCAT('%', c.source_id)
+```
+
+歧义保护：同一 source_id 命中多行时保持 NULL（不随便选）。
 
 匹配：
 
 ```text
-165 / 457（实际回填 162）
+1772 / 2070
 ```
 
 ### 其他类型
@@ -75,7 +87,7 @@ source_type:
 - `note`：4/4；
 - `kg_*` / `severe_defect`：暂不映射，保持 NULL。
 
-## 4. 已执行的 expand
+## 4. 已执行的 expand（含纠正）
 
 脚本：
 
@@ -84,21 +96,20 @@ python scripts/migrate_w9_kb_source_entity.py --dry-run
 python scripts/migrate_w9_kb_source_entity.py --yes
 ```
 
-实际执行：
+纠正执行：
 
 ```text
-source_entity_id_exists = True
-backfilled knowledge_doc:user_kb = 1384
-backfilled knowledge_doc:builtin = 162
-backfilled work_record = 1970
-backfilled document = 1353
-backfilled note = 4
+reset knowledge_doc source_entity_id = 2070
+backfilled knowledge_doc:suffix = 1772
+backfilled work_record = 0（已回填）
+backfilled document = 0
+backfilled note = 0
 ```
 
 回填后：
 
 ```text
-knowledge_doc 1546 / 2070
+knowledge_doc 1772 / 2070
 work_record   1970 / 1970
 document      1353 / 1353
 note             4 / 4
@@ -108,7 +119,7 @@ kg_*              0 / 528
 合计解析：
 
 ```text
-4873 / 5925（82.3%）
+5099 / 5925（86.1%）
 ```
 
 ## 5. 边界与风险
@@ -116,9 +127,10 @@ kg_*              0 / 528
 - 只加 nullable `source_entity_id` + 索引；
 - 保留 `source_id`，不改 API/读路径；
 - 不删旧列、不改数据语义；
-- `knowledge_doc` 仍有 524 条未解析（builtin 295 + user_kb 157 等）；
+- `knowledge_doc` 仍有 298 条未解析（歧义/未登记路径）；
 - KG 类 528 条未解析；
-- **新写入的 chunk 仍是 NULL**：`rag_index` 还没 dual-write；
+- 合计 826 条未解析（5925 - 5099）；
+- 本刀时新 chunk 仍 NULL；后续 W9-B2 已做 rag_index dual-write；
 - 回填只写新列，可回退（置空/后续切读前）。
 
 ## 6. 验证
@@ -126,9 +138,11 @@ kg_*              0 / 528
 ```text
 tests/test_kb_search.py
 tests/test_work_record_application.py
-14 passed
-health=200
+14 passed（本刀时）
 ```
+
+后续 W9-B2 修正测试后为 17 passed；详见
+`docs/架构改造-W9B2-rag-index-dualwrite-2026-12-07.md`。
 
 ## 7. 下一刀
 
