@@ -1,6 +1,11 @@
 """只读查询工具（从 agent_tools 拆出）。"""
 from __future__ import annotations
 
+from app.services.agent_limits import (
+    DEFAULT_KNOWLEDGE_READ_CHARS,
+    DEFAULT_READ_CHARS,
+)
+
 import asyncio
 import json
 import logging
@@ -174,9 +179,9 @@ async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
     if entity_id is None and source_id:
         entity_id = await asyncio.to_thread(rag_index.source_entity_id_for, source_id)
     try:
-        max_chars = int(args.get("max_chars") or 8000)
+        max_chars = int(args.get("max_chars") or DEFAULT_KNOWLEDGE_READ_CHARS)
     except (TypeError, ValueError):
-        max_chars = 8000
+        max_chars = DEFAULT_KNOWLEDGE_READ_CHARS
     doc = None
     if entity_id is not None:
         doc = await asyncio.to_thread(
@@ -374,7 +379,7 @@ async def _read_spill(ctx: ToolContext, args: dict) -> dict:
     result = tool_output.read_spill(
         spill_id,
         int(args.get("offset") or 0),
-        int(args.get("limit") or 4000),
+        int(args.get("limit") or DEFAULT_READ_CHARS),
     )
     return _ok(result["reply"], ok=result["ok"], data=result)
 

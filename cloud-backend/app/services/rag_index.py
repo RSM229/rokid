@@ -11,6 +11,11 @@ async 事件循环里混用会话。
 """
 from __future__ import annotations
 
+from app.services.agent_limits import (
+    DEFAULT_KNOWLEDGE_READ_CHARS,
+    MAX_KNOWLEDGE_READ_CHARS,
+)
+
 import asyncio
 import hashlib
 import json
@@ -659,7 +664,7 @@ def read_source(source_id: str, *, max_chars: int = 8000) -> dict | None:
         "source_name": rows[0].get("source_name"),
         "kb_id": rows[0].get("kb_id"),
         "chunks": len(rows),
-        "text": text[:max(500, min(int(max_chars or 8000), 20000))],
+        "text": text[:max(500, min(int(max_chars or DEFAULT_KNOWLEDGE_READ_CHARS), MAX_KNOWLEDGE_READ_CHARS))],
     }
 
 

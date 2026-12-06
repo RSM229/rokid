@@ -1,6 +1,11 @@
 """附件只读工具（从 agent_tools 拆出）。"""
 from __future__ import annotations
 
+from app.services.agent_limits import (
+    DEFAULT_READ_CHARS,
+    MAX_READ_CHARS,
+)
+
 import json
 
 from app.services.agent_tool_base import ToolContext, ok as _ok
@@ -64,7 +69,7 @@ async def _attachment_describe(ctx: ToolContext, args: dict) -> dict:
                 if observation:
                     text += f"\n画面观察：{observation}"
             else:
-                read = await attachments.read_text(row, limit=4000)
+                read = await attachments.read_text(row, limit=DEFAULT_READ_CHARS)
                 content = str(read.get("text") or "").strip()
                 text = f"【文件】{row.filename}\n{content}" if content else ""
             if text.strip():
@@ -82,7 +87,7 @@ async def _attachment_read_text(ctx: ToolContext, args: dict) -> dict:
     from app.services import agent_attachment_service as attachments
 
     result = await attachments.read_text(
-        row, offset=int(args.get("offset") or 0), limit=min(int(args.get("limit") or 4000), 12000),
+        row, offset=int(args.get("offset") or 0), limit=min(int(args.get("limit") or DEFAULT_READ_CHARS), MAX_READ_CHARS),
     )
     return _ok(
         f"【{row.filename}｜字符 {result['offset']}-{result['offset'] + len(result['text'])}/"

@@ -1,0 +1,7 @@
+"""Agent 读取类工具的具名限制（W8 常量收口）。"""
+from __future__ import annotations
+
+DEFAULT_READ_CHARS = 4000
+MAX_READ_CHARS = 12000
+DEFAULT_KNOWLEDGE_READ_CHARS = 8000
+MAX_KNOWLEDGE_READ_CHARS = 20000
