@@ -3679,17 +3679,16 @@ Page(themed({
   discardHazardCandidate(event: WechatMiniprogram.TouchEvent) {
     const index = Number(event.currentTarget.dataset.index)
     const id = String(event.currentTarget.dataset.id || '')
-    const messages = [...this.data.messages]
-    const candidates = messages[index]?.hazardCandidates || []
-    if (messages[index]?.hazardCandidateBusy) return
-    messages[index] = {
-      ...messages[index],
-      hazardCandidates: candidates.map(item => item.id === id && item.status === 'pending'
-        ? { ...item, selected: false, status: 'discarded', statusText: '已排除' }
-        : item),
-    }
-    messages[index].hazardPendingCount = (messages[index].hazardCandidates || []).filter(item => item.status === 'pending').length
-    this.setData({ messages })
+    const candidates = this.data.messages[index]?.hazardCandidates || []
+    if (this.data.messages[index]?.hazardCandidateBusy) return
+    const next = candidates.map(item => item.id === id && item.status === 'pending'
+      ? { ...item, selected: false, status: 'discarded' as const, statusText: '已排除' }
+      : item)
+    this.patchAgentMessage(index, current => ({
+      ...current,
+      hazardCandidates: next,
+      hazardPendingCount: next.filter(item => item.status === 'pending').length,
+    }))
   },
 
   async confirmHazardCandidates(event: WechatMiniprogram.TouchEvent) {
@@ -3706,13 +3705,11 @@ Page(themed({
       ? { ...item, status: 'committing' as const, statusText: '正在建档', error: '' }
       : item)
     const update = (busy: boolean, result?: string) => {
-      const messages = [...this.data.messages]
-      messages[index] = {
-        ...messages[index], hazardCandidates: working, hazardCandidateBusy: busy,
+      this.patchAgentMessage(index, current => ({
+        ...current, hazardCandidates: working, hazardCandidateBusy: busy,
         hazardPendingCount: working.filter(item => item.status === 'pending').length,
         ...(result === undefined ? {} : { hazardCandidateResult: result }),
-      }
-      this.setData({ messages })
+      }))
     }
     update(true)
     try {
