@@ -160,10 +160,18 @@ def _fallback_schema(spec: agent_tools.ToolSpec) -> dict[str, Any]:
     return _tool_schema(spec.name, spec.desc, properties, required)
 
 
+_ATTACHMENT_TOOL_NAMES = frozenset({
+    "attachment_describe", "attachment_read_text", "attachment_read_table",
+    "attachment_view_image", "attachment_search",
+})
+
+
 def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = False) -> list[dict[str, Any]]:
-    """能力可见性：只按权限过滤；step/attachments 仅为调用兼容，不参与策略。"""
-    _ = step, has_attachments
+    """能力可见性：按权限过滤；无附件时不下发附件工具 schema。"""
+    _ = step
     names = set(V2_TOOLS)
+    if not has_attachments:
+        names -= _ATTACHMENT_TOOL_NAMES
     schemas: list[dict[str, Any]] = []
     seen: set[str] = set()
     for spec in agent_tools.TOOLS:
