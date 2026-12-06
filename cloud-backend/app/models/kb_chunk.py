@@ -28,6 +28,11 @@ class KbChunk(Base):
     source_type: Mapped[str] = mapped_column(String(32), index=True)
     # 来源标识：知识库文档用相对路径，业务记录用主键
     source_id: Mapped[str] = mapped_column(String(160))
+    # 解析后的本地实体 id（knowledge_doc/work_record/document/note）；
+    # source_id 保留兼容，新代码优先用本列关联。
+    source_entity_id: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, index=True, comment="解析后的本地实体 id",
+    )
     # 展示名（文档名 / 文书标题）
     source_name: Mapped[str] = mapped_column(String(256))
     # sha256(原文)，用于幂等增量
