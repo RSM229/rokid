@@ -22,6 +22,10 @@ HTTP_LATENCY = Histogram(
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
     registry=METRICS_REGISTRY,
 )
+CACHE_EVENTS = Counter(
+    "gdjl_cache_events_total", "Cache hit/miss/error events", ["cache", "result"],
+    registry=METRICS_REGISTRY,
+)
 MODEL_SLOTS = Gauge(
     "gdjl_model_slots_in_use", "Model slots currently held", ["model"],
     registry=METRICS_REGISTRY,

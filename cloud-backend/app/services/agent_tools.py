@@ -4372,18 +4372,27 @@ def _summary_cache_scope(user_id: Any, project_id: int | None) -> str:
 
 
 async def _get_cached_summaries(user_id: Any, project_id: int | None, limit: int):
+    from app.services import metrics
+
     client = await _summary_cache_client()
     if client is None:
+        metrics.CACHE_EVENTS.labels("conversation_list", "disabled").inc()
         return None
     scope = _summary_cache_scope(user_id, project_id)
     try:
         version = await client.get(f"gdjl:conv:sumver:{scope}") or "0"
         raw = await client.get(f"gdjl:conv:sum:{scope}:{limit}:{version}")
         if raw is None:
+            metrics.CACHE_EVENTS.labels("conversation_list", "miss").inc()
             return None
         data = json.loads(raw)
-        return data if isinstance(data, list) else None
+        if isinstance(data, list):
+            metrics.CACHE_EVENTS.labels("conversation_list", "hit").inc()
+            return data
+        metrics.CACHE_EVENTS.labels("conversation_list", "error").inc()
+        return None
     except Exception:
+        metrics.CACHE_EVENTS.labels("conversation_list", "error").inc()
         return None
 
 
@@ -4416,8 +4425,11 @@ async def _invalidate_summary_cache(user_id: Any, project_id: int | None) -> Non
 
 async def _get_cached_detail(user_id: Any, project_id: int | None, conversation_id: str,
                              limit: int, before_id: int | None):
+    from app.services import metrics
+
     client = await _summary_cache_client()
     if client is None:
+        metrics.CACHE_EVENTS.labels("conversation_detail", "disabled").inc()
         return None
     scope = _summary_cache_scope(user_id, project_id)
     try:
@@ -4427,10 +4439,16 @@ async def _get_cached_detail(user_id: Any, project_id: int | None, conversation_
             f"gdjl:conv:detail:{scope}:{conversation_id}:{int(limit)}:{before}:{version}"
         )
         if raw is None:
+            metrics.CACHE_EVENTS.labels("conversation_detail", "miss").inc()
             return None
         data = json.loads(raw)
-        return data if isinstance(data, dict) else None
+        if isinstance(data, dict):
+            metrics.CACHE_EVENTS.labels("conversation_detail", "hit").inc()
+            return data
+        metrics.CACHE_EVENTS.labels("conversation_detail", "error").inc()
+        return None
     except Exception:
+        metrics.CACHE_EVENTS.labels("conversation_detail", "error").inc()
         return None
 
 
