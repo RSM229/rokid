@@ -57,7 +57,7 @@ async def push_to_glasses(user_id: int, title: str, body: str, payload: dict[str
 
     # WebSocket 实时推送
     try:
-        from app.routers.ws import broadcast_to_user
+        from app.services.ws_hub import broadcast_to_user
         await broadcast_to_user(user_id, {
             "event": "notification",
             "data": {"title": title, "body": body, "payload": payload or {}, "ts": ts},
@@ -87,7 +87,7 @@ async def push_realtime(user_id: int, event_type: str, data: dict[str, Any]) -> 
     logger.info(f"[notification realtime] -> user#{user_id}: {event_type}")
 
     try:
-        from app.routers.ws import broadcast_to_user
+        from app.services.ws_hub import broadcast_to_user
         await broadcast_to_user(user_id, {"event": event_type, "data": data, "ts": ts})
     except Exception as exc:
         logger.debug(f"[notification realtime] WebSocket 推送失败：{exc}")

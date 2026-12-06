@@ -428,7 +428,7 @@ async def apply_video_watermark_background(
     在视频上传后立即返回，水印在后台异步执行。
     处理开始、完成、失败时通过 WebSocket 推送进度通知。
     """
-    from app.routers.ws import broadcast_to_user
+    from app.services.ws_hub import broadcast_to_user
 
     input_path = Path(input_path)
     output_path = Path(output_path)
