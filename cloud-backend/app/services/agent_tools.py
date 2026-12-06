@@ -4457,6 +4457,10 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
 
     messages = [_conversation_content(row) for row in rows]
     if not messages:
+        # 分页空页不是“没有消息表”，不能回退到 legacy memory：
+        # before_id 翻过头时 total 仍 >0，应直接返回 None。
+        if page_size and total > 0:
+            return None
 
         memory = (await db.execute(select(AgentConversationMemory).where(
             AgentConversationMemory.user_id == int(user_id),

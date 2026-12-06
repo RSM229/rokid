@@ -219,5 +219,30 @@ class AgentConversationHistoryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(page2["messages"][0]["text"], "用户0")
 
 
+    async def test_exact_page_has_no_more(self):
+        """恰好 30 条时 has_more=False，before_id 再取为空。"""
+        async with self.session_factory() as db:
+            for index in range(15):
+                await agent_tools.record_conversation_message(
+                    db, 11, "wx-exact", f"用户{index}", project_id=1,
+                )
+                await agent_tools.append_conversation_response(db, 11, "wx-exact", {
+                    "kind": "chat", "reply": f"助手{index}", "cards": [], "actions": [],
+                }, project_id=1)
+            await db.commit()
+
+            detail = await agent_tools.get_conversation_detail(
+                db, 11, "wx-exact", project_id=1, limit=30,
+            )
+            self.assertIsNotNone(detail)
+            self.assertEqual(detail["message_count"], 30)
+            self.assertEqual(len(detail["messages"]), 30)
+            self.assertFalse(detail["has_more"])
+            self.assertIsNone(await agent_tools.get_conversation_detail(
+                db, 11, "wx-exact", project_id=1, limit=30,
+                before_id=detail["oldest_message_id"],
+            ))
+
+
 if __name__ == "__main__":
     unittest.main()
