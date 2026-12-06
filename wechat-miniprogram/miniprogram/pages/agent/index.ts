@@ -1645,7 +1645,13 @@ Page(themed({
           scrollAnchor: `msg-${older.length}`,
         })
         return
-      } catch {
+      } catch (error) {
+        const statusCode = (error as { statusCode?: number })?.statusCode
+        if (statusCode === 404) {
+          // 空页 = 没有更早消息；不是失败，避免误报 toast。
+          this.setData({ historyHasMore: false })
+          return
+        }
         wx.showToast({ title: '更早消息加载失败', icon: 'none' })
         return
       }
