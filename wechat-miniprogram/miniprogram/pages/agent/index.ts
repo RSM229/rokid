@@ -5010,7 +5010,10 @@ Page(themed({
       timeText: formatMessageTime(),
     }
     const messages = [...this.data.messages, userMsg] as Message[]
-    this.setData({ messages, loading: true })
+    this.setData({
+      [`messages[${messages.length - 1}]`]: withMentionSegments(userMsg),
+      loading: true,
+    } as Record<string, unknown>)
     try {
       const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
@@ -5025,13 +5028,7 @@ Page(themed({
       })
       this.applyAgentReply(result, messages)
     } catch (error) {
-      this.setData({
-        messages: [...messages, {
-          role: 'assistant',
-          text: `附件整理失败：${(error as Error).message}`,
-          timeText: formatMessageTime(),
-        }],
-      })
+      this.addMessage({ role: 'assistant', text: `附件整理失败：${(error as Error).message}` })
     } finally {
       this.setData({ loading: false })
       this.saveCurrentSession()
@@ -5110,7 +5107,10 @@ Page(themed({
     const brief = content.slice(0, 3000)
     const userMsg: Message = { role: 'user', text: `导入文件《${filename}》，请根据文件内容生成对应的工作记录`, timeText: formatMessageTime() }
     const messages = [...this.data.messages, userMsg] as Message[]
-    this.setData({ messages, loading: true })
+    this.setData({
+      [`messages[${messages.length - 1}]`]: withMentionSegments(userMsg),
+      loading: true,
+    } as Record<string, unknown>)
     try {
       // 走智能体：让服务端真正落库一条工作记录（而不是只回一段文字）
       const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
@@ -5125,9 +5125,7 @@ Page(themed({
       })
       this.applyAgentReply(result, messages)
     } catch (error) {
-      this.setData({
-        messages: [...messages, { role: 'assistant', text: `生成失败：${(error as Error).message}`, timeText: formatMessageTime() }],
-      })
+      this.addMessage({ role: 'assistant', text: `生成失败：${(error as Error).message}` })
     } finally {
       this.setData({ loading: false })
       this.saveCurrentSession()
