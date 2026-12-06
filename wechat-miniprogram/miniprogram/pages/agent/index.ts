@@ -494,6 +494,8 @@ interface RemoteConversationSummary {
 
 interface RemoteConversationDetail extends RemoteConversationSummary {
   messages: Array<Record<string, any>>
+  has_more?: boolean
+  oldest_message_id?: number | null
 }
 
 function conversationIdFor(sessionId: number): string {
@@ -835,6 +837,9 @@ Page(themed({
   data: {
     messages: [] as Message[],
     messageWindowStart: 0,
+    historyHasMore: false,
+    historyOldestId: 0,
+    remoteConversationId: '',
     // 消息流滚动锚点：新回执追加后跟到底部（固定值只在首次渲染生效，
     // 长回执会停在开头，用户以为「后面的内容没显示」，2026-11-18 真机）。
     scrollAnchor: 'bottom',
@@ -1589,10 +1594,36 @@ Page(themed({
         timeText: formatMessageTime(),
       }],
       messageWindowStart: 0,
+      historyHasMore: false,
+      historyOldestId: 0,
+      remoteConversationId: '',
     })
   },
 
-  loadEarlierMessages() {
+  async loadEarlierMessages() {
+    const remoteId = this.data.remoteConversationId
+    if (this.data.historyHasMore && remoteId && this.data.historyOldestId) {
+      try {
+        const detail = await request<RemoteConversationDetail>(
+          `/agent/conversations/${encodeURIComponent(remoteId)}?limit=30&before_id=${this.data.historyOldestId}`,
+        )
+        const older = (detail.messages || []).map(message => this.historyMessageFromRemote(message))
+        if (!older.length) {
+          this.setData({ historyHasMore: false })
+          return
+        }
+        this.setData({
+          messages: [...older, ...this.data.messages],
+          historyOldestId: Number(detail.oldest_message_id || (detail.messages?.[0] as { id?: number } | undefined)?.id || 0),
+          historyHasMore: Boolean(detail.has_more),
+          messageWindowStart: 0,
+        })
+        return
+      } catch {
+        wx.showToast({ title: '更早消息加载失败', icon: 'none' })
+        return
+      }
+    }
     const start = Math.max(0, (this.data.messageWindowStart || 0) - 30)
     this.setData({ messageWindowStart: start })
   },
@@ -1664,7 +1695,10 @@ Page(themed({
       mode: 'chat',
       hazardMode: false,
       messages: visibleMessages,
-      messageWindowStart: Math.max(0, visibleMessages.length - 30),
+      messageWindowStart: detail.has_more ? 0 : Math.max(0, visibleMessages.length - 30),
+      historyHasMore: Boolean(detail.has_more),
+      historyOldestId: Number(detail.oldest_message_id || 0),
+      remoteConversationId: detail.conversation_id,
     })
     void this.loadPendingDrafts()
     void this.restorePendingReviewPlan(detail.conversation_id)
@@ -6614,6 +6648,9 @@ Page(themed({
       hazardMode: false,
       messages: restoredMessages,
       messageWindowStart: Math.max(0, restoredMessages.length - 30),
+      historyHasMore: false,
+      historyOldestId: 0,
+      remoteConversationId: item.conversationId || '',
     })
     void this.loadPendingDrafts()
     void this.resumeAgentProgress()

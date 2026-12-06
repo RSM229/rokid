@@ -4340,6 +4340,7 @@ def _conversation_content(row: AgentConversationMessage) -> dict[str, Any]:
     content.setdefault("role", row.role)
     content.setdefault("text", "")
     content["at"] = row.created_at.isoformat(timespec="seconds") if row.created_at else ""
+    content["id"] = int(row.id)
     return content
 
 
@@ -4424,15 +4425,36 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
                                   conversation_id: str,
                                   *,
                                   project_id: int | None = None,
+                                  limit: int | None = None,
+                                  before_id: int | None = None,
                                   ) -> dict[str, Any] | None:
 
     if not user_id or not conversation_id:
         return None
-    rows = (await db.execute(select(AgentConversationMessage).where(
+    conditions = (
         AgentConversationMessage.user_id == int(user_id),
         _project_condition(AgentConversationMessage, project_id),
         AgentConversationMessage.conversation_id == conversation_id,
-    ).order_by(AgentConversationMessage.id.asc()))).scalars().all()
+    )
+    page_size = max(1, min(int(limit), 100)) if limit else 0
+    if page_size:
+        query = select(AgentConversationMessage).where(*conditions).order_by(
+            AgentConversationMessage.id.desc(),
+        ).limit(page_size)
+        if before_id is not None:
+            query = query.where(AgentConversationMessage.id < int(before_id))
+        page = list((await db.execute(query)).scalars().all())
+        page.reverse()
+        total = int(await db.scalar(
+            select(func.count()).select_from(AgentConversationMessage).where(*conditions)
+        ) or 0)
+        rows = page
+    else:
+        rows = list((await db.execute(select(AgentConversationMessage).where(
+            *conditions,
+        ).order_by(AgentConversationMessage.id.asc()))).scalars().all())
+        total = len(rows)
+
     messages = [_conversation_content(row) for row in rows]
     if not messages:
 
@@ -4450,17 +4472,33 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
                 {"role": "user", "text": str(item.get("text") or ""), "at": str(item.get("at") or "")}
                 for item in legacy if isinstance(item, dict) and item.get("text")
             ]
+        total = len(messages)
     if not messages:
         return None
+    first_user_row = (await db.execute(
+        select(AgentConversationMessage).where(
+            *conditions, AgentConversationMessage.role == "user",
+        ).order_by(AgentConversationMessage.id.asc()).limit(1)
+    )).scalars().first()
+    first_user = _conversation_content(first_user_row) if first_user_row else {}
     last = messages[-1]
-    first_user = next((item for item in messages if item.get("role") == "user" and item.get("text")), {})
     updated_at = str(last.get("at") or "")
+    oldest_id = int(rows[0].id) if rows else None
+    has_more = False
+    if page_size and oldest_id is not None:
+        has_more = bool(await db.scalar(
+            select(func.count()).select_from(AgentConversationMessage).where(
+                *conditions, AgentConversationMessage.id < oldest_id,
+            )
+        ))
     return {
         "conversation_id": conversation_id,
         "title": str(first_user.get("text") or "新对话").replace("\n", " ")[:40],
-        "message_count": len(messages),
+        "message_count": total,
         "updated_at": updated_at,
         "messages": messages,
+        "has_more": has_more,
+        "oldest_message_id": oldest_id,
     }
 
 

@@ -4206,12 +4206,15 @@ async def agent_conversations(
 @router.get("/conversations/{conversation_id}")
 async def agent_conversation_detail(
     conversation_id: str,
+    limit: int = 30,
+    before_id: int | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     scope = await agent_scope.resolve_agent_scope(db, user)
     detail = await agent_tools.get_conversation_detail(
         db, user.id, conversation_id.strip()[:64], project_id=scope.project_id,
+        limit=limit, before_id=before_id,
     )
     if not detail:
         raise HTTPException(status_code=404, detail="会话不存在")
