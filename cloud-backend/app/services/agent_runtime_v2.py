@@ -167,10 +167,13 @@ _ATTACHMENT_TOOL_NAMES = frozenset({
 })
 
 
-def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = False) -> list[dict[str, Any]]:
+def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = False,
+                       allowed_names: set[str] | None = None) -> list[dict[str, Any]]:
     """能力可见性：按权限过滤；无附件时不下发附件工具 schema。"""
     _ = step
     names = set(V2_TOOLS)
+    if allowed_names is not None:
+        names &= set(allowed_names)
     if not has_attachments:
         names -= _ATTACHMENT_TOOL_NAMES
     schemas: list[dict[str, Any]] = []
@@ -241,6 +244,23 @@ def _is_simple_chat(
     if attachment_ids or mentions or material or prefill or form_values or has_history:
         return False
     return bool(_SIMPLE_CHAT_RE.match(str(message or "").strip()))
+
+
+_QUERY_KEYWORDS = ("查", "查询", "搜索", "查找", "看一下", "列出", "有哪些", "看看", "找一下")
+_WRITE_KEYWORDS = (
+    "整理", "生成", "导入", "保存", "创建", "修改", "补录", "删除",
+    "填写", "提交", "审批", "签证",
+)
+
+
+def _is_query_only(message: str) -> bool:
+    """只读查询意图：不发送 proposal/写入类工具，降低真实查询 prompt。"""
+    text = str(message or "").strip()
+    if not text:
+        return False
+    if any(keyword in text for keyword in _WRITE_KEYWORDS):
+        return False
+    return any(keyword in text for keyword in _QUERY_KEYWORDS)
 
 
 async def _attachment_block(
@@ -1147,10 +1167,21 @@ async def run(
                     turn=turn, source_kind="system",
                 )
                 inbox.clear()
+            query_only = (
+                not simple_chat
+                and not attachment_ids
+                and _is_query_only(message)
+            )
+            allowed_names = None
+            if query_only:
+                allowed_names = set(READ_CONCURRENCY) | {
+                    "ask_user", "final", "skill_load", "skill_read", "navigate",
+                }
             schemas = [] if simple_chat else _available_schemas(
                 user, step=step, has_attachments=bool(attachment_ids),
+                allowed_names=allowed_names,
             )
-            if mcp_schemas and not simple_chat:
+            if mcp_schemas and not simple_chat and not query_only:
                 existing = {item["function"]["name"] for item in schemas}
                 schemas.extend(item for item in mcp_schemas if item["function"]["name"] not in existing)
             await agent_session_events.append_event(
