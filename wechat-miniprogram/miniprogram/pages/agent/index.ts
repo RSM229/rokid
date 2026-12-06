@@ -1,8 +1,8 @@
 import { request, abortableRequest } from '../../services/request'
 import { compactMessagesForStorage } from '../../services/agent-storage'
-import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
+import { progressEventView, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf, resetAgentPerf, resetPerfEnabledCache } from '../../services/agent-perf'
-import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
+import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
@@ -30,7 +30,6 @@ interface AgentProgressTraceResponse {
 }
 
 let progressPollTimer: number | null = null
-let progressClockTimer: number | null = null
 let progressIdlePolls = 0
 let progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
 /** runtime 附件接口可用性缓存：生产后端未部署 /agent/runtime/chat 时回退 legacy，只探测一次。 */
@@ -1481,19 +1480,13 @@ Page(themed({
     progressPollTimer = setInterval(() => {
       if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
     }, progressPollDelayMs) as unknown as number
-    progressClockTimer = setInterval(() => {
-      const startedAt = this.data.messages.find(message => message.progressRequestId === requestId)?.progressStartedAt || Date.now()
-      this.updateAgentProgressMessage(requestId, message => ({
-        ...message, progressElapsedSeconds: progressElapsedSeconds(startedAt),
-      }))
-    }, AGENT_PROGRESS_CLOCK_INTERVAL_MS) as unknown as number
+    // 不再每秒 setData 更新 progressElapsedSeconds：模板不直接读它，
+    // progressMetrics 只在事件/合并时计算，这个 timer 是无效主线程开销。
   },
 
   stopAgentProgressTimers() {
     if (progressPollTimer !== null) clearInterval(progressPollTimer)
-    if (progressClockTimer !== null) clearInterval(progressClockTimer)
     progressPollTimer = null
-    progressClockTimer = null
     progressIdlePolls = 0
     progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
     activeProgressPollInFlight = false
