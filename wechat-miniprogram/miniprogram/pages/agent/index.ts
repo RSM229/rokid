@@ -1960,11 +1960,11 @@ Page(themed({
         if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
       }
       if (imageUrls.length) {
-        const updated = [...this.data.messages]
-        const index = updated.length - 1
-        if (updated[index]?.role === 'user') {
-          updated[index] = { ...updated[index], remoteImages: imageUrls.map(absoluteMediaUrl) }
-          this.setData({ messages: updated })
+        const index = this.data.messages.length - 1
+        if (this.data.messages[index]?.role === 'user') {
+          this.patchAgentMessage(index, current => ({
+            ...current, remoteImages: imageUrls.map(absoluteMediaUrl),
+          }))
           this.saveCurrentSession()
         }
       }
@@ -2066,11 +2066,11 @@ Page(themed({
         if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
       }
       if (imageUrls.length) {
-        const updated = [...this.data.messages]
-        const index = updated.length - 1
-        if (updated[index]?.role === 'user') {
-          updated[index] = { ...updated[index], remoteImages: imageUrls.map(absoluteMediaUrl) }
-          this.setData({ messages: updated })
+        const index = this.data.messages.length - 1
+        if (this.data.messages[index]?.role === 'user') {
+          this.patchAgentMessage(index, current => ({
+            ...current, remoteImages: imageUrls.map(absoluteMediaUrl),
+          }))
           this.saveCurrentSession()
         }
       }
@@ -2261,10 +2261,10 @@ Page(themed({
         // 与 loadHistoryItem 归一化）。此前整条覆盖 images 为远程 URL，真机加载失败时照片直接「没了」。
         const uploadedUrls = results.map(result => result.url).filter(Boolean) as string[]
         if (uploadedUrls.length) {
-          const updated = [...this.data.messages]
-          if (updated[userMsgIndex]?.role === 'user') {
-            updated[userMsgIndex] = { ...updated[userMsgIndex], remoteImages: uploadedUrls.map(absoluteMediaUrl) }
-            this.setData({ messages: updated })
+          if (this.data.messages[userMsgIndex]?.role === 'user') {
+            this.patchAgentMessage(userMsgIndex, current => ({
+              ...current, remoteImages: uploadedUrls.map(absoluteMediaUrl),
+            }))
           }
         }
         // 部分图片上传失败：给出轻量提示，避免「图发丢了却无任何反馈」。
