@@ -39,7 +39,17 @@ RUN3 wall  668.0ms, elapsed  539ms
 - RUN1 是冷启动/首次；
 - RUN2/3 明显更快，但基线只有一次冷启动（2438.6ms），没有 warm baseline；
 - 不能把 **2438→668ms** 全归因 schema 裁剪；
-- 延迟收益标 **INCONCLUSIVE**。
+- 全链路延迟收益标 **INCONCLUSIVE**。
+
+后续 Round 4 做了模型层 warm A/B：
+
+```
+全量 35 tools p50 776.9ms
+裁剪 30 tools p50 682.9ms
+约 -12.1%
+```
+
+因此：模型阶段有方向一致的约 -12% 收益；全链路未隔离 A/B，仍不外推。
 
 ## 4. 正确性
 
