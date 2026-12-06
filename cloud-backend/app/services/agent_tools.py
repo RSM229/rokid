@@ -75,6 +75,7 @@ from app.services.work_record_normalize import (
     normalize_section_location,
 )
 from app.services.unit_of_work import UnitOfWork
+from app.services.work_record_builder import WorkRecordDraft, build_work_record
 from app.services.agent_tool_base import (
     Handler,
     cite as _cite,
@@ -2510,11 +2511,11 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         else:
             inspection_photos = list(_agent_images)
 
-    record = WorkRecord(
+    record = build_work_record(WorkRecordDraft(
         record_type=record_type,
-        status=WorkRecordStatus.DRAFT.value,
         creator_id=ctx.user.id,
         project_id=ctx.project_id,
+        record_date=record_date,
         section=section or None,
         location=location or None,
         work_content=content or None,
@@ -2522,11 +2523,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         problems=str(args.get("problems") or ""),
         treatment=str(args.get("treatment") or ""),
         worker_count=worker_count,
-        record_date=record_date,
-
         inspection_start_time=inspection_start,
         inspection_end_time=inspection_end,
-
         station_process=str(args.get("station_process") or "")[:256] or None,
         station_location=str(args.get("station_part") or args.get("station_location") or "")[:256] or None,
         station_content=str(args.get("station_content") or "")[:2000] or None,
@@ -2535,7 +2533,6 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         station_start_time=_parse_time(args.get("station_start_time"), record_date),
         station_end_time=_parse_time(args.get("station_end_time"), record_date),
         acceptance_result=str(args.get("acceptance_result") or "")[:32] or None,
-
         inspection_photos=inspection_photos,
         witness_photos=witness_photos,
         acceptance_participants=str(args.get("acceptance_participants") or "").strip() or None,
@@ -2547,7 +2544,6 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         witness_cert_no=str(args.get("witness_cert_no") or "")[:64],
         content_json={
             "source": "agent",
-
             "voice_text": _content_raw,
             **({"watermark_tail": _wm_tail} if _wm_tail else {}),
             **contract_snapshot,
@@ -2556,14 +2552,12 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             **({"wind": str(args.get("wind"))[:16]} if args.get("wind") else {}),
             **({"subcontract_unit": str(args.get("subcontract_unit"))[:128]}
                if args.get("subcontract_unit") else {}),
-
             **({"inspector": _inspector_name(
                 [_wm_tail.get("person")], str(getattr(ctx.user, "real_name", "") or ""))}
                if record_type in ("巡视", "旁站") else {}),
-
             **({"qa_onsite": "是", "self_check": "是"} if record_type == "旁站" else {}),
         },
-    )
+    ))
     async with UnitOfWork(ctx.db) as uow:
         ctx.db.add(record)
         await uow.flush()
