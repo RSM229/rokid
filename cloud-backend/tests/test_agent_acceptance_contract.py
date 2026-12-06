@@ -187,12 +187,13 @@ class ConfirmationUxTest(unittest.TestCase):
         self.assertNotIn("work_record_confirm", src)
         self.assertNotIn('"title": f"{record_type}记录 · 最终核对"', src)
 
-    def test_missing_photo_status_hint_kept_in_reply(self):
+    def test_missing_photo_status_hint_not_narrated(self):
+        """当前契约：状态旁白由界面展示，模型不得在回复里追加旧状态文案。"""
 
         src = self._agent_source()
+        self.assertIn("禁状态旁白", src)
         self.assertIn("还没写入正式记录", src)
-        self.assertIn('result["reply"] += "\\n\\n还没写入正式记录。"', src)
-
+        self.assertNotIn('result["reply"] += "\\n\\n还没写入正式记录。"', src)
         self.assertNotIn("回复补充一下，或发相应照片即可", src)
 
     def test_launch_creation_phrase_is_fake_success(self):

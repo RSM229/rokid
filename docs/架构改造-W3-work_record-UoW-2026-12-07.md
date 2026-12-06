@@ -55,18 +55,24 @@ agents_tools 行数：
 
 ## 4. 验证
 
+同步 host 最新测试后：
+
 ```
-test_agent_write_through.py
 test_agent_acceptance_contract.py
-42 passed, 4 failed
+test_agent_write_through.py
+44 passed, 2 failed
 ```
 
-4 个失败与上一刀完全相同：
+2 个失败均为 `test_agent_write_through.py` 既有基线：
 
-- 2 个 write_through 既有基线；
-- 2 个 acceptance 源码字符串断言旧布局。
+- `test_video_phrases_are_write_through`
+- `test_write_through_creates_record_even_with_missing_required_fields`
 
-没有新增失败。
+原先 2 个 acceptance 失败是**容器测试旧快照 + 源码精确字符串断言**：
+
+- 旧测试要求源码存在 `result["reply"] += "\n\n还没写入正式记录。"`；
+- 当前提示词明确“禁状态旁白”，该代码已不存在；
+- 已把测试改为验证当前契约（禁止状态旁白），不再要求旧文案。
 
 生产：
 
