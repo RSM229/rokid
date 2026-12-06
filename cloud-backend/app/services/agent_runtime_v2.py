@@ -926,15 +926,13 @@ async def run(
         message=message, conversation_id=conversation_id,
         attachment_ids=list(attachment_ids or []), read_attachment_ids=set(),
     )
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _system_prompt()},
-    ]
+    system_parts = [_system_prompt()]
     try:
         from app.services import agent_skills
 
         skill_catalog = agent_skills.catalog_for_prompt()
         if skill_catalog:
-            messages.append({"role": "system", "content": skill_catalog})
+            system_parts.append(skill_catalog)
     except Exception:
         logger.warning("skills 目录加载失败", exc_info=True)
     if mentions:
@@ -945,7 +943,7 @@ async def run(
                 db, user, project_id, message, mentions=mentions,
             )
             if research_block:
-                messages.append({"role": "system", "content": research_block})
+                system_parts.append(research_block)
         except Exception:
             logger.warning("runtime 资料库 mentions 检索失败", exc_info=True)
     structured_lines = []
@@ -958,7 +956,10 @@ async def run(
         structured_lines.append("【用户已填表单字段（按字段名对应，优先采用）】\n"
                                 + json.dumps(form_values, ensure_ascii=False)[:3000])
     if structured_lines:
-        messages.append({"role": "system", "content": "\n\n".join(structured_lines)})
+        system_parts.append("\n\n".join(structured_lines))
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "\n\n".join(system_parts)},
+    ]
     messages.extend(history)
     messages.append({"role": "user", "content": user_content})
     started = time.monotonic()
