@@ -2862,15 +2862,15 @@ async def _create_hazard_reply_doc(ctx: ToolContext, args: dict) -> dict:
         hazard_id = int(args.get("hazard_id"))
     except (TypeError, ValueError):
         return _need_more(["隐患编号"], "请提供要生成整改回复单的隐患编号。")
-    from app.routers.hazard import create_reply_doc
+    from app.services.hazard_rectification import create_reply_doc
+
     result = await create_reply_doc(
-        hazard_id,
-        req=__import__("app.routers.hazard", fromlist=["HazardReplyDocRequest"]).HazardReplyDocRequest(
-            rectify_desc=str(args.get("rectify_desc") or "").strip() or None,
-            rechecker=str(args.get("rechecker") or "").strip() or None,
-        ),
+        ctx.db,
+        hazard_id=hazard_id,
+        project_id=ctx.project_id,
         user=ctx.user,
-        db=ctx.db,
+        rectify_desc=str(args.get("rectify_desc") or "").strip() or None,
+        rechecker=str(args.get("rechecker") or "").strip() or None,
     )
     return _ok(
         f"已生成并关联隐患 #{hazard_id} 的 GDAQ20309 整改回复单 #{result['doc_id']}；复查尚未发生时不会填入复查人。",
@@ -2884,10 +2884,15 @@ async def _recheck_hazard(ctx: ToolContext, args: dict) -> dict:
         hazard_id = int(args.get("hazard_id"))
     except (TypeError, ValueError):
         return _need_more(["隐患编号"], "请提供要复查的隐患编号。")
-    from app.routers.hazard import recheck_hazard, RecheckRequest
+    from app.services.hazard_rectification import recheck_hazard
+
     result = await recheck_hazard(
-        hazard_id, RecheckRequest(passed=bool(args.get("passed")), remark=str(args.get("remark") or "").strip() or None),
-        user=ctx.user, db=ctx.db,
+        ctx.db,
+        hazard_id=hazard_id,
+        project_id=ctx.project_id,
+        user=ctx.user,
+        passed=bool(args.get("passed")),
+        remark=str(args.get("remark") or "").strip() or None,
     )
     return _ok(
         f"隐患 #{hazard_id} 已完成复查：{('合格，已闭环' if result.get('passed') else '不合格，已驳回整改')}。",

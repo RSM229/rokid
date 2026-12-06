@@ -33,6 +33,7 @@ from app.services.watermark_service import apply_watermark_to_image
 from app.services.form_registry import FORM_BY_CODE
 from app.services.form_renderer import render_form
 from app.services.form_contracts import contract_for
+from app.services.hazard_stages import chain_stage as _chain_stage
 
 router = APIRouter()
 
@@ -80,19 +81,6 @@ class HazardCandidateCommitRequest(BaseModel):
     candidates: list[dict]
     request_id: Optional[str] = None
     execution_id: Optional[str] = None
-
-
-def _chain_stage(hazard: Hazard) -> str:
-    """三表联动阶段：未发单 → 已发通知单 → 已发整改通知 → 已回复 → 已闭合"""
-    if hazard.status == HazardStatus.CLOSED.value:
-        return "已闭合"
-    if hazard.reply_doc_id:
-        return "已回复"
-    if hazard.rectify_doc_id or hazard.rectification_doc_id:
-        return "已发整改通知"
-    if hazard.notify_doc_id:
-        return "已发通知单"
-    return "未发单"
 
 
 def _save_image(image_bytes: bytes, prefix: str = "hazard", filename: str = "capture.jpg") -> str:
@@ -889,79 +877,17 @@ async def recheck_hazard(
     user: User = Depends(require_permission("hazard_ai")),
     db: AsyncSession = Depends(get_db),
 ):
-    """语音复查：确认合格/驳回整改，形成闭环"""
-    project_id = require_project_id(user)
-    result = await db.execute(
-        select(Hazard).where(Hazard.id == hazard_id, Hazard.project_id == project_id)
+    """语音复查：确认合格/驳回整改，形成闭环（实现已下沉 service）。"""
+    from app.services.hazard_rectification import recheck_hazard as _recheck
+
+    return await _recheck(
+        db,
+        hazard_id=hazard_id,
+        project_id=require_project_id(user),
+        user=user,
+        passed=req.passed,
+        remark=req.remark,
     )
-    hazard = result.scalar_one_or_none()
-    if not hazard:
-        raise HTTPException(status_code=404, detail="隐患记录不存在")
-
-    if (
-        (req.passed and hazard.status == HazardStatus.CLOSED.value)
-        or (not req.passed and hazard.status == HazardStatus.REJECTED.value)
-    ):
-        return {
-            "hazard_id": hazard_id,
-            "status": hazard.status,
-            "passed": req.passed,
-            "idempotent_replay": True,
-        }
-    if hazard.status != HazardStatus.RECHECK_PENDING.value:
-        raise HTTPException(status_code=409, detail="仅待复查隐患可以执行复查")
-
-    # 复查只能针对真实整改提交，不能仅凭状态或口头参数闭环。
-    rect_result = await db.execute(
-        select(RectificationRecord).where(RectificationRecord.hazard_id == hazard_id)
-    )
-    rect = rect_result.scalars().first()
-    if not rect or not rect.rectified_at or not (rect.rectification_image_path or hazard.rectification_image_path):
-        raise HTTPException(status_code=409, detail="尚未提交整改完成时间和整改影像，不能复查")
-
-    if req.passed:
-        hazard.status = HazardStatus.CLOSED.value
-    else:
-        hazard.status = HazardStatus.REJECTED.value
-
-    # 更新整改记录
-    rect.recheck_passed = req.passed
-    rect.recheck_remark = req.remark
-    rect.recheck_at = datetime.now()
-
-    await db.commit()
-
-    # 实时推送：复查结果
-    try:
-        from app.services.notification import push_realtime, broadcast_to_project
-        reporter_result = await db.execute(
-            select(User).where(User.id == hazard.reporter_id)
-        )
-        reporter = reporter_result.scalar_one_or_none()
-        if reporter:
-            await push_realtime(
-                user_id=reporter.id,
-                event_type="hazard_rechecked",
-                data={
-                    "hazard_id": hazard_id,
-                    "status": hazard.status,
-                    "passed": req.passed,
-                },
-            )
-        await broadcast_to_project(
-            project_id=project_id,
-            event_type="hazard_status_changed",
-            data={
-                "hazard_id": hazard_id,
-                "status": hazard.status,
-                "event": "rechecked",
-                "passed": req.passed,
-            },
-        )
-    except Exception:
-        pass
-
-    return {"hazard_id": hazard_id, "status": hazard.status, "passed": req.passed}
 
 
 @router.post("/{hazard_id}/rectify-image")
@@ -1247,145 +1173,15 @@ async def create_reply_doc(
     user: User = Depends(require_permission("hazard_ai")),
     db: AsyncSession = Depends(get_db),
 ):
-    """由隐患生成安全隐患整改通知回复 GDAQ30309（三表联动第三步）"""
+    """由隐患生成安全隐患整改通知回复 GDAQ30309（实现已下沉 service）。"""
+    from app.services.hazard_rectification import create_reply_doc as _create
+
     req = req or HazardReplyDocRequest()
-    project_id = require_project_id(user)
-    result = await db.execute(
-        select(Hazard).where(Hazard.id == hazard_id, Hazard.project_id == project_id)
+    return await _create(
+        db,
+        hazard_id=hazard_id,
+        project_id=require_project_id(user),
+        user=user,
+        rectify_desc=req.rectify_desc,
+        rechecker=req.rechecker,
     )
-    hazard = result.scalar_one_or_none()
-    if not hazard:
-        raise HTTPException(status_code=404, detail="隐患记录不存在")
-    if hazard.reply_doc_id:
-        existing_doc = await db.get(Document, hazard.reply_doc_id)
-        if existing_doc:
-            return {
-                "doc_id": existing_doc.id,
-                "hazard_id": hazard_id,
-                "form_code": existing_doc.form_code,
-                "doc_status": existing_doc.status,
-                "hazard_status": hazard.status,
-                "idempotent_replay": True,
-            }
-
-    # 回复单代表施工单位已提交整改，必须有通知单、整改时间和真实整改影像。
-    # 没有这些证据时只能继续补充，不能生成一张看似完成的回复单。
-    if not (hazard.rectification_doc_id or hazard.rectify_doc_id):
-        raise HTTPException(status_code=409, detail="请先生成安全隐患整改通知单")
-
-    project = await db.get(Project, project_id)
-    rect_result = await db.execute(
-        select(RectificationRecord).where(RectificationRecord.hazard_id == hazard_id)
-    )
-    rect = rect_result.scalars().first()
-    if not rect or not rect.rectified_at or not (rect.rectification_image_path or hazard.rectification_image_path):
-        raise HTTPException(status_code=409, detail="请先提交整改完成时间和整改影像，再生成整改回复单")
-
-    # 整改完成情况：优先 body 传入，其次按整改记录推导
-    rectify_desc = req.rectify_desc or ""
-    if not rectify_desc:
-        rectify_desc = f"施工单位已于 {rect.rectified_at:%Y年%m月%d日} 完成整改并提交整改影像"
-    recheck_conclusion = ""
-    if rect and rect.recheck_passed is not None:
-        recheck_conclusion = "合格" if rect.recheck_passed else "不合格"
-    recheck_date = rect.recheck_at.strftime("%Y-%m-%d") if rect and rect.recheck_at else ""
-    # 未发生复查时不得把当前操作人冒充复查人；只有明确传入且已有复查结果才写入。
-    rechecker = (req.rechecker or "") if rect and rect.recheck_at else ""
-
-    notice_doc = await db.get(Document, hazard.rectification_doc_id or hazard.rectify_doc_id)
-    notice_content = notice_doc.content if notice_doc and isinstance(notice_doc.content, dict) else {}
-    content_text = (
-        f"隐患描述：{hazard.top1_risk or ''}\n"
-        f"整改完成情况：{rectify_desc}\n"
-        f"复查结论：{recheck_conclusion or '待复查'}\n"
-        f"复查人：{rechecker}"
-    )
-    content = {
-        "project_name": project.name if project else "",
-        "doc_number": f"GDAQ30309-{hazard_id:05d}",
-        "date": datetime.now().strftime("%Y-%m-%d"),
-        "reply_date": datetime.now().strftime("%Y-%m-%d"),
-        "hazard_id": hazard_id,
-        "to_unit": getattr(project, "supervision_org", None) or "",
-        "notice_number": notice_content.get("doc_number") or notice_content.get("document_number") or notice_content.get("notice_number") or "",
-        "notice_date": notice_content.get("date") or notice_content.get("notice_date") or "",
-        "part": f"{hazard.section or ''} {hazard.location or ''}".strip(),
-        "hazard_desc": hazard.top1_risk or "",
-        "rectify_desc": rectify_desc,
-        "rectify_image": hazard.rectification_image_path or "",
-        "finish_date": rect.rectified_at.strftime("%Y-%m-%d") if rect and rect.rectified_at else "",
-        "construction_unit": getattr(project, "construction_unit", None) or "",
-        "contractor_manager": "",
-        "supervision_opinion": "",
-        "supervision_org": getattr(project, "supervision_org", None) or "",
-        "supervision_engineer": "",
-        "review_date": "",
-        "recheck_date": recheck_date,
-        "recheck_conclusion": recheck_conclusion,
-        "recheck_remark": rect.recheck_remark if rect else "",
-        "rechecker": rechecker,
-        "form_contract_version": contract_for("gdaq_30309_huifu")["version"],
-        "field_sources": {
-            "reply_date": "system_date", "to_unit": "project",
-            "notice_number": "rectification_notice_or_unset", "notice_date": "rectification_notice_or_unset",
-            "part": "hazard", "hazard_desc": "hazard",
-            "rectify_desc": "rectification_record_or_user",
-            "rectify_image": "rectification_record", "recheck_date": "rectification_record",
-            "recheck_conclusion": "rectification_record", "recheck_remark": "rectification_record",
-            "rechecker": "actual_recheck_user_or_unset",
-            "contractor_manager": "user_confirmation_required",
-            "supervision_opinion": "user_confirmation_required",
-            "supervision_engineer": "user_confirmation_required",
-            "review_date": "user_confirmation_required",
-        },
-        "content": content_text,
-        "problems": hazard.top1_risk or "",
-    }
-
-    missing = [name for key, name in (
-        ("notice_number", "整改通知编号"), ("notice_date", "整改通知日期"),
-        ("construction_unit", "施工单位（项目部）"),
-    ) if not content.get(key)]
-    if missing:
-        raise HTTPException(status_code=409, detail="生成整改回复单前还需补充：" + "、".join(missing))
-
-    spec = FORM_BY_CODE["gdaq_30309_huifu"]
-    doc = Document(
-        doc_type=DocType.RECTIFY_REPLY.value,
-        title=f"安全隐患整改回复单_{hazard.top1_risk or hazard_id}",
-        content=content,
-        form_code=spec.form_code,
-        section=hazard.section,
-        location=hazard.location,
-        project_id=hazard.project_id,
-        creator_id=user.id,
-        status=DocStatus.DRAFT.value,
-        attached_images=[hazard.rectification_image_path] if hazard.rectification_image_path else [],
-    )
-    db.add(doc)
-    await db.flush()
-
-    try:
-        docx_file = await asyncio.to_thread(render_form, spec.form_code, content)
-    except Exception as exc:
-        await db.rollback()
-        raise HTTPException(status_code=500, detail=f"整改回复单渲染失败：{exc}") from exc
-    doc.docx_path = f"/exports/{docx_file.name}"
-    doc.pdf_path = None
-
-    hazard.reply_doc_id = doc.id
-    await db.commit()
-    await db.refresh(doc)
-    from app.services.project_archive import sync_document_to_project_archive
-    await sync_document_to_project_archive(db, doc, user)
-    await db.commit()
-
-    return {
-        "doc_id": doc.id,
-        "hazard_id": hazard_id,
-        "form_code": spec.form_code,
-        "doc_status": doc.status,
-        "hazard_status": hazard.status,
-        "chain_stage": _chain_stage(hazard),
-        "docx_url": doc.docx_path,
-    }
