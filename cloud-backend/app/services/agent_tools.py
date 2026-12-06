@@ -9,6 +9,13 @@ from weakref import WeakValueDictionary
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
+from app.services.agent_tool_base import (
+    Handler,
+    ToolContext,
+    ToolSpec,
+    invalid as _invalid,
+    ok as _ok,
+)
 
 from sqlalchemy import delete, func, select, text as sql_text, update
 from sqlalchemy.exc import IntegrityError
@@ -103,72 +110,18 @@ _PAGE_ALIASES = {
 }
 
 
-@dataclass
-class ToolContext:
-
-
-    db: AsyncSession
-    user: User
-    project_id: int | None = None
-    project: Project | None = None
-    message: str = ""
-
-
-    material: str = ""
-
-
-
-
-
-    images: list[str] = field(default_factory=list)
-
-
-    image_signals: list[dict] = field(default_factory=list)
-
-    conversation_id: str | None = None
-
-    attachment_ids: list[int] = field(default_factory=list)
-
-    # 本轮已执行成功的附件读取工具所读取的 attachment id；提案来源校验用。
-    read_attachment_ids: set[int] = field(default_factory=set)
-
-
-    turn: dict = field(default_factory=dict)
-
-
-Handler = Callable[[ToolContext, dict], Awaitable[dict]]
-
-
-@dataclass(frozen=True)
-class ToolSpec:
-    name: str
-    desc: str
-    params: dict[str, str]
-    permission: str | None
-    risk: str
-    handler: Handler
-    examples: tuple[str, ...] = field(default_factory=tuple)
-    # 复杂参数（数组/嵌套对象）直接给 JSON Schema；简单工具仍用 params 自动生成。
-    input_schema: dict[str, Any] | None = None
-    # 并发元数据：只读工具可并行；写/提案工具必须独占。
-    concurrency_safe: bool = False
-    # 工具输出约定；runtime 在结果进历史前校验，失败回灌 INVALID_TOOL_OUTPUT。
-    output_schema: dict[str, Any] | None = None
 
 
 
 
 
 
-def _ok(reply: str, **kw) -> dict:
-    base = {"ok": True, "reply": reply, "card": None, "cards": [], "actions": [],
-            "need_more": [], "options": {}, "undo": None, "data": {}, "citations": []}
-    base.update(kw)
-    return base
 
 
-def _invalid(code: str, message: str) -> dict:
-    return {"ok": False, "reply": message, "error": {"code": code, "message": message}}
+
+
+
+
 
 
 def _cite(index: int, kind: str, title: str, *, sub: str = "", snippet: str = "",
