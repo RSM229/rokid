@@ -69,6 +69,11 @@ from app.services.agent_tool_schema import (
     catalog_for_prompt as _catalog_for_prompt,
     openai_tool_schema,
 )
+from app.services.work_record_normalize import (
+    content_is_placeholder as _content_is_placeholder,
+    normalize_content,
+    normalize_section_location,
+)
 from app.services.agent_tool_base import (
     Handler,
     cite as _cite,
@@ -206,27 +211,8 @@ _PURPOSE_ONLY_WORDS = (
 
 
 
-_PLACEHOLDER_WORDS = (
-    "日常", "常规", "例行", "今天", "今日", "现在", "一次", "现场",
-    "记录", "工作", "一下", "帮我", "给我", "请", "整理", "生成", "创建", "新建", "的", "吧",
-)
 
 
-def _content_is_placeholder(text: str, record_type: str) -> bool:
-
-    rest = str(text or "")
-    if not rest.strip():
-        return True
-    from app.services.agent_request_plan import RECORD_TYPES as _TYPE_SPECS
-
-    aliases = [record_type] if record_type else []
-    config = _TYPE_SPECS.get(record_type) or {}
-    aliases.extend(config.get("aliases") or ())
-    for alias in sorted({str(a) for a in aliases if a}, key=len, reverse=True):
-        rest = rest.replace(alias, "")
-    for word in sorted(_PLACEHOLDER_WORDS, key=len, reverse=True):
-        rest = rest.replace(word, "")
-    return not rest.strip()
 
 def is_purpose_only(text: str) -> bool:
 
@@ -1861,59 +1847,8 @@ def _split_content(g, rtype: str, project_name: str = "", orgs=()) -> str:
 
 
 async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
-    content = str(args.get("work_content") or args.get("content") or args.get("description") or "").strip()
-
-
-    _content_raw = content
-    _wm_tail: dict = {}
-    if content and multi_image_split.looks_like_watermark_tail(content):
-        _cleaned, _wm_tail = multi_image_split.split_hint(content)
-        if _cleaned:
-            content = _cleaned
-        for _k, _v in _wm_tail.items():
-            if not str(args.get(_k) or "").strip():
-                args[_k] = _v
-
-
-    if content:
-        content = multi_image_split.scrub_watermark_noise(content)
-        content = multi_image_split.scrub_reading_noise(content)
-
-
-    if content and _content_is_placeholder(content, _norm_record_type(str(args.get("record_type") or ""))):
-        content = ""
-        args["work_content"] = ""
-        args["content"] = ""
-    section = str(args.get("section") or "").strip()
-
-
-
-
-
-    if not section:
-        section = str(args.get("station_part") or args.get("station_location")
-                      or args.get("acceptance_section") or args.get("work_area") or "").strip()
-        if section:
-            args["section"] = section
-
-
-
-    _process_text = str(args.get("station_process") or "").strip()
-    if section and _process_text and _process_text in section:
-        _rest = section.replace(_process_text, "").strip(" ，,、;；")
-        if _rest:
-            section = _rest
-            args["section"] = section
-    location = str(args.get("location") or "").strip()
-
-    if not content:
-        content = str(args.get("station_process") or args.get("construction_process")
-                      or args.get("work_process") or "").strip()
-        if content:
-            args["work_content"] = content
-            args["content"] = content
-
-
+    content, _content_raw, _wm_tail = normalize_content(args)
+    section, location, content = normalize_section_location(args, content)
 
     orig_args = args
 
