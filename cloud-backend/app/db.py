@@ -25,6 +25,9 @@ engine_options = {
 if settings.database_url.startswith("mysql+aiomysql:"):
     engine_options["pool_recycle"] = 300
     engine_options["pool_timeout"] = 30
+    # 6 worker × 20 = 120 < MySQL 151；避免单 worker 16 并发 Agent 撞 15 连接上限。
+    engine_options["pool_size"] = 10
+    engine_options["max_overflow"] = 10
 engine = create_async_engine(settings.database_url, **engine_options)
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
