@@ -1,0 +1,1402 @@
+{
+  "count": 46,
+  "tools": [
+    {
+      "name": "ask_user",
+      "desc": "信息不足或需要用户确认时，向用户问一个最关键的问题；不要连续追问多个字段。",
+      "params": {
+        "*question": "问题",
+        "options": "可选选项，用 / 分隔"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "final",
+      "desc": "本轮不需要写操作时，用这句话给用户最终答复。",
+      "params": {
+        "*text": "答复正文"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "record_type_catalog",
+      "desc": "查询监理记录类型与表单字段目录；不确定 record_type 时先调用，不要猜。",
+      "params": {},
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "record_field_template",
+      "desc": "查询系统内置记录字段模板（旧模板，key/canonical/label/required）。仅用于其自身表单；监理统表/必填字段/填格坐标请用 template_get，不要用它回答统表字段。",
+      "params": {
+        "*record_type": "记录类型，例如 验收/旁站/巡视/见证"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "proposal_create_work_records",
+      "desc": "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。每条候选必须有 record_type/date/section/content 中的内容。",
+      "params": {},
+      "risk": "write",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "proposal_create_hazard",
+      "desc": "把已经确认存在风险的现场情况整理成隐患提案；只能提案，不能直接写库。",
+      "params": {
+        "*description": "隐患描述",
+        "section": "部位",
+        "location": "地点",
+        "attachment_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "本次隐患取证所用照片附件 id（必须是本轮读过的）"
+        }
+      },
+      "risk": "write",
+      "permission": "hazard_ai",
+      "allowed": true
+    },
+    {
+      "name": "attachment_describe",
+      "desc": "查看当前会话附件的基本信息（文件名、大小、摘要、sheet/页数等）。用户上传了文件或你不确定格式时先调它。",
+      "params": {
+        "*id": "附件编号（用句柄里的 id=...，不要问用户）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "attachment_read_text",
+      "desc": "分段读取当前会话附件的文字（PDF/docx/xlsx/txt）。不要一次吞全篇，按 offset/limit 分段读。",
+      "params": {
+        "*id": "附件编号（用句柄里的 id=...，不要问用户）",
+        "offset": "起始字符（默认 0）",
+        "limit": "最多字符数（默认 4000）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "attachment_read_table",
+      "desc": "按工作表读取 xlsx 的原始单元格和坐标/合并区。不要假设第一行是表头或一行一条记录；按实际内容判断。",
+      "params": {
+        "*id": "附件编号（用句柄里的 id=...，不要问用户）",
+        "sheet": "工作表名（可选）",
+        "start_row": "起始行（默认 1）",
+        "end_row": "结束行（默认 40）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "attachment_view_image",
+      "desc": "查看当前会话的图片附件：返回水印 OCR 与画面观察。只有用户明确要求看图片/判断现场时才调用。",
+      "params": {
+        "*id": "附件编号（用句柄里的 id=...，不要问用户）",
+        "detail": "观察粒度：auto/high（可选）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "attachment_search",
+      "desc": "在当前会话附件里按关键词定位片段（带上下文），适合先找再细读。",
+      "params": {
+        "*id": "附件编号（用句柄里的 id=...，不要问用户）",
+        "*query": "关键词"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "session_search",
+      "desc": "回读当前会话里说过的原话和上下文（只查本次会话，不跨会话）。用户说「刚才那条」「前面说的」「我上次填的」时用。",
+      "params": {
+        "*query": "要找的关键词",
+        "limit": "最多返回条数（可选）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "session_get",
+      "desc": "按序号精确回读当前会话的一条记录。只查本次会话。",
+      "params": {
+        "*seq": "会话事件序号（session_search 返回的 seq）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "create_work_record",
+      "desc": "新建工作记录或平行检验记录（巡视/旁站/验收/见证/平行检验/起重机械安拆检查/待定）。用户描述现场情况、要求「记录一下/记一条」时用。record_type 必须优先使用用户明确说出的类型；图片/水印素材本身不能推断记录类型，类型不明时先澄清。",
+      "params": {
+        "record_type": "记录类型：巡视/旁站/验收/见证/平行检验/起重机械安拆检查（用户未明确时必须先追问，不能因有图片默认巡视）",
+        "*work_content": "施工内容或现场情况",
+        "section": "施工区域，如 3号楼二层",
+        "location": "具体位置",
+        "weather": "天气",
+        "problems": "巡视的「问题及处理情况」，**必填、严禁留空**。用户原话说了问题/符合要求就原样传入；用户没说时，必须从各张照片素材的【图片内容观察】里归结：任一张看出问题→按「图N：…问题…，已要求整改」汇总；全部照片都看不出问题→填「经巡视，各部位未发现质量、安全问题（符合要求）」。绝不许因为用户没说就空着，也绝不许没依据硬写「符合要求」。",
+        "treatment": "处理意见及措施",
+        "worker_count": "施工人数（整数）",
+        "record_date": "业务日期 YYYY-MM-DD（默认今天）",
+        "inspection_start_time": "巡视开始时间 HH:MM（巡视记录，如 9:00）",
+        "inspection_end_time": "巡视结束时间 HH:MM（巡视记录，如 11:00；用户给时间段也可只填 inspection_time）",
+        "inspection_time": "巡视时间段原文（如「9:00 到 17:30」）；中文时间如「九点到五点半」也原样传入，服务端会换算",
+        "station_process": "旁站关键工序（旁站记录）",
+        "station_part": "旁站关键部位/施工部位（旁站记录，如 西楼A区十层墙柱、十一层梁板）",
+        "station_content": "旁站的关键部位、关键工序施工情况原文（人员/机械/材料/方量等，保留用户原话要点）",
+        "station_conclusion": "旁站结论：用户说「符合要求/无异常」时必须原样传入（旁站记录）",
+        "station_start_time": "旁站开始时间 HH:MM",
+        "station_end_time": "旁站结束时间 HH:MM",
+        "acceptance_result": "验收结果：合格/不合格/待整改（验收记录）",
+        "acceptance_participants": "参验单位及人员（验收记录）",
+        "acceptance_basis": "检验依据（验收记录）",
+        "witness_material_name": "材料名称（见证记录）：名称与规格分开填，这里只填名称本身，如「钢筋」",
+        "witness_material_spec": "规格型号（见证记录）：型号/牌号/直径/等级，如「HRB400 Φ25」；用户说了就拆出来单独填，别并进材料名",
+        "witness_quantity": "取样数量（见证记录）",
+        "witness_unit": "计量单位（见证记录）",
+        "witness_cert_no": "合格证/检测报告编号（见证记录）",
+        "hazard_type": "危大工程名称/类型（危大巡视，如「落地式钢管脚手架工程-一般危大工程」；含类型名会据此带出检查表）",
+        "wind": "风力（危大巡视表，如 无风/微风/和风）",
+        "subcontract_unit": "专业分包单位（危大巡视表）",
+        "extra_fields": "字段表栏目（对象，键=字段 key 如 1_13、10_14；上面没单列参数的栏目都放这里，值填用户原话）",
+        "image_groups": "多类照片分组（列表，仅当这批照片确实跨多种记录类型才传）：每项 {record_type: 巡视/旁站/验收/见证/平行检验/待定, image_indices: [图在消息里的 1-based 序号]}；单一类型多图不要传（直接建一条、多图挂同一条）。确认轮不必重传，系统已记住分组。"
+      },
+      "risk": "write",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "create_hazard",
+      "desc": "新建隐患记录（文字描述即可，含风险类别/主要风险/证据/复查建议）。",
+      "params": {
+        "*description": "现场情况描述",
+        "section": "施工区域",
+        "location": "具体位置"
+      },
+      "risk": "write",
+      "permission": "hazard_ai",
+      "allowed": true
+    },
+    {
+      "name": "create_hazard_rectification_doc",
+      "desc": "从当前项目已有的隐患主记录生成并关联 GDAQ30308 安全隐患整改通知；绝不能独立创建孤立通知单。",
+      "params": {
+        "*hazard_id": "当前项目的隐患记录编号",
+        "deadline": "整改期限 YYYY-MM-DD（可省略）"
+      },
+      "risk": "write",
+      "permission": "hazard_ai",
+      "allowed": true
+    },
+    {
+      "name": "create_hazard_reply_doc",
+      "desc": "从已有隐患整改提交生成 GDAQ20309 整改回复单；必须已有整改通知和真实整改影像/完成时间。",
+      "params": {
+        "*hazard_id": "当前项目的隐患记录编号",
+        "rectify_desc": "整改完成情况（可省略，按真实整改记录生成）",
+        "rechecker": "实际复查人（只有已完成复查时填写）"
+      },
+      "risk": "write",
+      "permission": "hazard_ai",
+      "allowed": true
+    },
+    {
+      "name": "recheck_hazard",
+      "desc": "对已提交整改影像的隐患执行复查；必须处于待复查状态，结果合格才闭环。",
+      "params": {
+        "*hazard_id": "当前项目的隐患记录编号",
+        "*passed": "是否合格 true/false",
+        "remark": "复查意见"
+      },
+      "risk": "write",
+      "permission": "hazard_ai",
+      "allowed": true
+    },
+    {
+      "name": "dispatch_task",
+      "desc": "派单：把一项任务指派给本项目的监理人员（总监/总代口述即可）。用户说「让某某去…」「派某某…」「给某某派个单/任务」时用。被指派人必须是本项目持 task_receive 岗位的有效成员，说姓名即可（或 user id）。类别默认「其他事务」，用户说了类别词（巡视检查/验收管理/见证取样/旁站监督/隐患处理/文书处理/整改跟踪）时映射。优先级默认「中」。派单成功会通知对方（眼镜端+微信）。",
+      "params": {
+        "*title": "任务标题（用户口述的任务内容，动词开头，如「检查3号楼二层临边防护」）",
+        "*assignee_name": "被指派人姓名（本项目成员名，用户原话里的名字）",
+        "assignee_id": "被指派人 user id（知道 id 时优先）",
+        "description": "任务描述/要求细节",
+        "category": "类别：巡视检查/验收管理/见证取样/旁站监督/隐患处理/文书处理/整改跟踪/其他事务",
+        "priority": "优先级：低/中/高/紧急"
+      },
+      "risk": "write",
+      "permission": "task_assign",
+      "allowed": true
+    },
+    {
+      "name": "create_provform_doc",
+      "desc": "凭空新建一张省统表空表，内容由用户**当场口述**的字段决定（旁站监理记录、平行检验记录、巡视检查记录、监理工程师通知单、验收记录、监理日志、监理日记、监理月报、材料台账、危大工程巡视记录、安全监理日志）。🔴 与 generate_document 的分工：本工具用于「没有现成记录/时间范围可依据、要从零口述填一张表」的场景（如「建一份监理工程师通知单：要求整改脚手架搭设」）；若用户指代**某条已有记录**（「把这条记录…」）或给了**时间范围**（「今天的/本月」），应改用 generate_document（它从工作记录或按日/周/月聚合取数，不用用户口述）。🔴 日期/星期/天气由系统自动预填（日期取今天、星期随之推算、天气按项目坐标联网取实况，取不到则留空），**不要因为缺这几项就追问用户**；用户若主动说了日期或天气则以其为准。所以像安全监理日志这类表，只需向用户收齐施工内容、安全检查情况、处理措施、隐患整改情况、危大工程状况等**业务栏目**即可。安全隐患整改通知 GDAQ30308 必须通过 create_hazard_rectification_doc 从隐患主记录生成。",
+      "params": {
+        "*form_code": "表式代码或表名，如 gd_b_215_tongzhi 或「监理工程师通知单」（可选：旁站监理记录、平行检验记录、巡视检查记录、监理工程师通知单、验收记录、监理日志、监理日记、监理月报、材料台账、危大工程巡视记录、安全监理日志）",
+        "fields": "字段对象，键用表式字段 key（如 1_01/1_15）",
+        "title": "文书标题（可省略）"
+      },
+      "risk": "write",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "generate_document",
+      "desc": "生成监理文书，有两条互斥路径，按用户指的是「某一条记录」还是「一段时间」来选：①用户指代**某条具体记录**（「这条记录」「刚才那条」「上面那单」，通常前文刚建过记录、话里带得到它的 ID）→ 只传 record_id，把那条记录渲染成对应的省统表；③用户给的是**时间范围**（「今天的」「本周」「本月」「10月的」）→ 只传 period（+可选 date），按日/周/月聚合当天/当周/当月的全部记录成监理日志、周报或月报。🔴 判据是「有没有指代到单条记录」，不是文书名叫什么：「把这条记录生成监理日志」走①传 record_id；「生成今天的监理日志」走③传 period=day。两者不要同时传。🔴 **监理日志 vs 监理日记**：用户说「监理日记 / 我的日记 / 个人日记」= 个人维度，period=day 且 form_code=jianli_riji（只聚合该用户当天自己的记录，落款本人）；说「监理日志」= 项目维度，不带 form_code。两者不要混。🔴 路径③里「安全监理日志」是**独立表式**（form_code=anquan_jianli_rizhi），不要退化成普通监理日志：用户说「生成今天的安全监理日志 / 安全日志」时，period=day 且必须同时传 form_code（表名或 code 都可，服务端会归一）。🔴 extra_fields 只放**系统取不到、用户当场补充**的字段（如上级/质监站检查情况、停水停电等其他有关事项）；日期/星期/天气/记录内容由聚合自动取，**不要**塞进 extra_fields，更不要因为缺这些就去追问用户。",
+      "params": {
+        "record_id": "路径①：工作记录 id（用户指代某条记录时必填，从前文里取出那个 ID）",
+        "form_code": "指定表式代码或表名（可省略，默认按记录类型/周期选表）；路径②生成「安全监理日志」时必填 anquan_jianli_rizhi",
+        "period": "路径②：聚合周期 day/week/month 或 日/周/月（用户给时间范围时用）",
+        "date": "路径②：聚合基准日期 YYYY-MM-DD（可省略，默认今天）",
+        "extra_fields": "路径②可选：用户当场补充、系统取不到的字段，键用表字段 key 或 canonical（如 7_12 上级/质监站检查情况、7_13 其他有关事项、weather 天气）"
+      },
+      "risk": "write",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "undo_last_action",
+      "desc": "撤销最近一次由聊天新建的记录/隐患/文书（24 小时内）。用户说「撤销」「删掉刚才那条」「说错了」时用。",
+      "params": {},
+      "risk": "destructive",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "query_work_records",
+      "desc": "查询工作记录列表（可按区域/类型/关键词筛选，也可问「今天记了几条」）。",
+      "params": {
+        "section": "施工区域关键词",
+        "record_type": "记录类型",
+        "keyword": "内容关键词"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "query_hazards",
+      "desc": "查询隐患记录列表（可按状态/区域筛选，如「未整改的隐患」）。",
+      "params": {
+        "status": "状态关键词，如 已提报/整改中/已闭环",
+        "section": "施工区域关键词"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "query_documents",
+      "desc": "查询监理文书列表（可按文书类型筛选，如「有没有监理月报」）。",
+      "params": {
+        "doc_type": "文书类型关键词，如 监理月报/通知单",
+        "keyword": "标题关键词"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "knowledge_search",
+      "desc": "在员工总结/报表等资料库中按语义检索历史和经验；问「以前怎么做的/有没有类似总结/资料库里怎么写的」时用。",
+      "params": {
+        "*query": "检索关键词或一句话",
+        "top_k": "可选，返回条数 1-10",
+        "kb_id": "可选，限定资料库 id"
+      },
+      "risk": "read",
+      "permission": "knowledge_base",
+      "allowed": true
+    },
+    {
+      "name": "knowledge_read",
+      "desc": "读取 knowledge_search 命中的资料全文；需要看完整总结/报表而不是片段时用。",
+      "params": {
+        "*source_id": "knowledge_search 返回的 source_id",
+        "source_entity_id": "可选，knowledge_search 返回的实体 id；优先用它读取",
+        "max_chars": "可选，最多读取字符数"
+      },
+      "risk": "read",
+      "permission": "knowledge_base",
+      "allowed": true
+    },
+    {
+      "name": "template_get",
+      "desc": "按记录类型和工程类型取监理统表、填格坐标；整理记录前先确认用哪张表、有哪些必填格。",
+      "params": {
+        "*record_type": "记录类型，如 旁站/巡视/监理日志",
+        "project_type": "市政/房建，默认市政"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "rule_eval",
+      "desc": "按记录类型/工程类型/工序求值知识库规则：生成触发、选表、分类路由。",
+      "params": {
+        "*record_type": "记录类型",
+        "project_type": "市政/房建",
+        "process": "工序或施工内容"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "validate_draft",
+      "desc": "校验记录草稿：必填字段、表式、禁写内容、问题处理格式。生成正式记录前必须调用。",
+      "params": {
+        "*record_type": "记录类型",
+        "fields": "字段 JSON 对象",
+        "text": "草稿正文",
+        "project_type": "市政/房建"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "record_resolve",
+      "desc": "根据材料/工序判断候选记录类型；不要强行归类，返回候选与依据。",
+      "params": {
+        "*text": "材料摘要或工序描述"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "process_path",
+      "desc": "在记录分流/审批流程图里查找从某个起点出发的路径。",
+      "params": {
+        "*start": "起点，如 工作台录入/记录/审批"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "knowledge_query",
+      "desc": "按 kind 查询知识包：cases/fields/ontology/rules/templates；只读、简单过滤。",
+      "params": {
+        "*kind": "cases/fields/ontology/rules/templates",
+        "filters": "过滤 JSON 对象",
+        "limit": "返回条数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "case_match",
+      "desc": "按工序/记录类型匹配 19 类旁站范本，返回可参考的写法。",
+      "params": {
+        "process": "工序",
+        "record_type": "记录类型",
+        "text": "材料摘要",
+        "limit": "条数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "text_search",
+      "desc": "在编译后的知识包文本中检索（案例/字段/规则/模板），返回 locator。",
+      "params": {
+        "*query": "检索词",
+        "limit": "条数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "read_source",
+      "desc": "按知识包 locator 回查对象（doc/line/sheet/row）。",
+      "params": {
+        "doc": "文件名",
+        "line": "行号",
+        "sheet": "工作表",
+        "row": "行号",
+        "limit": "条数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "approval_get",
+      "desc": "查询知识包的审批对象：需审批/签认链/归档，返回节点 locator。",
+      "params": {
+        "kind": "approval_required/signoff_chain/archive/...",
+        "query": "关键词",
+        "limit": "条数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "table_query",
+      "desc": "只读查询 xlsx 表格行：按 sheet + 关键词，返回行号/单元格/locator。",
+      "params": {
+        "query": "关键词",
+        "sheet": "工作表名",
+        "limit": "行数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "approval_decide",
+      "desc": "判断记录是否需要审批：无 applies_to 时返回 needs_review，不猜。",
+      "params": {
+        "record_type": "记录类型",
+        "project_type": "工程类型",
+        "facts": "事实对象"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "read_spill",
+      "desc": "读取被输出预算裁剪的完整工具结果片段（spill_id/offset/limit）。",
+      "params": {
+        "*spill_id": "裁剪返回的 spill_id",
+        "offset": "字符偏移",
+        "limit": "字符数"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "query_regulation",
+      "desc": "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
+      "params": {
+        "*keyword": "检索关键词",
+        "question": "用户原始问法（可省略）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "review_plan_doc",
+      "desc": "依据住建部「严重缺陷清单」（建办质〔2024〕63 号，80 条红线）审查危大工程专项施工方案，逐条对照给出通过/不通过与整改建议。用户说「审查方案/审方案/按80条/核对严重缺陷/查方案缺什么」且提供了方案正文时用。content 放方案全文（用户直接粘贴的文字，或已解析的文档内容）。",
+      "params": {
+        "*content": "方案全文/正文（用户粘贴或文档已解析的文本）",
+        "work_type": "工程类型（基坑/模板/起重/脚手架/拆除/暗挖/幕墙/人工挖孔桩/钢结构，可省略，服务端自动推断）"
+      },
+      "risk": "read",
+      "permission": "work_record",
+      "allowed": true
+    },
+    {
+      "name": "query_weather",
+      "desc": "查询指定日期（默认今天）项目所在地天气。",
+      "params": {
+        "date": "日期 YYYY-MM-DD（可省略）"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "navigate",
+      "desc": "打开系统页面（工作记录/巡视记录/验收记录/旁站记录/见证记录/隐患/隐患识别/文书/监理文书/台账/规范查询/拍照识别/待办/看板/资料库/知识库/省统表录入/平行检验/我的）。用户说「打开XX」「查看XX」「XX页面」或只报一个页面名/功能名时用；不要追问用户想干什么，也不要当成知识问答。",
+      "params": {
+        "*page": "页面名，如 工作记录/台账/规范查询"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "skill_load",
+      "desc": "加载领域技能正文；材料复杂、需要记录整理方法时先加载对应技能。",
+      "params": {
+        "*name": "技能名，如 supervision-records"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    },
+    {
+      "name": "skill_read",
+      "desc": "读取技能内的参考文档；只读当前任务需要的 reference。",
+      "params": {
+        "*name": "技能名",
+        "*path": "references/acceptance.md 这类相对路径"
+      },
+      "risk": "read",
+      "permission": null,
+      "allowed": true
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "ask_user",
+      "kind": "tool",
+      "name": "ask_user",
+      "description": "信息不足或需要用户确认时，向用户问一个最关键的问题；不要连续追问多个字段。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "final",
+      "kind": "tool",
+      "name": "final",
+      "description": "本轮不需要写操作时，用这句话给用户最终答复。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "record_type_catalog",
+      "kind": "tool",
+      "name": "record_type_catalog",
+      "description": "查询监理记录类型与表单字段目录；不确定 record_type 时先调用，不要猜。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "record_field_template",
+      "kind": "tool",
+      "name": "record_field_template",
+      "description": "查询系统内置记录字段模板（旧模板，key/canonical/label/required）。仅用于其自身表单；监理统表/必填字段/填格坐标请用 template_get，不要用它回答统表字段。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "proposal_create_work_records",
+      "kind": "tool",
+      "name": "proposal_create_work_records",
+      "description": "把已经读到的多条工作内容整理成待确认计划；只能提案，不能直接写库。每条候选必须有 record_type/date/section/content 中的内容。",
+      "side_effect": "write",
+      "approval": "proposal",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "record_type": {
+                  "type": "string",
+                  "description": "记录类型；不确定时先调用 record_type_catalog"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "section": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "problems": {
+                  "type": "string"
+                },
+                "treatment": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "按 record_field_template 的 key/canonical 填写；材料里读到的原文，不要编造"
+                },
+                "sources": {
+                  "type": "array",
+                  "description": "本轮读过的附件及定位；有附件时必填",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "attachment_id": {
+                        "type": "integer"
+                      },
+                      "locator": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "attachment_id"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "record_type",
+                "content"
+              ]
+            }
+          }
+        },
+        "required": [
+          "candidates"
+        ]
+      }
+    },
+    {
+      "id": "proposal_create_hazard",
+      "kind": "tool",
+      "name": "proposal_create_hazard",
+      "description": "把已经确认存在风险的现场情况整理成隐患提案；只能提案，不能直接写库。",
+      "side_effect": "write",
+      "approval": "proposal",
+      "permissions": [
+        "hazard_ai"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "attachment_describe",
+      "kind": "tool",
+      "name": "attachment_describe",
+      "description": "查看当前会话附件的基本信息（文件名、大小、摘要、sheet/页数等）。用户上传了文件或你不确定格式时先调它。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "attachment_read_text",
+      "kind": "tool",
+      "name": "attachment_read_text",
+      "description": "分段读取当前会话附件的文字（PDF/docx/xlsx/txt）。不要一次吞全篇，按 offset/limit 分段读。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "attachment_read_table",
+      "kind": "tool",
+      "name": "attachment_read_table",
+      "description": "按工作表读取 xlsx 的原始单元格和坐标/合并区。不要假设第一行是表头或一行一条记录；按实际内容判断。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "attachment_view_image",
+      "kind": "tool",
+      "name": "attachment_view_image",
+      "description": "查看当前会话的图片附件：返回水印 OCR 与画面观察。只有用户明确要求看图片/判断现场时才调用。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "attachment_search",
+      "kind": "tool",
+      "name": "attachment_search",
+      "description": "在当前会话附件里按关键词定位片段（带上下文），适合先找再细读。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "session_search",
+      "kind": "tool",
+      "name": "session_search",
+      "description": "回读当前会话里说过的原话和上下文（只查本次会话，不跨会话）。用户说「刚才那条」「前面说的」「我上次填的」时用。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "session_get",
+      "kind": "tool",
+      "name": "session_get",
+      "description": "按序号精确回读当前会话的一条记录。只查本次会话。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "create_work_record",
+      "kind": "tool",
+      "name": "create_work_record",
+      "description": "新建工作记录或平行检验记录（巡视/旁站/验收/见证/平行检验/起重机械安拆检查/待定）。用户描述现场情况、要求「记录一下/记一条」时用。record_type 必须优先使用用户明确说出的类型；图片/水印素材本身不能推断记录类型，类型不明时先澄清。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "create_hazard",
+      "kind": "tool",
+      "name": "create_hazard",
+      "description": "新建隐患记录（文字描述即可，含风险类别/主要风险/证据/复查建议）。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "hazard_ai"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "create_hazard_rectification_doc",
+      "kind": "tool",
+      "name": "create_hazard_rectification_doc",
+      "description": "从当前项目已有的隐患主记录生成并关联 GDAQ30308 安全隐患整改通知；绝不能独立创建孤立通知单。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "hazard_ai"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "create_hazard_reply_doc",
+      "kind": "tool",
+      "name": "create_hazard_reply_doc",
+      "description": "从已有隐患整改提交生成 GDAQ20309 整改回复单；必须已有整改通知和真实整改影像/完成时间。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "hazard_ai"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "recheck_hazard",
+      "kind": "tool",
+      "name": "recheck_hazard",
+      "description": "对已提交整改影像的隐患执行复查；必须处于待复查状态，结果合格才闭环。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "hazard_ai"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "dispatch_task",
+      "kind": "tool",
+      "name": "dispatch_task",
+      "description": "派单：把一项任务指派给本项目的监理人员（总监/总代口述即可）。用户说「让某某去…」「派某某…」「给某某派个单/任务」时用。被指派人必须是本项目持 task_receive 岗位的有效成员，说姓名即可（或 user id）。类别默认「其他事务」，用户说了类别词（巡视检查/验收管理/见证取样/旁站监督/隐患处理/文书处理/整改跟踪）时映射。优先级默认「中」。派单成功会通知对方（眼镜端+微信）。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "task_assign"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "create_provform_doc",
+      "kind": "tool",
+      "name": "create_provform_doc",
+      "description": "凭空新建一张省统表空表，内容由用户**当场口述**的字段决定（旁站监理记录、平行检验记录、巡视检查记录、监理工程师通知单、验收记录、监理日志、监理日记、监理月报、材料台账、危大工程巡视记录、安全监理日志）。🔴 与 generate_document 的分工：本工具用于「没有现成记录/时间范围可依据、要从零口述填一张表」的场景（如「建一份监理工程师通知单：要求整改脚手架搭设」）；若用户指代**某条已有记录**（「把这条记录…」）或给了**时间范围**（「今天的/本月」），应改用 generate_document（它从工作记录或按日/周/月聚合取数，不用用户口述）。🔴 日期/星期/天气由系统自动预填（日期取今天、星期随之推算、天气按项目坐标联网取实况，取不到则留空），**不要因为缺这几项就追问用户**；用户若主动说了日期或天气则以其为准。所以像安全监理日志这类表，只需向用户收齐施工内容、安全检查情况、处理措施、隐患整改情况、危大工程状况等**业务栏目**即可。安全隐患整改通知 GDAQ30308 必须通过 create_hazard_rectification_doc 从隐患主记录生成。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "generate_document",
+      "kind": "tool",
+      "name": "generate_document",
+      "description": "生成监理文书，有两条互斥路径，按用户指的是「某一条记录」还是「一段时间」来选：①用户指代**某条具体记录**（「这条记录」「刚才那条」「上面那单」，通常前文刚建过记录、话里带得到它的 ID）→ 只传 record_id，把那条记录渲染成对应的省统表；③用户给的是**时间范围**（「今天的」「本周」「本月」「10月的」）→ 只传 period（+可选 date），按日/周/月聚合当天/当周/当月的全部记录成监理日志、周报或月报。🔴 判据是「有没有指代到单条记录」，不是文书名叫什么：「把这条记录生成监理日志」走①传 record_id；「生成今天的监理日志」走③传 period=day。两者不要同时传。🔴 **监理日志 vs 监理日记**：用户说「监理日记 / 我的日记 / 个人日记」= 个人维度，period=day 且 form_code=jianli_riji（只聚合该用户当天自己的记录，落款本人）；说「监理日志」= 项目维度，不带 form_code。两者不要混。🔴 路径③里「安全监理日志」是**独立表式**（form_code=anquan_jianli_rizhi），不要退化成普通监理日志：用户说「生成今天的安全监理日志 / 安全日志」时，period=day 且必须同时传 form_code（表名或 code 都可，服务端会归一）。🔴 extra_fields 只放**系统取不到、用户当场补充**的字段（如上级/质监站检查情况、停水停电等其他有关事项）；日期/星期/天气/记录内容由聚合自动取，**不要**塞进 extra_fields，更不要因为缺这些就去追问用户。",
+      "side_effect": "write",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "undo_last_action",
+      "kind": "tool",
+      "name": "undo_last_action",
+      "description": "撤销最近一次由聊天新建的记录/隐患/文书（24 小时内）。用户说「撤销」「删掉刚才那条」「说错了」时用。",
+      "side_effect": "destructive",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "query_work_records",
+      "kind": "tool",
+      "name": "query_work_records",
+      "description": "查询工作记录列表（可按区域/类型/关键词筛选，也可问「今天记了几条」）。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "query_hazards",
+      "kind": "tool",
+      "name": "query_hazards",
+      "description": "查询隐患记录列表（可按状态/区域筛选，如「未整改的隐患」）。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "query_documents",
+      "kind": "tool",
+      "name": "query_documents",
+      "description": "查询监理文书列表（可按文书类型筛选，如「有没有监理月报」）。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "knowledge_search",
+      "kind": "tool",
+      "name": "knowledge_search",
+      "description": "在员工总结/报表等资料库中按语义检索历史和经验；问「以前怎么做的/有没有类似总结/资料库里怎么写的」时用。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "knowledge_base"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "knowledge_read",
+      "kind": "tool",
+      "name": "knowledge_read",
+      "description": "读取 knowledge_search 命中的资料全文；需要看完整总结/报表而不是片段时用。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "knowledge_base"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "template_get",
+      "kind": "tool",
+      "name": "template_get",
+      "description": "按记录类型和工程类型取监理统表、填格坐标；整理记录前先确认用哪张表、有哪些必填格。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "rule_eval",
+      "kind": "tool",
+      "name": "rule_eval",
+      "description": "按记录类型/工程类型/工序求值知识库规则：生成触发、选表、分类路由。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "validate_draft",
+      "kind": "tool",
+      "name": "validate_draft",
+      "description": "校验记录草稿：必填字段、表式、禁写内容、问题处理格式。生成正式记录前必须调用。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "record_resolve",
+      "kind": "tool",
+      "name": "record_resolve",
+      "description": "根据材料/工序判断候选记录类型；不要强行归类，返回候选与依据。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "process_path",
+      "kind": "tool",
+      "name": "process_path",
+      "description": "在记录分流/审批流程图里查找从某个起点出发的路径。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "knowledge_query",
+      "kind": "tool",
+      "name": "knowledge_query",
+      "description": "按 kind 查询知识包：cases/fields/ontology/rules/templates；只读、简单过滤。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "case_match",
+      "kind": "tool",
+      "name": "case_match",
+      "description": "按工序/记录类型匹配 19 类旁站范本，返回可参考的写法。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "text_search",
+      "kind": "tool",
+      "name": "text_search",
+      "description": "在编译后的知识包文本中检索（案例/字段/规则/模板），返回 locator。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "read_source",
+      "kind": "tool",
+      "name": "read_source",
+      "description": "按知识包 locator 回查对象（doc/line/sheet/row）。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "approval_get",
+      "kind": "tool",
+      "name": "approval_get",
+      "description": "查询知识包的审批对象：需审批/签认链/归档，返回节点 locator。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "table_query",
+      "kind": "tool",
+      "name": "table_query",
+      "description": "只读查询 xlsx 表格行：按 sheet + 关键词，返回行号/单元格/locator。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "approval_decide",
+      "kind": "tool",
+      "name": "approval_decide",
+      "description": "判断记录是否需要审批：无 applies_to 时返回 needs_review，不猜。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "read_spill",
+      "kind": "tool",
+      "name": "read_spill",
+      "description": "读取被输出预算裁剪的完整工具结果片段（spill_id/offset/limit）。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "query_regulation",
+      "kind": "tool",
+      "name": "query_regulation",
+      "description": "检索规范依据（规范/标准/条文问答）。问「规范怎么要求」「依据是哪条」时用。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "review_plan_doc",
+      "kind": "tool",
+      "name": "review_plan_doc",
+      "description": "依据住建部「严重缺陷清单」（建办质〔2024〕63 号，80 条红线）审查危大工程专项施工方案，逐条对照给出通过/不通过与整改建议。用户说「审查方案/审方案/按80条/核对严重缺陷/查方案缺什么」且提供了方案正文时用。content 放方案全文（用户直接粘贴的文字，或已解析的文档内容）。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [
+        "work_record"
+      ],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "query_weather",
+      "kind": "tool",
+      "name": "query_weather",
+      "description": "查询指定日期（默认今天）项目所在地天气。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": false,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "navigate",
+      "kind": "tool",
+      "name": "navigate",
+      "description": "打开系统页面（工作记录/巡视记录/验收记录/旁站记录/见证记录/隐患/隐患识别/文书/监理文书/台账/规范查询/拍照识别/待办/看板/资料库/知识库/省统表录入/平行检验/我的）。用户说「打开XX」「查看XX」「XX页面」或只报一个页面名/功能名时用；不要追问用户想干什么，也不要当成知识问答。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "skill_load",
+      "kind": "tool",
+      "name": "skill_load",
+      "description": "加载领域技能正文；材料复杂、需要记录整理方法时先加载对应技能。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "skill_read",
+      "kind": "tool",
+      "name": "skill_read",
+      "description": "读取技能内的参考文档；只读当前任务需要的 reference。",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "skill:supervision-records",
+      "kind": "skill",
+      "name": "supervision-records",
+      "description": "监理工作记录整理的领域方法：从任意材料判断验收/旁站/巡视/见证，补齐字段并标注来源。",
+      "when_to_use": "用户要求整理、补录、生成监理工作记录，或材料里包含施工日报/验收资料/现场照片时",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "skill",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ],
+  "skills": [
+    {
+      "id": "skill:supervision-records",
+      "kind": "skill",
+      "name": "supervision-records",
+      "description": "监理工作记录整理的领域方法：从任意材料判断验收/旁站/巡视/见证，补齐字段并标注来源。",
+      "when_to_use": "用户要求整理、补录、生成监理工作记录，或材料里包含施工日报/验收资料/现场照片时",
+      "side_effect": "read",
+      "approval": "none",
+      "permissions": [],
+      "concurrency_safe": true,
+      "source": "skill",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}
