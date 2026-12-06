@@ -1,4 +1,5 @@
 import { request, abortableRequest } from '../../services/request'
+import { compactMessagesForStorage } from '../../services/agent-storage'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf } from '../../services/agent-perf'
 import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
@@ -6320,7 +6321,7 @@ Page(themed({
       conversationId: conversationIdFor(id),
       title,
       modelId: this.data.currentModel,
-      messages,
+      messages: compactMessagesForStorage(messages),
       updatedAt: now,
       projectId: this.data.currentProjectId || undefined,
     }
