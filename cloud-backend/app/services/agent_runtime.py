@@ -229,6 +229,20 @@ def _bounded_detail(value: Any, depth: int = 0) -> Any:
     return _excerpt(value, 240)
 
 
+async def _trace_row_for_update(db: AsyncSession, request_id: str) -> AgentRequestTrace | None:
+    """先普通读，只有已存在的 trace 才加行锁，避免不存在行的 gap lock 死锁。"""
+    row = (await db.execute(
+        select(AgentRequestTrace).where(AgentRequestTrace.request_id == request_id)
+    )).scalars().first()
+    if row is None:
+        return None
+    return (await db.execute(
+        select(AgentRequestTrace).where(
+            AgentRequestTrace.request_id == request_id,
+        ).with_for_update()
+    )).scalars().first()
+
+
 async def append_progress_event(
     *,
     request_id: Any,
@@ -257,11 +271,7 @@ async def append_progress_event(
     factory = session_factory or async_session
 
     async def _body(db: AsyncSession):
-        row = (await db.execute(
-            select(AgentRequestTrace).where(
-                AgentRequestTrace.request_id == rid,
-            ).with_for_update()
-        )).scalars().first()
+        row = await _trace_row_for_update(db, rid)
         if row is not None and row.user_id != user_id:
             logger.warning("拒绝写入其他用户的 progress request_id=%s", rid)
             return None
@@ -363,9 +373,7 @@ async def start_request(
     stage_key = _stage_name(stage)
     factory = session_factory or async_session
     async def _body(db: AsyncSession):
-        row = (await db.execute(
-            select(AgentRequestTrace).where(AgentRequestTrace.request_id == rid).with_for_update()
-        )).scalars().first()
+        row = await _trace_row_for_update(db, rid)
         if row and row.user_id != user_id:
             logger.warning("拒绝复用其他用户的 request_id=%s", rid)
             return rid
@@ -445,9 +453,7 @@ async def finish_request(
     factory = session_factory or async_session
 
     async def _body(db: AsyncSession):
-        row = (await db.execute(
-            select(AgentRequestTrace).where(AgentRequestTrace.request_id == request_id).with_for_update()
-        )).scalars().first()
+        row = await _trace_row_for_update(db, request_id)
         if row is None or row.user_id != user_id:
             return
         detail: dict[str, Any] = {}
