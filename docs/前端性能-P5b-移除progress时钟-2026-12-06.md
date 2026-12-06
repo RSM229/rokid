@@ -35,13 +35,38 @@ typecheck -> 通过
 tests -> 224/224
 ```
 
-## 4. 尚未验证
+## 4. 真机复测（新 bundle）
 
-- 手机当前仍运行旧 bundle，采样仍有 57 次/秒；
-- 需要 IDE 重新编译/真机重载后复测；
-- 未证明新 bundle 在手机上无每秒更新；
-- storage 仍是同步写（真机 24–36ms）。
+重连真机调试后，同一台 realme RMX3366：
 
-## 5. 提交
+```
+SAMPLE_N 16
+messages[13] 7 次
+GAP 105ms, 1114ms, 20,849ms
+MAX_MS 48.19ms
+STORAGE 29,402B / 21.19ms
+```
+
+对比旧 bundle：
+
+```
+旧：SAMPLE_N 66，messages[15] 57 次，严格 ~1000ms 间隔
+新：SAMPLE_N 16，messages[13] 7 次，间隔 105ms/1.1s/20.8s
+```
+
+结论：
+
+- 每秒 clock setData **已消失**；
+- 剩余更新来自真实 progress 事件/终态；
+- 修复在物理手机生效。
+
+## 5. 仍未解决
+
+- storage 仍同步写：真机 21–30ms；
+- 没有 FPS；
+- 没有弱网/冷启动；
+- 其他页面 WXML 全量编译。
+
+## 6. 提交
 
 见本轮 commit。
