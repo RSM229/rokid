@@ -2831,13 +2831,14 @@ async def _create_hazard_rectification_doc(ctx: ToolContext, args: dict) -> dict
     if hazard_id <= 0:
         return _need_more(["隐患编号"], "隐患编号必须是正整数，请重新提供。")
 
-    from app.routers.hazard import create_rectification_doc
+    from app.services.hazard_rectification import create_rectification_doc
 
     result = await create_rectification_doc(
-        hazard_id,
-        deadline=str(args.get("deadline") or "").strip() or None,
+        ctx.db,
+        hazard_id=hazard_id,
+        project_id=ctx.project_id,
         user=ctx.user,
-        db=ctx.db,
+        deadline=str(args.get("deadline") or "").strip() or None,
     )
     doc_id = int(result["doc_id"])
     hazard = await ctx.db.get(Hazard, hazard_id)
