@@ -116,7 +116,7 @@ async def read_document(
 ) -> dict[str, Any]:
     """按权限读一份资料正文。"""
     from app.models.knowledge_base import KnowledgeDocument
-    from app.routers.knowledge_base import _extract_text
+    from app.services.knowledge_service import extract_text as _extract_text
     from app.services import kb_search
 
     doc = await db.get(KnowledgeDocument, int(doc_id))

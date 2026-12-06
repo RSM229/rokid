@@ -506,3 +506,20 @@ def get_doc_template(doc_type: str) -> dict | None:
         "path": str(path),
         "exists": path.exists(),
     }
+
+
+def extract_text(path: Path) -> str:
+    """按扩展名抽取文档文本；行为与旧 routers.knowledge_base._extract_text 一致。"""
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
+        return _extract_docx_text(path)
+    if suffix == ".xlsx":
+        return _extract_xlsx_text(path)
+    if suffix == ".pdf":
+        return _extract_pdf_text(path)
+    if suffix in {".txt", ".md"}:
+        try:
+            return path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return ""
+    return ""

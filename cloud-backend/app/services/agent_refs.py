@@ -149,7 +149,7 @@ def _descendant_ids(folders: list[KbFolder], root_id: int) -> set[int]:
 
 def _extract_text(path: Path) -> str:
     # 延迟导入：避免 routers ↔ services 的循环导入
-    from app.routers.knowledge_base import _extract_text as extract
+    from app.services.knowledge_service import extract_text as extract
 
     try:
         return extract(path)
@@ -248,7 +248,7 @@ async def _resolve_file(
     if owner_id != user.id:
         # 共享库：复用知识库路由的权限判定，非成员会抛 403
         try:
-            from app.routers.knowledge_base import _require_role
+            from app.services.kb_access import require_role as _require_role
 
             await _require_role(db, kb, user, "viewer")
         except Exception:  # noqa: BLE001

@@ -49,6 +49,8 @@ from app.models.user import User
 from app.routers.auth import get_current_user, require_project_id
 from app.services import kb_search
 from app.services import model_gateway
+from app.services.kb_access import get_member as _get_member, require_role as _require_role
+from app.services.knowledge_service import extract_text as _extract_text
 from app.services.ai_client import ai_client
 from app.services.knowledge_service import (
     _extract_docx_text,
@@ -98,20 +100,6 @@ def _reindex_knowledge_docs() -> None:
         logger.warning("[RAG] 上传后索引刷新失败：%s", exc)
 
 
-def _extract_text(path: Path) -> str:
-    suffix = path.suffix.lower()
-    if suffix == ".docx":
-        return _extract_docx_text(path)
-    if suffix == ".xlsx":
-        return _extract_xlsx_text(path)
-    if suffix == ".pdf":
-        return _extract_pdf_text(path)
-    if suffix in {".txt", ".md"}:
-        try:
-            return path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            return ""
-    return ""
 
 
 async def _get_kb(db: AsyncSession, kb_id: int) -> KnowledgeBase:
@@ -142,28 +130,8 @@ async def _reject_archive_member_management(db: AsyncSession, kb_id: int) -> Non
         )
 
 
-async def _get_member(db: AsyncSession, kb_id: int, user_id: int) -> Optional[KnowledgeBaseMember]:
-    result = await db.execute(
-        select(KnowledgeBaseMember).where(
-            KnowledgeBaseMember.kb_id == kb_id,
-            KnowledgeBaseMember.user_id == user_id,
-        )
-    )
-    return result.scalar_one_or_none()
 
 
-async def _require_role(
-    db: AsyncSession, kb: KnowledgeBase, user: User, min_role: str
-) -> KnowledgeBaseMember:
-    member = await _get_member(db, kb.id, user.id)
-    if member is None:
-        if kb.is_builtin:
-            # 内置知识库对所有登录用户开放为“普通成员”
-            return KnowledgeBaseMember(kb_id=kb.id, user_id=user.id, role="viewer")
-        raise HTTPException(status_code=403, detail="您不是该知识库成员")
-    if KB_ROLE_LEVEL.get(member.role, 0) < KB_ROLE_LEVEL[min_role]:
-        raise HTTPException(status_code=403, detail="当前角色权限不足")
-    return member
 
 
 async def _ensure_builtin_synced(db: AsyncSession, kb: KnowledgeBase) -> None:
