@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-06",
+  "source": "markdown parser compiled from miniprogram/utils/message-markdown.ts",
+  "sample": "1598 chars markdown/table/list/quote/code, assistant",
+  "measurements": [
+    {"messages": 1, "chars": 1598, "cold_parse_ms": 1.58, "cached_map_ms": 0.0, "decorated_json_bytes": 13862, "estimated_block_nodes": 49},
+    {"messages": 10, "chars": 15980, "cold_parse_ms": 3.07, "cached_map_ms": 0.01, "decorated_json_bytes": 138611, "estimated_block_nodes": 490},
+    {"messages": 30, "chars": 47940, "cold_parse_ms": 5.73, "cached_map_ms": 0.0, "decorated_json_bytes": 415891, "estimated_block_nodes": 1470}
+  ],
+  "storage": {
+    "30_sessions_x_10_messages_decorated_bytes": 4136671,
+    "computed_30_sessions_x_30_messages_decorated_bytes": 12476730
+  },
+  "notes": [
+    "decorated JSON includes text + blocks + segments/table cells",
+    "estimated_block_nodes is a parser-derived estimate, not actual WXML node count",
+    "cold_parse_ms is Node parser time, not device render time",
+    "setData/storage write timing still INCONCLUSIVE"
+  ]
+}
