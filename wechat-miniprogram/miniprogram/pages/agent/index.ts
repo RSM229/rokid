@@ -31,6 +31,8 @@ interface AgentProgressTraceResponse {
 
 let progressPollTimer: number | null = null
 let progressClockTimer: number | null = null
+let progressIdlePolls = 0
+let progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
 /** runtime 附件接口可用性缓存：生产后端未部署 /agent/runtime/chat 时回退 legacy，只探测一次。 */
 let runtimeAttachmentsAvailable: boolean | null = null
 /** legacy OCR/类型分流兜底改为显式 opt-in；默认关，句柄链路失败时提示重试。 */
@@ -1403,6 +1405,23 @@ Page(themed({
         // 思考完成：收起为一行摘要（用户仍可点标题栏回看），避免每轮都留一大块展开的思考过程。
         this.updateAgentProgressMessage(requestId, message => ({ ...message, progressTerminal: true, progressExpanded: false }))
         if (activeProgressRequestId === requestId) this.stopAgentProgressTimers()
+      } else if (activeProgressRequestId === requestId) {
+        if (events.length > 0) {
+          progressIdlePolls = 0
+        } else {
+          progressIdlePolls += 1
+        }
+        // 空轮询退避：3 次空后 2.4s，6 次后 3.6s，9 次后 4.8s，封顶 5s。
+        // 一旦有新事件立即回到基础间隔，避免用户等进度时被拖慢。
+        const factor = Math.min(4, Math.floor(progressIdlePolls / 3) + 1)
+        const delay = Math.min(5000, AGENT_PROGRESS_POLL_INTERVAL_MS * factor)
+        if (delay !== progressPollDelayMs) {
+          progressPollDelayMs = delay
+          if (progressPollTimer !== null) clearInterval(progressPollTimer)
+          progressPollTimer = setInterval(() => {
+            if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
+          }, delay) as unknown as number
+        }
       }
     } catch (error) {
       const statusCode = (error as { statusCode?: number })?.statusCode
@@ -1438,10 +1457,12 @@ Page(themed({
     this.stopAgentProgressTimers()
     activeProgressRequestId = requestId
     activeProgressSequence = 0
+    progressIdlePolls = 0
+    progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
     void this.pollAgentProgress(requestId)
     progressPollTimer = setInterval(() => {
       if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
-    }, AGENT_PROGRESS_POLL_INTERVAL_MS) as unknown as number
+    }, progressPollDelayMs) as unknown as number
     progressClockTimer = setInterval(() => {
       const startedAt = this.data.messages.find(message => message.progressRequestId === requestId)?.progressStartedAt || Date.now()
       this.updateAgentProgressMessage(requestId, message => ({
@@ -1455,6 +1476,8 @@ Page(themed({
     if (progressClockTimer !== null) clearInterval(progressClockTimer)
     progressPollTimer = null
     progressClockTimer = null
+    progressIdlePolls = 0
+    progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
     activeProgressPollInFlight = false
   },
 
