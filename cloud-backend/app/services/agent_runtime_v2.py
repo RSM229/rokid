@@ -24,6 +24,16 @@ from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
 from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway, model_limiter
+from app.services.agent_runtime_execute import (
+    _call_signature,
+    _execute_calls,
+    _execute_tool,
+    _is_concurrency_safe,
+    _json_fallback,
+    _run_read_tool,
+    _validate_output,
+)
+from app.services.agent_runtime_stream import _safe_emit, _stream_message
 from app.services.agent_runtime_proposals import (
     _proposal_hazard,
     _proposal_work_records,
@@ -91,203 +101,22 @@ MODEL_QUEUE_TIMEOUT_S = float(settings.agent_model_queue_timeout_s)
 
 
 
-def _validate_output(schema: dict[str, Any] | None, value: Any, path: str = "$") -> str | None:
-    """最小 JSON Schema 校验：object required/properties、array items、基础类型。
-
-    只为工具输出兜底；不引入完整 jsonschema 依赖。返回错误描述，None 表示通过。
-    """
-    if not isinstance(schema, dict):
-        return None
-    expected = schema.get("type")
-    if expected:
-        allowed: dict[str, Any] = {
-            "object": dict, "array": list, "string": str, "boolean": bool,
-            "number": (int, float), "integer": int,
-        }
-        py_type = allowed.get(str(expected))
-        if py_type is not None:
-            if expected == "integer" and isinstance(value, bool):
-                return f"{path} 应为 integer"
-            if not isinstance(value, py_type):
-                return f"{path} 应为 {expected}"
-    if isinstance(value, dict):
-        for key in schema.get("required") or []:
-            if key not in value:
-                return f"{path}.{key} 缺失"
-        for key, child in (schema.get("properties") or {}).items():
-            if key in value:
-                problem = _validate_output(child, value[key], f"{path}.{key}")
-                if problem:
-                    return problem
-    if isinstance(value, list) and isinstance(schema.get("items"), dict):
-        for index, item in enumerate(value):
-            problem = _validate_output(schema["items"], item, f"{path}[{index}]")
-            if problem:
-                return problem
-    return None
 
 
-def _is_concurrency_safe(name: str) -> bool:
-    spec = agent_tools.TOOL_BY_NAME.get(name)
-    return bool(spec and spec.concurrency_safe)
 
 
-async def _execute_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    if name.startswith("mcp__"):
-        from app.services import agent_mcp
-
-        return await agent_mcp.registry.call(name, args)
-    if name not in V2_TOOLS:
-        return _error("UNKNOWN_TOOL", f"未知工具：{name}")
-    try:
-        if name == "proposal_create_work_records":
-            result = await _proposal_work_records(ctx, args)
-        elif name == "proposal_create_hazard":
-            result = await _proposal_hazard(ctx, args)
-        elif name == "attachment_view_image":
-            result = await _view_image(ctx, args)
-        elif name == "ask_user":
-            result = _ok(str(args.get("question") or "请再说得具体一点。"), ask_user=True)
-        elif name == "final":
-            result = _ok(str(args.get("text") or "好的。"), final=True)
-        else:
-            result = await agent_tools.dispatch(ctx, name, args)
-            if not isinstance(result, dict):
-                result = _error("TOOL_BAD_RESULT", "工具返回格式错误", fatal=True)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("tool %s failed", name)
-        return _error("TOOL_EXCEPTION", f"{type(exc).__name__}: {exc}", retryable=True)
-    spec = agent_tools.TOOL_BY_NAME.get(name)
-    if spec is not None and spec.output_schema:
-        problem = _validate_output(spec.output_schema, result)
-        if problem:
-            return _error("INVALID_TOOL_OUTPUT", f"工具输出不符合约定：{problem}", fatal=True)
-    return result
 
 
-async def _run_read_tool(ctx: agent_tools.ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """并发读工具用独立 session，避免 AsyncSession 并发不安全。"""
-    async with async_session() as tool_db:
-        tool_ctx = agent_tools.ToolContext(
-            db=tool_db, user=ctx.user, project_id=ctx.project_id, project=ctx.project,
-            message=ctx.message, conversation_id=ctx.conversation_id,
-            attachment_ids=list(ctx.attachment_ids or []),
-            read_attachment_ids=set(getattr(ctx, "read_attachment_ids", set())),
-        )
-        return await _execute_tool(tool_ctx, name, args)
 
 
-async def _execute_calls(
-    ctx: agent_tools.ToolContext, calls: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """读工具并行，写工具独占，保持结果顺序。"""
-    results: list[dict[str, Any] | None] = [None] * len(calls)
-    read_indexes = []
-    for index, call in enumerate(calls):
-        name = str((call.get("function") or {}).get("name") or "")
-        if not _is_concurrency_safe(name):
-            continue
-        read_indexes.append(index)
-    if len(read_indexes) > 1:
-        async def run(index: int):
-            function = calls[index].get("function") or {}
-            try:
-                return index, await _run_read_tool(
-                    ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 —— 单条读工具失败不能丢其它结果
-                logger.exception("parallel read tool failed")
-                return index, _error("TOOL_EXCEPTION", f"{type(exc).__name__}: {exc}", retryable=True)
-        for index, result in await asyncio.gather(*(run(i) for i in read_indexes)):
-            results[index] = result
-    for index, call in enumerate(calls):
-        if results[index] is not None:
-            continue
-        function = call.get("function") or {}
-        results[index] = await _execute_tool(
-            ctx, str(function.get("name") or ""), _parse_args(function.get("arguments")),
-        )
-    for index in read_indexes:
-        function = calls[index].get("function") or {}
-        result = results[index] or {}
-        if not result.get("ok"):
-            continue
-        try:
-            attachment_id = int(_parse_args(function.get("arguments")).get("id"))
-        except (TypeError, ValueError):
-            continue
-        ctx.read_attachment_ids.add(attachment_id)
-    return [result or _error("TOOL_EMPTY", "工具没有返回结果") for result in results]
 
 
-def _call_signature(function: dict[str, Any]) -> str:
-    return str(function.get("name") or "") + ":" + json.dumps(
-        _parse_args(function.get("arguments")), ensure_ascii=False, sort_keys=True,
-    )
 
 
-async def _json_fallback(messages: list[dict[str, Any]], *, provider: str | None, model: str | None) -> str:
-    instruction = (
-        "\n\n你现在只能用 JSON 回复，不要 markdown："
-        '{"tool":"工具名","args":{...}} 或 {"final":"答复"}。'
-        "工具名和参数必须来自上面给出的工具目录。"
-    )
-    fallback = [dict(item) for item in messages]
-    fallback[0] = {**fallback[0], "content": fallback[0]["content"] + instruction}
-    content, _ = await model_gateway.chat_completion(
-        fallback, temperature=0.2, provider=provider, model=model,
-    )
-    return content
 
 
-async def _safe_emit(emit: Any | None, event: dict[str, Any]) -> None:
-    """流式回调失败不影响主循环。"""
-    if emit is None:
-        return
-    try:
-        await emit(event)
-    except Exception:  # noqa: BLE001
-        logger.warning("runtime stream emit failed", exc_info=True)
 
 
-async def _stream_message(
-    messages: list[dict[str, Any]],
-    schemas: list[dict[str, Any]],
-    emit: Any | None,
-    provider: str | None,
-    model: str | None,
-    max_tokens: int,
-    thinking: bool = False,
-) -> dict[str, Any]:
-    """用网关流式接口跑一次模型请求，累积 reasoning/content/tool_calls。
-
-    网关负责把 tool_call 分片拼完整（step5）；这里只做累积与回调，不解析参数。
-    """
-    parts: list[str] = []
-    reasoning_parts: list[str] = []
-    tool_calls: list[dict[str, Any]] = []
-    async for event in model_gateway.stream_chat_completion(
-        messages, temperature=0.2, provider=provider, model=model,
-        tools=schemas, tool_choice="auto", max_tokens=max_tokens,
-        thinking=thinking,
-    ):
-        kind = event.get("type")
-        if kind == "reasoning" and event.get("text"):
-            reasoning_parts.append(str(event["text"]))
-            await _safe_emit(emit, {"type": "reasoning", "text": event["text"]})
-        elif kind == "content" and event.get("text"):
-            parts.append(event["text"])
-            await _safe_emit(emit, {"type": "answer", "text": event["text"]})
-        elif kind == "tool_calls":
-            tool_calls = list(event.get("tool_calls") or [])
-    message = {"role": "assistant", "content": "".join(parts), "tool_calls": tool_calls}
-    if reasoning_parts:
-        message["reasoning_content"] = "".join(reasoning_parts)
-    return message
 
 
 async def run(
