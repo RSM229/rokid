@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 # 日记流水的主来源类型；「待定 / other」类型未定，不进正式文书。
 SCOPE_DIARY = "diary"
-SCOPE_LOG = "log"
+from app.services.report_scopes import SCOPE_LOG
 PRIMARY_TYPES = ("巡视", "旁站", "验收", "见证")
 ANALYSIS_KEYS = ("overview", "work_summary", "risk_analysis", "follow_up")
 MAX_ANALYSIS_CHARS = 2000

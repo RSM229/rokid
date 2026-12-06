@@ -515,7 +515,7 @@ async def generate_supervision_log(
         # 新版项目日志由夜间单队列汇总个人日记生成；旧路径发现新版台账已成功则跳过。
         try:
             from app.models.diary_generation import DiaryGenerationRun
-            from app.services.daily_diary_service import SCOPE_LOG
+            from app.services.report_scopes import SCOPE_LOG
 
             newer = (await db.execute(
                 select(DiaryGenerationRun).where(and_(
