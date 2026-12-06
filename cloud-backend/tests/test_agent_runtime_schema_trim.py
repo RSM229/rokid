@@ -26,6 +26,12 @@ class RuntimeSchemaTrimTests(unittest.TestCase):
         names = {item["function"]["name"] for item in schemas}
         self.assertTrue(agent_runtime_v2._ATTACHMENT_TOOL_NAMES.issubset(names))
 
+    def test_simple_replies_are_deterministic(self):
+        self.assertIn("监理工作台", agent_runtime_v2._simple_reply("你好") or "")
+        self.assertIn("不客气", agent_runtime_v2._simple_reply("谢谢") or "")
+        self.assertIn("好的", agent_runtime_v2._simple_reply("ok") or "")
+        self.assertIsNone(agent_runtime_v2._simple_reply("帮我查一下"))
+
     def test_simple_greeting_uses_lightweight_path(self):
         self.assertTrue(agent_runtime_v2._is_simple_chat(
             "你好", attachment_ids=[], mentions=None, material=None,

@@ -199,6 +199,33 @@ _SIMPLE_CHAT_RE = re.compile(
 )
 _SIMPLE_SYSTEM_PROMPT = "你是监理工作台助手。这是简单闲聊，直接回答，不要使用工具。"
 
+_SIMPLE_REPLIES = {
+    "你好": "你好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "您好": "您好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "你好呀": "你好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "您好呀": "您好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "hi": "你好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "hello": "你好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "嗨": "你好！我是监理工作台助手，可以帮你整理记录、查资料或看现场照片。",
+    "在吗": "在的。需要整理记录、查资料或看现场照片，直接说。",
+    "谢谢": "不客气，有需要随时说。",
+    "感谢": "不客气，有需要随时说。",
+    "辛苦了": "不客气，有需要随时说。",
+    "收到": "收到。",
+    "好的": "好的。",
+    "好": "好的。",
+    "ok": "好的。",
+    "okay": "好的。",
+    "嗯": "好的。",
+    "再见": "再见，随时找我。",
+    "拜拜": "再见，随时找我。",
+}
+
+
+def _simple_reply(message: str) -> str | None:
+    text = re.sub(r"[!！。.~～,， ]+$", "", str(message or "").strip()).lower()
+    return _SIMPLE_REPLIES.get(text)
+
 
 def _is_simple_chat(
     message: str,
@@ -998,6 +1025,26 @@ async def run(
     messages.extend(history)
     messages.append({"role": "user", "content": user_content})
     started = time.monotonic()
+    if simple_chat:
+        fast_reply = _simple_reply(message)
+        if fast_reply:
+            if runtime_meta is not None:
+                runtime_meta["run_meta"] = {
+                    "steps": 0,
+                    "tool_calls": 0,
+                    "elapsed_ms": 0,
+                    "phase_ms": {"pre_model": 0, "model": 0, "post_model": 0},
+                    "context_tokens": 0,
+                    "context_window": context_budget.context_window if context_budget is not None else None,
+                    "context_ratio": 0.0,
+                    "compacted": False,
+                    "compaction_count": 0,
+                    "fast_path": "greeting",
+                }
+            return await _finish(
+                db, user=user, project_id=project_id, conversation_id=conversation_id,
+                turn=turn, reply=fast_reply, cards=[], actions=[], model="",
+            )
     tool_calls_total = 0
     citations_acc: list[dict[str, Any]] = []
     ledger = EvidenceLedger()
