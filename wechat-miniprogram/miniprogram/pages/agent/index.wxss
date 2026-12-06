@@ -793,3 +793,11 @@
   margin: 12rpx 0;
 }
 
+
+.md-expand {
+  padding: 16rpx 0;
+  text-align: center;
+  color: #7a8b9a;
+  font-size: 24rpx;
+}
+

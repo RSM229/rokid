@@ -204,6 +204,7 @@ interface Message {
   /** 原始 Markdown 与解析后的块；blocks 存在时 WXML 走结构化渲染，text 仅作纯文本兜底。 */
   markdown?: string
   blocks?: MdBlock[]
+  blocksExpanded?: boolean
   /** 这条消息引用了哪些资料（发送时的快照）。
    *  输入框现在只写名字、文本里没有 @[ ] token，所以分段要靠名字反查；
    *  没有这个快照，用户消息里的引用名就只能显示成普通文字（用户反馈"气泡也是纯文本"）。 */
@@ -1245,6 +1246,13 @@ Page(themed({
     const current = this.data.messages[index]
     if (!current) return
     this.setData({ [`messages[${index}]`]: update(current) } as Record<string, unknown>)
+  },
+
+  toggleMessageBlocks(event: WechatMiniprogram.TouchEvent) {
+    const index = Number(event.currentTarget.dataset.mi)
+    this.patchAgentMessage(index, current => ({
+      ...current, blocksExpanded: !current.blocksExpanded,
+    }))
   },
 
   toggleBlockRows(event: WechatMiniprogram.TouchEvent) {

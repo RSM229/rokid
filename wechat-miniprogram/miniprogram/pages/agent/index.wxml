@@ -68,6 +68,7 @@
                  所有 setData 入口由 withMarkdownBlocks 预解析；无 blocks 的老消息仍走 segments/text。 -->
             <view wx:if="{{item.blocks && item.blocks.length}}" class="bubble-text bubble-blocks">
               <block wx:for="{{item.blocks}}" wx:for-item="block" wx:for-index="bi" wx:key="bi">
+                <block wx:if="{{bi < (item.blocksExpanded ? item.blocks.length : 60)}}">
                 <view wx:if="{{block.type === 'heading'}}" class="md-heading md-heading-{{block.level}}"><block wx:for="{{block.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
                 <view wx:if="{{block.type === 'paragraph'}}" class="md-paragraph"><block wx:for="{{block.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
                 <view wx:if="{{block.type === 'list'}}" class="md-list">
@@ -92,7 +93,9 @@
                 <view wx:if="{{block.type === 'code'}}" class="md-code-wrap"><scroll-view scroll-x class="md-code-scroll"><text class="md-code-block" user-select="{{true}}">{{block.text}}</text></scroll-view></view>
                 <view wx:if="{{block.type === 'quote'}}" class="md-quote"><block wx:for="{{block.segments}}" wx:for-item="seg" wx:for-index="si" wx:key="si"><text wx:if="{{seg.cite}}" class="bubble-cite">{{seg.text}}</text><text wx:elif="{{seg.bold}}" class="md-bold">{{seg.text}}</text><text wx:elif="{{seg.code}}" class="md-inline-code">{{seg.text}}</text><text wx:else>{{seg.text}}</text></block></view>
                 <view wx:if="{{block.type === 'hr'}}" class="md-hr"></view>
+                </block>
               </block>
+              <view wx:if="{{item.blocks.length > 60}}" class="md-expand" data-mi="{{mi}}" bindtap="toggleMessageBlocks">{{item.blocksExpanded ? '收起全文' : '展开全文'}}</view>
             </view>
             <block wx:else>
               <view wx:if="{{item.segments}}" class="bubble-text bubble-segments"><block wx:for="{{item.segments}}" wx:for-item="seg" wx:key="index"><text wx:if="{{seg.kind === 'mention'}}" class="bubble-mention" data-token="{{seg.token}}" data-name="{{seg.value}}" catchtap="onBubbleMentionTap">{{seg.value}}</text><text wx:elif="{{seg.kind === 'cite'}}" class="bubble-cite">{{seg.value}}</text><text wx:else class="bubble-plain" user-select="{{true}}">{{seg.value}}</text></block></view>
