@@ -1,5 +1,6 @@
 import { request, abortableRequest } from '../../services/request'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
+import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf } from '../../services/agent-perf'
 import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
@@ -1034,7 +1035,20 @@ Page(themed({
       if (p && Array.isArray(p.messages)) {
         patch = { ...p, messages: p.messages.map(m => withMarkdownBlocks(withMentionSegments(m))) }
       }
-      rawSetData(patch as never, cb)
+      if (!perfEnabled()) {
+        rawSetData(patch as never, cb)
+        return
+      }
+      const started = perfNow()
+      const bytes = perfBytes(patch)
+      const detail = {
+        keys: patch && typeof patch === 'object' ? Object.keys(patch).slice(0, 8) : [],
+        messageCount: p && Array.isArray(p.messages) ? p.messages.length : 0,
+      }
+      rawSetData(patch as never, () => {
+        recordAgentPerf('setData', bytes, perfNow() - started, detail)
+        cb?.()
+      })
     }
 
     const sysInfo = wx.getWindowInfo()
@@ -1187,6 +1201,9 @@ Page(themed({
   },
 
   onHide() {
+    if (perfEnabled()) {
+      console.info('[agent-perf]', agentPerfSnapshot())
+    }
     this.stopAgentProgressTimers()
     if (this.voiceAutoTimer !== null) {
       clearTimeout(this.voiceAutoTimer)
@@ -6307,7 +6324,17 @@ Page(themed({
       updatedAt: now,
       projectId: this.data.currentProjectId || undefined,
     }
-    wx.setStorageSync(storageKey, [entry, ...list.filter(h => h.id !== id)].slice(0, 30))
+    const next = [entry, ...list.filter(h => h.id !== id)].slice(0, 30)
+    if (perfEnabled()) {
+      const started = perfNow()
+      wx.setStorageSync(storageKey, next)
+      recordAgentPerf('storage_write', perfBytes(next), perfNow() - started, {
+        sessions: next.length,
+        messages: messages.length,
+      })
+      return
+    }
+    wx.setStorageSync(storageKey, next)
   },
 
   remoteSummaryToHistory(item: RemoteConversationSummary): ChatHistory {
