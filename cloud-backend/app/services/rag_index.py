@@ -854,8 +854,8 @@ def _collect_knowledge_files(session: Session) -> list[dict]:
 
 
 def _extract_file_text(path: Path) -> str:
-    """复用 knowledge_service 里现成的三套抽取器。"""
-    from app.services.knowledge_service import (
+    """复用 document_text 的三套抽取器。"""
+    from app.services.document_text import (
         _extract_docx_text,
         _extract_pdf_text,
         _extract_xlsx_text,
