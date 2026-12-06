@@ -3466,17 +3466,13 @@ Page(themed({
     const issues = reviewIssues(plan)
     if (issues.length) {
       wx.showToast({ title: issues[0], icon: 'none' })
-      const blockedMessages = [...this.data.messages]
-      blockedMessages[index] = {
-        ...blockedMessages[index],
+      this.patchAgentMessage(index, current => ({
+        ...current,
         reviewResult: `尚未生成正式工作记录：${issues[0]}`,
-      }
-      this.setData({ messages: blockedMessages })
+      }))
       return false
     }
-    const messages = [...this.data.messages]
-    messages[index] = { ...message, reviewBusy: true, reviewResult: '' }
-    this.setData({ messages })
+    this.patchAgentMessage(index, () => ({ ...message, reviewBusy: true, reviewResult: '' }))
     try {
       const key = String(plan.serverId || '')
       await this.inlinePlanSaveQueues[key]
@@ -3485,24 +3481,24 @@ Page(themed({
       // 这里必须再判一次，否则按钮会在保存前显示、保存后才 403（2026-12-01 现场反馈）。
       const postSaveIssues = reviewIssues(plan)
       if (postSaveIssues.length) {
-        const blockedMessages = [...this.data.messages]
-        blockedMessages[index] = {
-          ...blockedMessages[index],
+        this.patchAgentMessage(index, current => ({
+          ...current,
           reviewIssues: postSaveIssues,
           reviewCanConfirm: false,
           reviewResult: `尚未生成正式工作记录：${postSaveIssues[0]}`,
-        }
-        this.setData({ messages: blockedMessages })
+        }))
         wx.showToast({ title: postSaveIssues[0], icon: 'none' })
         return false
       }
       plan = confirmPlan(plan)
       const confirmed = await confirmReviewPlan(plan, plan.serverRevision || plan.revision)
-      const savedMessages = [...this.data.messages]
-      savedMessages[index] = { ...savedMessages[index], reviewPlan: confirmed, reviewEvents: this.inlineReviewEvents(confirmed), reviewProgress: this.reviewProgress(confirmed) }
-      this.setData({ messages: savedMessages })
+      this.patchAgentMessage(index, current => ({
+        ...current,
+        reviewPlan: confirmed,
+        reviewEvents: this.inlineReviewEvents(confirmed),
+        reviewProgress: this.reviewProgress(confirmed),
+      }))
       const executed = await executeReviewPlan(confirmed, confirmed.serverRevision || confirmed.revision)
-      const finalMessages = [...this.data.messages]
       const records = executed.executionResult?.records || []
       const summary = records.map(record => `${record.record_type || '待定'} ${record.record_date || ''}（#${record.record_id}）`).join('、')
       const hasParallel = records.some(record => record.business_type === 'parallel_inspection')
@@ -3511,21 +3507,25 @@ Page(themed({
         hasWorkRecord ? '工作记录可在工作台查看并生成表单' : '',
         hasParallel ? '平行检验记录可在平行检验页面查看并生成文书' : '',
       ].filter(Boolean).join('；')
-      finalMessages[index] = { ...finalMessages[index], reviewPlan: executed, reviewEvents: this.inlineReviewEvents(executed), reviewProgress: this.reviewProgress(executed), reviewResult: `已生成 ${executed.executionResult?.created_count || 0} 条记录${summary ? `：${summary}` : ''}${nextStep ? `。${nextStep}。` : '。'}` }
-      this.setData({ messages: finalMessages })
+      this.patchAgentMessage(index, current => ({
+        ...current,
+        reviewPlan: executed,
+        reviewEvents: this.inlineReviewEvents(executed),
+        reviewProgress: this.reviewProgress(executed),
+        reviewResult: `已生成 ${executed.executionResult?.created_count || 0} 条记录${summary ? `：${summary}` : ''}${nextStep ? `。${nextStep}。` : '。'}`,
+      }))
       invalidateByPrefix('/work-record')
       invalidateByPrefix('/parallel')
       invalidateCache(CACHE_KEYS.WORK_RECORD_STATS)
       return true
     } catch (error) {
-      const latest = [...this.data.messages]
-      latest[index] = { ...latest[index], reviewResult: `暂未生成：${(error as Error).message}` }
-      this.setData({ messages: latest })
+      this.patchAgentMessage(index, current => ({
+        ...current,
+        reviewResult: `暂未生成：${(error as Error).message}`,
+      }))
       return false
     } finally {
-      const latest = [...this.data.messages]
-      if (latest[index]) latest[index] = { ...latest[index], reviewBusy: false }
-      this.setData({ messages: latest })
+      this.patchAgentMessage(index, current => ({ ...current, reviewBusy: false }))
     }
   },
 
