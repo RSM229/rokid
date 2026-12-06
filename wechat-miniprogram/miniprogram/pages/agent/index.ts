@@ -1,4 +1,4 @@
-﻿import { request, abortableRequest } from '../../services/request'
+import { request, abortableRequest } from '../../services/request'
 import { compactMessagesForStorage } from '../../services/agent-storage'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf, resetAgentPerf, resetPerfEnabledCache } from '../../services/agent-perf'
@@ -4595,7 +4595,10 @@ Page(themed({
   },
 
   async handleKnowledgeQuery(text: string, userMsg: Message) {
-    this.setData({ loading: true, messages: [...this.data.messages, userMsg] })
+    this.setData({
+      [`messages[${this.data.messages.length}]`]: withMentionSegments(userMsg),
+      loading: true,
+    } as Record<string, unknown>)
     try {
       const result = await request<{ answer?: string; context_results?: Array<{ title: string; source_file: string; snippet: string }> }>('/knowledge/llm-query', {
         method: 'POST',
@@ -4612,13 +4615,9 @@ Page(themed({
           `${i + 1}. ${r.title || r.source_file}\n   ${r.snippet || ''}`
         ).join('\n')
       }
-      this.setData({
-        messages: [...this.data.messages, withMentionSegments({ role: 'assistant', text: answer || '未找到相关知识', timeText: formatMessageTime() })],
-      })
+      this.addMessage({ role: 'assistant', text: answer || '未找到相关知识' })
     } catch (error) {
-      this.setData({
-        messages: [...this.data.messages, { role: 'assistant', text: `查询失败：${(error as Error).message}`, timeText: formatMessageTime() }],
-      })
+      this.addMessage({ role: 'assistant', text: `查询失败：${(error as Error).message}` })
     } finally {
       this.setData({ loading: false })
     }
@@ -5687,7 +5686,11 @@ Page(themed({
     if (!this.data.pendingImage) return
     const imagePath = this.data.pendingImage
     const userMsg: Message = { role: 'user', text: '请识别这张图片中的隐患', image: imagePath, timeText: formatMessageTime() }
-    this.setData({ pendingImage: '', messages: [...this.data.messages, userMsg], loading: true })
+    this.setData({
+      pendingImage: '',
+      [`messages[${this.data.messages.length}]`]: withMentionSegments(userMsg),
+      loading: true,
+    } as Record<string, unknown>)
 
     try {
       const token = session.getToken()
@@ -5729,13 +5732,9 @@ Page(themed({
       } else {
         answer = '未识别到明显安全隐患。'
       }
-      this.setData({
-        messages: [...this.data.messages, { role: 'assistant', text: answer, timeText: formatMessageTime() }],
-      })
+      this.addMessage({ role: 'assistant', text: answer })
     } catch (error) {
-      this.setData({
-        messages: [...this.data.messages, { role: 'assistant', text: `识别失败：${(error as Error).message}`, timeText: formatMessageTime() }],
-      })
+      this.addMessage({ role: 'assistant', text: `识别失败：${(error as Error).message}` })
     } finally {
       this.setData({ loading: false })
     }
