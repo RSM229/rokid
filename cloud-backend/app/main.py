@@ -3,6 +3,7 @@ import logging
 import os
 import asyncio
 import socket
+import time
 import uuid
 from contextlib import suppress
 from contextlib import asynccontextmanager
@@ -19,6 +20,7 @@ from app.config import (
     check_production_security,
     check_critical_security,)
 from app.services import model_gateway
+from app.services import metrics
 from app.routers import auth, hazard, document, knowledge, ledger, watermark, simulator, local_ai
 from app.routers import work_record, task, collaboration, knowledge_graph, project
 from app.routers import media, miniprogram_auth
@@ -100,6 +102,14 @@ def _acquire_scheduler_leader() -> bool:
         return False
     _scheduler_lock_handle = handle
     return True
+
+
+async def _loop_lag_monitor() -> None:
+    interval = 0.1
+    while True:
+        started = time.monotonic()
+        await asyncio.sleep(interval)
+        metrics.EVENT_LOOP_LAG.set(max(0.0, (time.monotonic() - started) - interval))
 
 
 @asynccontextmanager
@@ -205,9 +215,13 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(5)
 
     scheduler_controller_task = asyncio.create_task(scheduler_controller())
+    loop_lag_task = asyncio.create_task(_loop_lag_monitor())
     try:
         yield
     finally:
+        loop_lag_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await loop_lag_task
         scheduler_controller_task.cancel()
         with suppress(asyncio.CancelledError):
             await scheduler_controller_task

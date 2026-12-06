@@ -47,6 +47,10 @@ REDIS_PING_SECONDS = Gauge(
     "gdjl_redis_ping_seconds", "Redis PING latency in seconds",
     registry=METRICS_REGISTRY,
 )
+EVENT_LOOP_LAG = Gauge(
+    "gdjl_event_loop_lag_seconds", "Async event loop scheduling lag in seconds",
+    registry=METRICS_REGISTRY,
+)
 
 _ID_RE = re.compile(r"/\d+(?=/|$)")
 _UUID_RE = re.compile(r"/[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}(?=/|$)")
