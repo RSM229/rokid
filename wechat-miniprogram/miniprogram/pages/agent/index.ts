@@ -3060,13 +3060,12 @@ Page(themed({
       const purpose = planner ? this.purposeFromPlan(planner) : await this.requestPurposeRecommendation(`${current.requestText}\n${reply}`, current.evidence)
       if (purpose.intent === 'archive') archiveOnly = true
       if (purpose.intent === 'create_record' && purpose.recommendation) {
-        const messages = [...this.data.messages]
-        messages[index] = { ...message,
-          reviewRecommendation: { recordType: purpose.recommendation.record_type, confidence: purpose.recommendation.confidence, reason: purpose.recommendation.reason },
+        const recommendation = purpose.recommendation
+        this.patchAgentMessage(index, () => ({ ...message,
+          reviewRecommendation: { recordType: recommendation.record_type, confidence: recommendation.confidence, reason: recommendation.reason },
           reviewPurposeOptions: purpose.choices.map(choice => ({ value: choice.value, label: choice.label })),
-        }
-        this.setData({ messages })
-        this.addMessage({ role: 'assistant', text: `结合你刚才的补充，我建议整理为「${purpose.recommendation.record_type}」记录。请点“采用建议”确认类型，或选择其他类型；也可以继续补充描述。` })
+        }))
+        this.addMessage({ role: 'assistant', text: `结合你刚才的补充，我建议整理为「${recommendation.record_type}」记录。请点“采用建议”确认类型，或选择其他类型；也可以继续补充描述。` })
         await this.finishAgentProgress(requestId, 'waiting', '已给出记录类型建议，等待用户选择或继续补充', {
           proposed_record_type: purpose.recommendation.record_type,
           confidence: purpose.recommendation.confidence, reason: purpose.recommendation.reason,
@@ -3139,11 +3138,10 @@ Page(themed({
       const issueList = reviewIssues(saved)
       // 计划卡片跟着「最新一条回复」走：之前只更新旧消息，用户滚到底部看不到
       // 卡片和「生成工作记录」按钮，重进会话才在底部重新出现（2026-11-27 实测）。
-      messages[index] = { ...message,
+      this.patchAgentMessage(index, () => ({ ...message,
         reviewPlan: undefined, reviewEvents: undefined, reviewUnassignedEvidence: undefined,
         reviewEventOptions: undefined, reviewIssues: undefined, reviewProgress: undefined,
-        reviewCanConfirm: false, reviewPurposeOptions: undefined }
-      this.setData({ messages })
+        reviewCanConfirm: false, reviewPurposeOptions: undefined }))
       this.addMessage({ role: 'assistant', text: archiveOnly
         ? '已保留图片及识别到的证据，不创建工作记录。之后也可以继续补充文字、语音或图片。'
         : `已把“${reply}”并入当前草稿。${this.recognizedFieldsText(saved)}${saved.events.length ? `由服务端重新核对 ${saved.events.length} 个工作事项。` : ''}${this.reviewFollowupText(saved)}`,
@@ -3184,8 +3182,7 @@ Page(themed({
     const selected = (messages[index].reviewMergeSelection || []).filter(id => candidate.events.some(event => event.id === id))
     const issues = reviewIssues(candidate)
     const message = { ...messages[index], reviewPlan: candidate, reviewEvents: this.inlineReviewEvents(candidate, selected), reviewUnassignedEvidence: this.inlineReviewUnassignedEvidence(candidate), reviewMergeSelection: selected, reviewEventOptions: this.inlineReviewEventOptions(candidate), reviewIssues: issues, reviewCanConfirm: issues.length === 0, reviewProgress: this.reviewProgress(candidate), reviewResult: '' }
-    messages[index] = message
-    this.setData({ messages })
+    this.patchAgentMessage(index, () => message)
     if (!candidate.serverId) return Promise.reject(new Error('整理计划尚未保存到服务端'))
     const key = String(candidate.serverId)
     const previous = this.inlinePlanSaveQueues[key] || Promise.resolve()
@@ -3378,14 +3375,14 @@ Page(themed({
     const messages = [...this.data.messages]
     const message = messages[index]
     if (!message?.reviewPlan) return
+    const plan = message.reviewPlan
     const current = message.reviewMergeSelection || []
     const selected = current.includes(id) ? current.filter(value => value !== id) : [...current, id]
-    messages[index] = {
+    this.patchAgentMessage(index, () => ({
       ...message,
       reviewMergeSelection: selected,
-      reviewEvents: this.inlineReviewEvents(message.reviewPlan, selected),
-    }
-    this.setData({ messages })
+      reviewEvents: this.inlineReviewEvents(plan, selected),
+    }))
   },
 
   mergeInlineReview(event: WechatMiniprogram.TouchEvent) {
@@ -3629,11 +3626,10 @@ Page(themed({
     const candidates = messages[index]?.hazardCandidates || []
     const candidate = candidates.find(item => item.id === id)
     if (!candidate || candidate.status !== 'pending' || messages[index].hazardCandidateBusy) return
-    messages[index] = {
+    this.patchAgentMessage(index, () => ({
       ...messages[index],
       hazardCandidates: candidates.map(item => item.id === id ? { ...item, selected: !item.selected } : item),
-    }
-    this.setData({ messages })
+    }))
   },
 
   discardHazardCandidate(event: WechatMiniprogram.TouchEvent) {
@@ -4242,11 +4238,11 @@ Page(themed({
     const messages = [...this.data.messages]
     const message = messages[messageIndex]
     if (!message?.preferenceSuggestion) return
-    messages[messageIndex] = {
+    const preference = message.preferenceSuggestion
+    this.patchAgentMessage(messageIndex, () => ({
       ...message,
-      preferenceSuggestion: patch ? { ...message.preferenceSuggestion, ...patch } : undefined,
-    }
-    this.setData({ messages })
+      preferenceSuggestion: patch ? { ...preference, ...patch } : undefined,
+    }))
   },
 
   /** 点「记住」才真正落库：偏好会进以后每一轮的系统上下文，绝不自动保存 */
