@@ -14,7 +14,7 @@ from __future__ import annotations
 from docx.oxml.ns import qn
 from docx.table import _Cell
 
-from app.services.form_renderer import (
+from app.services.docx_cells import (
     _append_after_label,
     _coerce_datetime,
     _fill_date_cell,
