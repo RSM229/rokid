@@ -125,16 +125,16 @@ async def read_text(
     data = _read_data(row)
     ext = row.ext
     if ext == ".pdf":
-        from app.routers.media import _extract_pdf_blocks
+        from app.services.document_extract import _extract_pdf_blocks
 
         parsed = _extract_pdf_blocks(data)
         text = parsed["text"]
     elif ext == ".docx":
-        from app.routers.media import _extract_docx_text
+        from app.services.document_extract import _extract_docx_text
 
         text = _extract_docx_text(data)
     elif ext in (".xlsx", ".csv"):
-        from app.routers.media import _extract_xlsx_blocks
+        from app.services.document_extract import _extract_xlsx_blocks
 
         text = _extract_xlsx_blocks(data)["text"] if ext == ".xlsx" else data.decode(
             "utf-8", errors="replace")
