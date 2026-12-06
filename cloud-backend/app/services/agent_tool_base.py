@@ -7,6 +7,7 @@ from typing import Any, Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import Project, User
+from app.services import agent_reply_variants
 
 
 @dataclass
@@ -51,3 +52,15 @@ def ok(reply: str, **kw) -> dict:
 
 def invalid(code: str, message: str) -> dict:
     return {"ok": False, "reply": message, "error": {"code": code, "message": message}}
+
+
+def need_more(missing: list[str], reply: str = "",
+              options: dict[str, list[str]] | None = None) -> dict:
+    if not reply:
+        labels = [str(x) for x in (missing or [])]
+        if labels:
+            reply = agent_reply_variants.missing_field_ask(labels[0], 0)
+        else:
+            reply = "请补充缺失信息。"
+    return {"ok": False, "reply": reply, "card": None, "cards": [], "actions": [],
+            "need_more": missing, "options": {}, "undo": None, "data": {}, "citations": []}

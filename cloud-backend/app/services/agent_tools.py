@@ -10,6 +10,11 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 from app.services.agent_tools_read import (
+    _kb_rule_eval,
+    _kb_template_get,
+    _kb_validate_draft,
+    _knowledge_read,
+    _knowledge_search,
     _norm_record_type,
     _query_documents,
     _query_hazards,
@@ -17,6 +22,7 @@ from app.services.agent_tools_read import (
 )
 from app.services.agent_tool_base import (
     Handler,
+    need_more as _need_more,
     ToolContext,
     ToolSpec,
     invalid as _invalid,
@@ -188,17 +194,6 @@ def is_purpose_only(text: str) -> bool:
     return not rest.strip()
 
 
-def _need_more(missing: list[str], reply: str = "",
-               options: dict[str, list[str]] | None = None) -> dict:
-
-    if not reply:
-        labels = [str(x) for x in (missing or [])]
-        if labels:
-            reply = agent_reply_variants.missing_field_ask(labels[0], 0)
-        else:
-            reply = "请补充缺失信息。"
-    return {"ok": False, "reply": reply, "card": None, "cards": [], "actions": [],
-            "need_more": missing, "options": {}, "undo": None, "data": {}, "citations": []}
 
 
 def _parse_json_object(raw: str) -> dict | None:
@@ -3484,129 +3479,6 @@ def is_form_like_doc(hit: dict) -> bool:
     return any(hint in blob for hint in _FORM_LIKE_HINTS)
 
 
-async def _knowledge_search(ctx: ToolContext, args: dict) -> dict:
-    from app.services import kb_search, rag_index
-
-    query = str(args.get("query") or args.get("keyword") or "").strip()
-    if not query:
-        return _need_more(["检索关键词"], "想搜什么？给我关键词或一句话。")
-    try:
-        top_k = max(1, min(int(args.get("top_k") or 5), 10))
-    except (TypeError, ValueError):
-        top_k = 5
-    allowed = set(await kb_search.accessible_kb_ids(ctx.db, int(ctx.user.id)))
-    if not allowed:
-        return _ok("你还没有可访问的资料库，先把员工总结/报表上传到资料库再搜。")
-    kb_id = args.get("kb_id")
-    if kb_id not in (None, ""):
-        try:
-            kb_id = int(kb_id)
-        except (TypeError, ValueError):
-            return _need_more(["资料库 id"], "资料库 id 不对，给我数字 id 或资料库名称。")
-        if kb_id not in allowed:
-            return _ok("这个资料库你不能访问。", ok=False)
-    raw = await asyncio.to_thread(
-        rag_index.search, query, top_k=top_k * 3,
-        source_types=(rag_index.SOURCE_TYPE_KNOWLEDGE,),
-        kb_id=kb_id if isinstance(kb_id, int) else None,
-    )
-    results = [item for item in raw if int(item.get("kb_id") or 0) in allowed][:top_k]
-    if not results:
-        return _ok(f"知识库里没有检索到「{query}」。可以换关键词、缩小资料库范围，或告诉我要找哪份材料。")
-    lines = [f"知识库检索「{query}」："]
-    citations = []
-    for index, item in enumerate(results, 1):
-        name = str(item.get("source_name") or item.get("source_id") or "")
-        snippet = str(item.get("snippet") or item.get("content") or "").strip()
-        lines.append(f"{index}. {name}\n   片段：{snippet[:500]}")
-        citations.append({
-            "kind": "knowledge",
-            "kb_id": item.get("kb_id"),
-            "source_name": name,
-            "source_id": item.get("source_id"),
-            "chunk_id": item.get("chunk_id"),
-            "score": item.get("score"),
-        })
-    return _ok(
-        "\n".join(lines),
-        citations=citations,
-        data={"query": query, "results": results},
-    )
-
-
-async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
-    from app.services import kb_search, rag_index
-
-    source_id = str(args.get("source_id") or "").strip()
-    if not source_id:
-        return _need_more(["source_id"], "要读哪份资料？先用 knowledge_search 拿到 source_id。")
-    try:
-        max_chars = int(args.get("max_chars") or 8000)
-    except (TypeError, ValueError):
-        max_chars = 8000
-    doc = await asyncio.to_thread(rag_index.read_source, source_id, max_chars=max_chars)
-    if not doc:
-        return _ok("资料库里没有这份文档，可能已删除或索引未更新；可以重新搜索一次。")
-    allowed = set(await kb_search.accessible_kb_ids(ctx.db, int(ctx.user.id)))
-    if int(doc.get("kb_id") or 0) not in allowed:
-        return _ok("这份资料你不能访问。", ok=False)
-    name = str(doc.get("source_name") or source_id)
-    text = str(doc.get("text") or "")
-    return _ok(
-        f"《{name}》全文（{doc.get('chunks')} 段）：\n{text[:max_chars]}",
-        citations=[{
-            "kind": "knowledge",
-            "kb_id": doc.get("kb_id"),
-            "source_name": name,
-            "source_id": source_id,
-            "chunk_id": None,
-        }],
-        data={"source_id": source_id, "source_name": name, "kb_id": doc.get("kb_id"), "chunks": doc.get("chunks")},
-    )
-
-
-async def _kb_template_get(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    result = runtime.template_get(
-        str(args.get("record_type") or ""),
-        str(args.get("project_type") or "市政"),
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result["data"],
-               citations=result.get("citations") or [])
-
-
-async def _kb_rule_eval(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    facts = {
-        "record_type": str(args.get("record_type") or ""),
-        "project_type": str(args.get("project_type") or "市政"),
-        "process": str(args.get("process") or ""),
-    }
-    result = runtime.rule_eval(facts)
-    return _ok(result["reply"], data=result["data"], citations=result.get("citations") or [])
-
-
-async def _kb_validate_draft(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    fields = args.get("fields") or {}
-    if isinstance(fields, str):
-        try:
-            fields = json.loads(fields)
-        except ValueError:
-            return _need_more(["fields"], "fields 需要是 JSON 对象，例如 {\"工程名称\":\"沙盛四路\"}。")
-    if not isinstance(fields, dict):
-        return _need_more(["fields"], "fields 需要是 JSON 对象。")
-    result = runtime.validate_draft(
-        str(args.get("record_type") or ""),
-        fields,
-        str(args.get("text") or ""),
-        str(args.get("project_type") or "市政"),
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result["data"],
-               citations=result.get("citations") or [])
 
 
 async def _kb_record_resolve(ctx: ToolContext, args: dict) -> dict:
