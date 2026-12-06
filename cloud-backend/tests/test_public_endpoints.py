@@ -25,6 +25,12 @@ from app.main import app
 # 键 = "METHOD /path"，值 = 为什么它可以免登录。
 PUBLIC_ENDPOINTS: dict[str, str] = {
     "GET /health": "存活探针，部署脚本与外部监控直接打，不能要 token",
+    "GET /health/live": "存活探针（liveness），外部监控直接打",
+    "GET /health/ready": "就绪探针（readiness），负载均衡/部署脚本直接打",
+    "GET /metrics": "Prometheus 抓取口，仅内网/监控访问，不能带用户 token",
+    "POST /api/szjt/sso/exchange": "穗建通 SSO ticket 兑换，登录前流程",
+    "POST /api/szjt/sso/exchange-framework": "穗建通框架 token 兑换，登录前流程",
+    "POST /api/szjt/sso/phone-login": "穗建通平台背书的手机号登录，登录前流程",
     "POST /api/auth/login": "登录本身",
     "POST /api/auth/register": "注册本身",
     "GET /api/auth/roles": "注册页选角色，此时还没有账号",
@@ -54,6 +60,8 @@ PUBLIC_ENDPOINTS: dict[str, str] = {
 MANUAL_AUTH_ENDPOINTS: dict[str, str] = {
     "GET /uploads/{rest}": "受控上传文件：_user_from_file_request 校验 token",
     "GET /exports/{rest}": "受控导出文件：_user_from_file_request 校验 token",
+    "GET /api/media/attachment/{attachment_id}/image":
+        "会话附件图片：access_token/Bearer 手动校验 + 用户/项目归属校验",
 }
 
 
@@ -120,6 +128,7 @@ class PublicEndpointWhitelistTests(unittest.TestCase):
             client = TestClient(app)
             for key in MANUAL_AUTH_ENDPOINTS:
                 path = key.split(" ", 1)[1].replace("{rest}", "__probe_not_exist__.bin")
+                path = path.replace("{attachment_id}", "1")
                 with self.subTest(path=path):
                     response = client.get(path)
                     self.assertEqual(
