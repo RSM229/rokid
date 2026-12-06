@@ -82,6 +82,7 @@ from app.services.record_types import (
     ACCEPTANCE,
     FORM_RECORD_TYPES,
     INSPECTION,
+    PARALLEL_INSPECTION,
     PENDING,
     STATION,
     WITNESS,
@@ -133,7 +134,7 @@ from app.services.acceptance_type import infer_acceptance_type as _infer_accepta
 logger = logging.getLogger(__name__)
 
 
-RECORD_TYPES = tuple(agent_request_plan.RECORD_TYPES) + ("待定",)
+RECORD_TYPES = tuple(agent_request_plan.RECORD_TYPES) + (PENDING,)
 
 
 PROVFORM_CHOICES = (
@@ -186,7 +187,7 @@ _PAGE_ALIASES = {
     "AI隐患识别": "/pages/capture/index?mode=hazard",
     "我的": "/pages/mine/index",
     "省统表": "/pages/record-form/choose",
-    "平行检验": "/pages/parallel/index",
+    PARALLEL_INSPECTION: "/pages/parallel/index",
 }
 
 
@@ -1309,12 +1310,12 @@ def _norm_split_record_type(value) -> str | None:
         "巡查": INSPECTION, "巡视检查": INSPECTION,
         "材料": WITNESS, "材料单据": WITNESS, "取样": WITNESS, "送检": WITNESS,
         "举牌": ACCEPTANCE, "隐蔽": ACCEPTANCE,
-        "平行": "平行检验",
+        "平行": PARALLEL_INSPECTION,
     }
     for k, v in alias.items():
         if k in raw:
             return v
-    return "待定"
+    return PENDING
 
 
 def _parse_model_image_groups(raw, images: list, signals: list | None = None) -> list | None:
@@ -1395,9 +1396,9 @@ def _parse_model_image_groups(raw, images: list, signals: list | None = None) ->
             grp.wm.append(wm)
     if not buckets:
         return None
-    result = [buckets[r] for r in order if r != "待定"]
-    if buckets.get("待定"):
-        result.append(buckets["待定"])
+    result = [buckets[r] for r in order if r != PENDING]
+    if buckets.get(PENDING):
+        result.append(buckets[PENDING])
     return result
 
 
@@ -1539,7 +1540,7 @@ _SPLIT_RECORD_DISPLAY = {
     STATION: "旁站监理记录",
     ACCEPTANCE: "验收记录",
     WITNESS: "见证取样记录",
-    "平行检验": "平行检验记录",
+    PARALLEL_INSPECTION: "平行检验记录",
 }
 
 
@@ -1847,7 +1848,7 @@ def _split_content(g, rtype: str, project_name: str = "", orgs=()) -> str:
 
         joined = multi_image_split.scrub_reading_noise("；".join(hints))
         return joined[:2000]
-    if rtype == "待定":
+    if rtype == PENDING:
         return "待确认归类（由现场照片自动分组，待补充类型与内容）"
     return f"{rtype}（由{len(g.images)}张现场照片自动归类，待补全内容）"
 
@@ -1932,8 +1933,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     if record_type is None:
 
         has_entity = bool(content or section or location or _pending_images)
-        if raw_type and ("待定" in raw_type or "不确定" in raw_type):
-            record_type = "待定"
+        if raw_type and (PENDING in raw_type or "不确定" in raw_type):
+            record_type = PENDING
         elif has_entity and (
             args.get("_auto_tbd")
             or agent_request_plan.wants_zero_required_stash(
@@ -1942,7 +1943,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
 
-            record_type = "待定"
+            record_type = PENDING
         elif has_entity:
 
 
@@ -1971,7 +1972,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             f"这条{record_type}记在哪个部位？例如「三层梁板」「K10-360段」，说完我就补上。",
         )
 
-    if record_type == "平行检验":
+    if record_type == PARALLEL_INSPECTION:
         return await create_parallel_inspection(
             ctx,
             args,
@@ -2444,7 +2445,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
     reply += "\n" + agent_reply_variants.created_tail(int(record.id or 0))
-    if record_type == "待定":
+    if record_type == PENDING:
 
 
 
