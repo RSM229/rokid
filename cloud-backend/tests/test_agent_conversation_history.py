@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.agent_draft import AgentConversationMemory, AgentConversationMessage
+from app.models.agent_session_event import AgentSessionEvent
 from app.services import agent_tools
 
 
@@ -13,6 +14,7 @@ class AgentConversationHistoryTests(unittest.IsolatedAsyncioTestCase):
         async with self.engine.begin() as conn:
             await conn.run_sync(AgentConversationMemory.__table__.create)
             await conn.run_sync(AgentConversationMessage.__table__.create)
+            await conn.run_sync(AgentSessionEvent.__table__.create)
         self.session_factory = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def asyncTearDown(self):
@@ -178,6 +180,43 @@ class AgentConversationHistoryTests(unittest.IsolatedAsyncioTestCase):
             detail = await agent_tools.get_conversation_detail(db, 11, "wx-legacy-only", project_id=None)
             self.assertIsNotNone(detail)
             self.assertEqual(detail["messages"][0]["text"], "旧版本对话仍在服务器")
+
+
+    async def test_conversation_detail_paginates_without_overlap(self):
+        """46 条消息：首屏 30 条 + before_id 再取 16 条，游标不重叠。"""
+        async with self.session_factory() as db:
+            for index in range(23):
+                await agent_tools.record_conversation_message(
+                    db, 11, "wx-page", f"用户{index}", project_id=1,
+                )
+                await agent_tools.append_conversation_response(db, 11, "wx-page", {
+                    "kind": "chat", "reply": f"助手{index}", "cards": [], "actions": [],
+                }, project_id=1)
+            await db.commit()
+
+            page1 = await agent_tools.get_conversation_detail(
+                db, 11, "wx-page", project_id=1, limit=30,
+            )
+            self.assertIsNotNone(page1)
+            self.assertEqual(page1["message_count"], 46)
+            self.assertEqual(len(page1["messages"]), 30)
+            self.assertTrue(page1["has_more"])
+            self.assertIsNotNone(page1["oldest_message_id"])
+
+            page2 = await agent_tools.get_conversation_detail(
+                db, 11, "wx-page", project_id=1, limit=30,
+                before_id=page1["oldest_message_id"],
+            )
+            self.assertIsNotNone(page2)
+            self.assertEqual(len(page2["messages"]), 16)
+            self.assertFalse(page2["has_more"])
+
+            ids1 = {item["id"] for item in page1["messages"]}
+            ids2 = {item["id"] for item in page2["messages"]}
+            self.assertFalse(ids1 & ids2)
+            self.assertLess(max(ids2), min(ids1))
+            self.assertEqual(page1["messages"][-1]["text"], "助手22")
+            self.assertEqual(page2["messages"][0]["text"], "用户0")
 
 
 if __name__ == "__main__":
