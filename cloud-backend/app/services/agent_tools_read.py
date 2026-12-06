@@ -227,3 +227,61 @@ async def _kb_validate_draft(ctx: ToolContext, args: dict) -> dict:
     )
     return _ok(result["reply"], ok=result["ok"], data=result["data"],
                citations=result.get("citations") or [])
+
+
+async def _kb_record_resolve(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    text = str(args.get("text") or args.get("message") or "").strip()
+    if not text:
+        return _need_more(["材料或工序描述"], "给我一段材料/工序，我再判断记录类型。")
+    result = runtime.record_resolve(text)
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_process_path(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    start = str(args.get("start") or "").strip()
+    result = runtime.process_path(start)
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_knowledge_query(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    kind = str(args.get("kind") or "").strip()
+    filters = args.get("filters") or {}
+    if isinstance(filters, str):
+        try:
+            filters = json.loads(filters)
+        except ValueError:
+            return _need_more(["filters"], "filters 需要是 JSON 对象。")
+    if not isinstance(filters, dict):
+        return _need_more(["filters"], "filters 需要是 JSON 对象。")
+    result = runtime.knowledge_query(kind, filters, int(args.get("limit") or 20))
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_case_match(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.case_match(
+        str(args.get("process") or ""),
+        str(args.get("record_type") or ""),
+        str(args.get("text") or ""),
+        int(args.get("limit") or 5),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_text_search(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.text_search(str(args.get("query") or ""), int(args.get("limit") or 10))
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
