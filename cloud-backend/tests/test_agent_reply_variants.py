@@ -63,7 +63,7 @@ class RotationBehaviourTest(unittest.TestCase):
         self.assertIn("这次验收做的是哪个工序", v.acceptance_procedure_ask(0))
         self.assertIn("字段已按当前表式合同补齐", v.final_confirm_ask(0))
         self.assertIn("即可建档", v.final_confirm_tail(0))
-        self.assertIn("已写入正式记录 #155", v.write_through_head(155, "验收", 0))
+        self.assertIn("已记到记录 #155", v.write_through_head(155, "验收", 0))
         self.assertIn("可在「工作记录」页查看", v.created_tail(0))
 
     def test_same_field_same_turn_is_stable(self):

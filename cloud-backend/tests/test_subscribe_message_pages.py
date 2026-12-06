@@ -9,6 +9,7 @@
 import ast
 import asyncio
 import json
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,9 +17,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from app.services import wechat_notice
 from app.services.subscribe_pages import SUBSCRIBE_MESSAGE_PAGES, normalize_subscribe_page
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-APP_JSON = REPO_ROOT / "wechat-miniprogram" / "miniprogram" / "app.json"
-ROUTERS_DIR = REPO_ROOT / "cloud-backend" / "app" / "routers"
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+WECHAT_ROOT = Path(os.environ.get(
+    "WECHAT_ROOT", str(BACKEND_ROOT.parent / "wechat-miniprogram"),
+))
+APP_JSON = WECHAT_ROOT / "miniprogram" / "app.json"
+ROUTERS_DIR = BACKEND_ROOT / "app" / "routers"
 
 # 历史上写错、导致整条通知发不出去的三个路径
 LEGACY_BAD_PAGES = {

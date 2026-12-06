@@ -1899,10 +1899,13 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
 
-    if (not content and not section and not location) and (
-        raw_type not in (ACCEPTANCE, PENDING) or not _pending_images
-    ):
-        return _need_more(["记录内容或施工区域"], "请说明记录内容与位置，例如「3号楼二层，钢筋绑扎，天气晴」。")
+    if not content and not section and not location:
+        normalized_raw = _norm_record_type(raw_type)
+        allowed_empty = normalized_raw == PENDING or (
+            normalized_raw == ACCEPTANCE and bool(_pending_images)
+        )
+        if not allowed_empty:
+            return _need_more(["记录内容或施工区域"], "请说明记录内容与位置，例如「3号楼二层，钢筋绑扎，天气晴」。")
 
 
 
@@ -2439,7 +2442,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     if _agent_images:
         reply += f"\n本轮 {len(_agent_images)} 张现场照片已挂到这条记录，无需重复上传。"
     else:
-        reply += "\n现场照片可点下方「+」选择相册或拍摄（可选，自动加水印挂到这条记录）。"
+        reply += "\n现场照片可点下方「+」选择相册或拍摄，也可在下方表单里添加（可选，自动加水印挂到这条记录）。"
     return _ok(
         reply,
         card={
