@@ -38,6 +38,8 @@ const ATTACHMENT_LEGACY_FALLBACK = wx.getStorageSync('gdjl_agent_attachment_lega
 /** 用户主动「新建对话」后，页面重建时不要自动把上一次会话拉回来（2026-11-27 实测）。 */
 let skipRestoreOnce = false
 let progressWriteQueue: Promise<void> = Promise.resolve()
+let sessionSaveTimer: number | null = null
+let pendingSessionEntry: ChatHistory | null = null
 interface PendingProgressWrite {
   requestId: string
   payload: {
@@ -1211,7 +1213,7 @@ Page(themed({
       this.voiceAutoTimer = null
     }
     // 底栏切页用 redirectTo 会销毁本页，先落盘当前会话，避免对话丢失
-    this.saveCurrentSession()
+    this.flushCurrentSession(true)
     if (this.data.recording) {
       this.discardRecording = true
       recorder.stop()
@@ -1227,7 +1229,7 @@ Page(themed({
       this.keyboardHandler = null
     }
     this.stopAgentProgressTimers()
-    this.saveCurrentSession()
+    this.flushCurrentSession(true)
     player.stop()
   },
 
@@ -4472,6 +4474,7 @@ Page(themed({
    */
   tryLocalReset(text: string, userMsg: Message): boolean {
     if (!['返回', '返回主页', '主页'].includes(text.trim())) return false
+    this.flushCurrentSession(true)
     this.setData({
       breadcrumb: [],
       hazardMode: false,
@@ -6305,18 +6308,27 @@ Page(themed({
   },
 
   saveCurrentSession() {
+    const entry = this.buildCurrentSessionEntry()
+    if (!entry) return
+    pendingSessionEntry = entry
+    if (sessionSaveTimer !== null) clearTimeout(sessionSaveTimer)
+    sessionSaveTimer = setTimeout(() => {
+      sessionSaveTimer = null
+      this.flushCurrentSession(false)
+    }, 300) as unknown as number
+  },
+
+  buildCurrentSessionEntry(): ChatHistory | null {
     const messages = this.data.messages
-    if (!messages.some(m => m.role === 'user')) return
+    if (!messages.some(m => m.role === 'user')) return null
     const userMsg = messages.find(m => m.role === 'user')
     const title = userMsg ? userMsg.text.slice(0, 15) : '新对话'
     const d = new Date()
     const now = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
-    const storageKey = historyStorageKey(session.getUser()?.user_id)
-    const list = (wx.getStorageSync(storageKey) || []) as ChatHistory[]
     // 复用当前会话 id：同一会话多次保存只覆盖同一条，不产生重复记录
     const id = this.currentSessionId || Date.now()
     this.currentSessionId = id
-    const entry: ChatHistory = {
+    return {
       id,
       conversationId: conversationIdFor(id),
       title,
@@ -6325,17 +6337,30 @@ Page(themed({
       updatedAt: now,
       projectId: this.data.currentProjectId || undefined,
     }
-    const next = [entry, ...list.filter(h => h.id !== id)].slice(0, 30)
+  },
+
+  flushCurrentSession(sync: boolean) {
+    if (sessionSaveTimer !== null) {
+      clearTimeout(sessionSaveTimer)
+      sessionSaveTimer = null
+    }
+    const entry = pendingSessionEntry || this.buildCurrentSessionEntry()
+    pendingSessionEntry = null
+    if (!entry) return
+    const storageKey = historyStorageKey(session.getUser()?.user_id)
+    const list = (wx.getStorageSync(storageKey) || []) as ChatHistory[]
+    const next = [entry, ...list.filter(h => h.id !== entry.id)].slice(0, 30)
+    const started = perfEnabled() ? perfNow() : 0
+    // P1b 先做 debounce + compact；异步 storage 需要写队列避免与删除竞态，
+    // 留到 P1c，不在没有排序保证时硬上 wx.setStorage。
+    wx.setStorageSync(storageKey, next)
     if (perfEnabled()) {
-      const started = perfNow()
-      wx.setStorageSync(storageKey, next)
       recordAgentPerf('storage_write', perfBytes(next), perfNow() - started, {
         sessions: next.length,
-        messages: messages.length,
+        messages: entry.messages.length,
+        sync: true,
       })
-      return
     }
-    wx.setStorageSync(storageKey, next)
   },
 
   remoteSummaryToHistory(item: RemoteConversationSummary): ChatHistory {
@@ -6353,7 +6378,7 @@ Page(themed({
   },
 
   async openHistory() {
-    this.saveCurrentSession()
+    this.flushCurrentSession(true)
     const storageKey = historyStorageKey(session.getUser()?.user_id)
     const activeProjectId = this.data.currentProjectId || 0
     const cached = (wx.getStorageSync(storageKey) || []) as ChatHistory[]
@@ -6547,6 +6572,7 @@ Page(themed({
     const id = Number(event.currentTarget.dataset.id)
     const item = this.data.historyList.find(h => h.id === id)
     if (!item) return
+    this.flushCurrentSession(true)
     if (item.conversationId) {
       try {
         const detail = await request<RemoteConversationDetail>(
@@ -6583,6 +6609,7 @@ Page(themed({
     const id = Number(event.currentTarget.dataset.id)
     const item = this.data.historyList.find(history => history.id === id)
     if (!item) return
+    this.flushCurrentSession(true)
     if (item.conversationId) {
       try {
         await request(`/agent/conversations/${encodeURIComponent(item.conversationId)}`, { method: 'DELETE' })
@@ -6605,7 +6632,7 @@ Page(themed({
   },
 
   newChat() {
-    this.saveCurrentSession()
+    this.flushCurrentSession(true)
     this.currentSessionId = 0
     skipRestoreOnce = true
     this.setData({ showHistory: false })
