@@ -661,6 +661,40 @@ def read_source(source_id: str, *, max_chars: int = 8000) -> dict | None:
     }
 
 
+def _relative_kb_path(path: str | None, root: str | None = None) -> str | None:
+    """把 knowledge_documents.path 转成索引口径的相对路径。"""
+    if not path:
+        return None
+    candidate = Path(str(path))
+    if not candidate.is_absolute():
+        return candidate.as_posix()
+    try:
+        base = Path(root or settings.knowledge_base_path).resolve()
+        return candidate.resolve().relative_to(base).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
+def read_source_by_entity(entity_id: int, *, max_chars: int = 8000) -> dict | None:
+    """按 knowledge_documents.id 读回整篇，兼容旧 read_source(source_id)。"""
+    from app.models.knowledge_base import KnowledgeDocument
+
+    session = get_sync_session()
+    try:
+        doc = session.get(KnowledgeDocument, int(entity_id))
+    finally:
+        session.close()
+    if doc is None or getattr(doc, "is_deleted", False):
+        return None
+    relative = _relative_kb_path(doc.path)
+    if not relative:
+        return None
+    result = read_source(relative, max_chars=max_chars)
+    if result is not None:
+        result["source_entity_id"] = int(entity_id)
+    return result
+
+
 def index_source(
     session: Session,
     *,
