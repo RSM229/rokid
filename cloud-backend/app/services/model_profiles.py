@@ -36,9 +36,10 @@ def _defaults() -> dict[tuple[str, str], ModelProfile]:
         ("bailian", "deepseek-v4.1-flash-1017"): ModelProfile(
             "bailian", "deepseek-v4.1-flash-1017", 1_000_000, 65_536, "high", 32,
         ),
-        # 本地 DeepSeek V4.1 Flash：端点 max_model_len=1048576；默认不思考；并发 4
+        # 本地 DeepSeek V4.1 Flash：端点 max_model_len=1048576；默认不思考；
+        # 并发 16 来自本地端点 4/8/16 并发实测（16 并发 p95 4.1s、0 错误）。
         ("", "deepseek-v4.1-flash"): ModelProfile(
-            "", "deepseek-v4.1-flash", 1_048_576, 16_384, "none", 4,
+            "", "deepseek-v4.1-flash", 1_048_576, 16_384, "none", 16,
         ),
         # Qwen：provider 未返回窗口，保守 128K/16K；并发 16 来自 Qwen3.7 实测
         ("bailian", "qwen3.7-plus"): ModelProfile(

@@ -59,8 +59,9 @@ def catalog_for_prompt() -> str:
         return ""
     lines = ["可用领域技能（需要时先 skill_load 加载正文，再按需 skill_read 引用）："]
     for item in skills:
-        when = f"；适用：{item['when_to_use']}" if item["when_to_use"] else ""
-        lines.append(f"- {item['name']}：{item['description']}{when}")
+        # 只下发技能名；正文/适用场景由 skill_load 返回。
+        # 完整 description/when_to_use 会显著拖慢本地模型并发（16 并发实测 2.7s→10s+）。
+        lines.append(f"- {item['name']}")
     return "\n".join(lines)
 
 

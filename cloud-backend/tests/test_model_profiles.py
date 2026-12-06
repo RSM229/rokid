@@ -18,7 +18,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(p.context_window, 1_048_576)
         self.assertEqual(p.max_output_tokens, 16_384)
         self.assertEqual(p.thinking, "none")
-        self.assertEqual(p.max_concurrency, 4)
+        self.assertEqual(p.max_concurrency, 16)
 
     def test_qwen_is_conservative(self):
         p = profile_for("bailian", "qwen3.7-plus")
