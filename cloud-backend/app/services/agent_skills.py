@@ -57,12 +57,10 @@ def catalog_for_prompt() -> str:
     skills = list_skills()
     if not skills:
         return ""
-    lines = ["可用领域技能（需要时先 skill_load 加载正文，再按需 skill_read 引用）："]
-    for item in skills:
-        # 只下发技能名；正文/适用场景由 skill_load 返回。
-        # 完整 description/when_to_use 会显著拖慢本地模型并发（16 并发实测 2.7s→10s+）。
-        lines.append(f"- {item['name']}")
-    return "\n".join(lines)
+    # 极简格式：本地 provider 对长描述/列表格式会显著拖慢并发；
+    # 具体正文仍由 skill_load 返回。
+    names = "、".join(str(item["name"]) for item in skills)
+    return f"可用领域技能：{names}。需要时用 skill_load 加载。"
 
 
 def _skill_dir(name: str) -> Path:

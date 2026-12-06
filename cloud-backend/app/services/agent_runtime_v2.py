@@ -721,6 +721,9 @@ async def run(
     message = str(message or "").strip()
     if not message:
         return {"kind": "chat", "reply": "请先说一句要做什么。", "cards": [], "actions": []}
+    phase_pre_ms = 0.0
+    phase_model_ms = 0.0
+    phase_pre_recorded = False
     progress_sequence = 0
 
     async def progress(stage: str, status: str, title: str,
@@ -998,11 +1001,19 @@ async def run(
             }
         window = context_budget.context_window if context_budget is not None else None
         ratio = (last_prompt_tokens / window) if window and last_prompt_tokens else None
+        total_ms = max(0, int((time.monotonic() - started) * 1000))
+        pre_ms = int(phase_pre_ms)
+        model_ms = int(phase_model_ms)
         runtime_meta["usage"] = usage
         runtime_meta["run_meta"] = {
             "steps": step,
             "tool_calls": tool_calls_total,
-            "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
+            "elapsed_ms": total_ms,
+            "phase_ms": {
+                "pre_model": pre_ms,
+                "model": model_ms,
+                "post_model": max(0, total_ms - pre_ms - model_ms),
+            },
             "context_tokens": last_prompt_tokens,
             "context_window": window,
             "context_ratio": round(ratio, 4) if ratio is not None else None,
@@ -1064,6 +1075,10 @@ async def run(
                 conversation_id=conversation_id, type_="step/start",
                 data={"turn": turn, "step": step}, turn=turn, source_kind="system",
             )
+            model_block_started = time.monotonic()
+            if not phase_pre_recorded:
+                phase_pre_ms = (model_block_started - started) * 1000
+                phase_pre_recorded = True
             try:
                 async with limiter.slot(
                     provider or "", model or "", model_profile.max_concurrency,
@@ -1083,6 +1098,7 @@ async def run(
                             max_tokens=model_profile.max_output_tokens,
                             thinking=model_profile.thinking_enabled,
                         )
+                    phase_model_ms += (time.monotonic() - model_block_started) * 1000
             except TimeoutError:
                 await _step_end(db, user, project_id, conversation_id, turn, step)
                 return await _finish(
