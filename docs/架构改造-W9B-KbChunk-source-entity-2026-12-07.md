@@ -85,9 +85,10 @@ JOIN knowledge_documents d ON d.path LIKE CONCAT('%', c.source_id)
 - `work_record`：`source_id = work_records.id`，1970/1970；
 - `document`：`source_id = documents.id`，1353/1353；
 - `note`：4/4；
-- `kg_*` / `severe_defect`：暂不映射，保持 NULL。
+- `kg_entity` / `kg_checkpoint`：`source_id = kg_entities.id`，156/156、212/212；
+- `severe_defect`：外部 checklist id，暂不映射，保持 NULL。
 
-## 4. 已执行的 expand（含纠正）
+## 4. 已执行的 expand（含纠正 + KG）
 
 脚本：
 
@@ -96,11 +97,13 @@ python scripts/migrate_w9_kb_source_entity.py --dry-run
 python scripts/migrate_w9_kb_source_entity.py --yes
 ```
 
-纠正执行：
+纠正/KG 执行：
 
 ```text
 reset knowledge_doc source_entity_id = 2070
 backfilled knowledge_doc:suffix = 1772
+backfilled kg_entity = 156
+backfilled kg_checkpoint = 212
 backfilled work_record = 0（已回填）
 backfilled document = 0
 backfilled note = 0
@@ -113,13 +116,14 @@ knowledge_doc 1772 / 2070
 work_record   1970 / 1970
 document      1353 / 1353
 note             4 / 4
-kg_*              0 / 528
+kg_entity       156 / 156
+kg_checkpoint   212 / 212
 ```
 
 合计解析：
 
 ```text
-5099 / 5925（86.1%）
+5467 / 5925（92.3%）
 ```
 
 ## 5. 边界与风险
@@ -128,8 +132,8 @@ kg_*              0 / 528
 - 保留 `source_id`，不改 API/读路径；
 - 不删旧列、不改数据语义；
 - `knowledge_doc` 仍有 298 条未解析（歧义/未登记路径）；
-- KG 类 528 条未解析；
-- 合计 826 条未解析（5925 - 5099）；
+- `severe_defect` 160 条仍是外部 checklist id；
+- 合计 458 条未解析（5925 - 5467）；
 - 本刀时新 chunk 仍 NULL；后续 W9-B2 已做 rag_index dual-write；
 - 回填只写新列，可回退（置空/后续切读前）。
 

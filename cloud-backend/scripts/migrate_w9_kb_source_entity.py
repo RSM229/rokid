@@ -43,6 +43,24 @@ UPDATES = [
         "SELECT COUNT(*) FROM kb_chunks WHERE source_type = 'knowledge_doc'",
     ),
     (
+        "kg_entity",
+        "UPDATE kb_chunks c JOIN kg_entities e ON c.source_id = e.id "
+        "SET c.source_entity_id = e.id "
+        "WHERE c.source_type = 'kg_entity' AND c.source_entity_id IS NULL",
+        "SELECT COUNT(*) FROM kb_chunks c JOIN kg_entities e "
+        "ON c.source_id = e.id WHERE c.source_type = 'kg_entity'",
+        "SELECT COUNT(*) FROM kb_chunks WHERE source_type = 'kg_entity'",
+    ),
+    (
+        "kg_checkpoint",
+        "UPDATE kb_chunks c JOIN kg_entities e ON c.source_id = e.id "
+        "SET c.source_entity_id = e.id "
+        "WHERE c.source_type = 'kg_checkpoint' AND c.source_entity_id IS NULL",
+        "SELECT COUNT(*) FROM kb_chunks c JOIN kg_entities e "
+        "ON c.source_id = e.id WHERE c.source_type = 'kg_checkpoint'",
+        "SELECT COUNT(*) FROM kb_chunks WHERE source_type = 'kg_checkpoint'",
+    ),
+    (
         "work_record",
         "UPDATE kb_chunks c JOIN work_records w ON c.source_id = w.id "
         "SET c.source_entity_id = w.id "
