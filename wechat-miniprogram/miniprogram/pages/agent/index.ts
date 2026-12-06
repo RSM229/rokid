@@ -1,7 +1,7 @@
 import { request, abortableRequest } from '../../services/request'
 import { compactMessagesForStorage } from '../../services/agent-storage'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
-import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf } from '../../services/agent-perf'
+import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf, resetAgentPerf, resetPerfEnabledCache } from '../../services/agent-perf'
 import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_CLOCK_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
@@ -1212,6 +1212,16 @@ Page(themed({
     this.setData({ heroGreeting: greeting })
   },
 
+  enableAgentPerfDebug() {
+    wx.setStorageSync('gdjl_agent_perf_debug', '1')
+    resetPerfEnabledCache()
+    resetAgentPerf()
+  },
+
+  readAgentPerfSamples() {
+    return agentPerfSnapshot()
+  },
+
   onHide() {
     if (perfEnabled()) {
       console.info('[agent-perf]', agentPerfSnapshot())
@@ -1491,22 +1501,40 @@ Page(themed({
 
   beginAgentProgress(requestId: string, messageIndex: number, title: string, detail: Record<string, unknown> = {}) {
     if (!requestId || messageIndex < 0) return
-    const messages = [...this.data.messages]
-    if (!messages[messageIndex]) return
-    // 处理过程必须属于助手消息：用户消息右侧只保留提问，步骤插到它后面。
-    let progressIndex = messageIndex
-    if (messages[progressIndex].role === 'user') {
-      progressIndex += 1
-      messages.splice(progressIndex, 0, { role: 'assistant', text: '', timeText: formatMessageTime() })
-    }
-    messages[progressIndex] = {
-      ...messages[progressIndex], progressRequestId: requestId, progressEvents: [],
-      // 「会思考」体验（2026-11-03）：处理过程中自动展开「思考过程」，让用户实时看到推理步骤在跑；
-      // 终态事件到达后由 pollAgentProgress 自动收起为一行摘要（仍可点标题栏回看）。
-      // 历史回读保持收起（见 applyConversationDetail），避免一次性展开一长串旧记录。
+    const current = this.data.messages[messageIndex]
+    if (!current) return
+    const progressFields = {
+      progressRequestId: requestId, progressEvents: [],
       progressExpanded: false, progressStartedAt: Date.now(), progressElapsedSeconds: 0,
       progressTerminal: false, progressHeadline: title,
     }
+    if (current.role === 'assistant') {
+      this.patchAgentMessage(messageIndex, message => ({ ...message, ...progressFields }))
+      this.setData({ activeProgressIndex: messageIndex, activeProgressRequestId: requestId })
+      this.startAgentProgressPolling(requestId)
+      void this.reportAgentProgress(requestId, 'input_received', 'running', title, detail)
+      return
+    }
+    // 用户消息在末尾：progress 是下一条，可直接 append，避免全量 messages。
+    if (messageIndex === this.data.messages.length - 1) {
+      const progressIndex = messageIndex + 1
+      const progress = {
+        role: 'assistant' as const, text: '', timeText: formatMessageTime(),
+        ...progressFields,
+      }
+      this.setData({
+        [`messages[${progressIndex}]`]: progress,
+        activeProgressIndex: progressIndex, activeProgressRequestId: requestId,
+      } as Record<string, unknown>)
+      this.startAgentProgressPolling(requestId)
+      void this.reportAgentProgress(requestId, 'input_received', 'running', title, detail)
+      return
+    }
+    // 用户消息后面已有内容：仍需要插入数组，保留原路径。
+    const messages = [...this.data.messages]
+    const progressIndex = messageIndex + 1
+    messages.splice(progressIndex, 0, { role: 'assistant', text: '', timeText: formatMessageTime() })
+    messages[progressIndex] = { ...messages[progressIndex], ...progressFields }
     this.setData({ messages, activeProgressIndex: progressIndex, activeProgressRequestId: requestId })
     this.startAgentProgressPolling(requestId)
     void this.reportAgentProgress(requestId, 'input_received', 'running', title, detail)
@@ -4230,12 +4258,11 @@ Page(themed({
     const progressIndex = messages.length - 1
     const progress = messages[progressIndex]
     if (progress?.role === 'assistant' && progress.progressRequestId && !progress.text) {
-      const next = [...messages]
-      next[progressIndex] = mergeAgentProgress(reply, progress)
-      this.setData({ messages: next }, () => this.scrollChatToBottom())
+      this.patchAgentMessage(progressIndex, () => mergeAgentProgress(reply, progress))
+      this.scrollChatToBottom()
       return
     }
-    this.setData({ messages: [...messages, reply] }, () => this.scrollChatToBottom())
+    this.addMessage(reply)
   },
 
   /** 新回执追加后跟到底部：scroll-into-view 值不变不会二次触发，
@@ -4609,9 +4636,13 @@ Page(themed({
   async handleLlmChat(text: string, userMsg: Message) {
     const requestId = newOperationId('agent-chat')
     const messages = [...this.data.messages, userMsg] as Message[]
-    this.setData({ messages, loading: true })
-    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先理解你的需求', {
-      text_excerpt: text.slice(0, 700), conversation_id: conversationIdFor(this.currentSessionId),
+    this.setData({
+      [`messages[${messages.length - 1}]`]: withMentionSegments(userMsg),
+      loading: true,
+    } as Record<string, unknown>, () => {
+      this.beginAgentProgress(requestId, messages.length - 1, '收到，我先理解你的需求', {
+        text_excerpt: text.slice(0, 700), conversation_id: conversationIdFor(this.currentSessionId),
+      })
     })
 
     const selModel = this.data.models.find(m => m.id === this.data.currentModel)
@@ -5922,24 +5953,21 @@ Page(themed({
   },
 
   addMessage(msg: Message): number {
-    // 不再在这里 cleanMarkdown：表格/列表结构需要保留，统一由 setData 包装器
-    // withMarkdownBlocks 解析成块；text 仍会得到纯文本兜底。
-    // 引用 token → 气泡分段（只对带 token 的消息生效，其余走原渲染路径）
-    msg = withMentionSegments(msg)
     if (!msg.timeText) {
       msg = { ...msg, timeText: formatMessageTime() }
     }
-    const messages = [...this.data.messages]
-    const progressIndex = messages.length - 1
-    const progress = messages[progressIndex]
+    // 路径 append 不会经过 setData 的 messages 包装器，必须显式补分段/块。
+    msg = withMarkdownBlocks(withMentionSegments(msg))
+    const index = this.data.messages.length
+    const progress = this.data.messages[index - 1]
     if (msg.role === 'assistant' && progress?.role === 'assistant' && progress.progressRequestId && !progress.text) {
-      messages[progressIndex] = mergeAgentProgress(msg, progress)
-      this.setData({ messages }, () => this.scrollChatToBottom())
-      return progressIndex
+      const merged = mergeAgentProgress(msg, progress)
+      this.patchAgentMessage(index - 1, () => merged)
+      this.scrollChatToBottom()
+      return index - 1
     }
-    messages.push(msg)
-    this.setData({ messages }, () => this.scrollChatToBottom())
-    return messages.length - 1
+    this.setData({ [`messages[${index}]`]: msg } as Record<string, unknown>, () => this.scrollChatToBottom())
+    return index
   },
 
   openWorkForm(type: string) {

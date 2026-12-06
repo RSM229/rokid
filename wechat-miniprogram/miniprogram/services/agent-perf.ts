@@ -28,6 +28,10 @@ export function perfEnabled(): boolean {
   return enabledCache
 }
 
+export function resetPerfEnabledCache(): void {
+  enabledCache = null
+}
+
 export function perfNow(): number {
   try {
     const perf = (wx as unknown as { getPerformance?: () => { now: () => number } }).getPerformance?.()

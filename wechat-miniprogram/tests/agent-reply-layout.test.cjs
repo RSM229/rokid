@@ -31,6 +31,6 @@ test('agent replies follow the filing-assistant single-column layout', () => {
   assert.match(page, /function mergeAgentProgress\(target: Message, progress: Message\): Message/)
   assert.match(page, /messages\.splice\(progressIndex, 0, \{ role: 'assistant', text: '', timeText: formatMessageTime\(\) \}\)/)
   assert.match(page, /messages\[index\] = \{\s*\.\.\.messages\[index\], progressRequestId: requestId/)
-  assert.match(page, /next\[progressIndex\] = mergeAgentProgress\(reply, progress\)/)
+  assert.match(page, /patchAgentMessage\(progressIndex, \(\) => mergeAgentProgress\(reply, progress\)\)/)
   assert.doesNotMatch(template, /备案订单预览/)
 })
