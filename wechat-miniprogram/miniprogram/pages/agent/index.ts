@@ -1640,6 +1640,9 @@ Page(themed({
           historyOldestId: Number(detail.oldest_message_id || (detail.messages?.[0] as { id?: number } | undefined)?.id || 0),
           historyHasMore: Boolean(detail.has_more),
           messageWindowStart: 0,
+          // 旧页 prepend 后，原来的第一条消息移动到 older.length；
+          // 把锚点放在它上面，避免整页跳到底部。
+          scrollAnchor: `msg-${older.length}`,
         })
         return
       } catch {
@@ -1648,7 +1651,7 @@ Page(themed({
       }
     }
     const start = Math.max(0, (this.data.messageWindowStart || 0) - 30)
-    this.setData({ messageWindowStart: start })
+    this.setData({ messageWindowStart: start, scrollAnchor: `msg-${start}` })
   },
 
   /** 登录后恢复当前账号最近一次会话；新对话尚未写入时保持欢迎页。 */
