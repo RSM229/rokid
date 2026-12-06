@@ -3202,8 +3202,7 @@ Page(themed({
         : { ...latestPlan, serverRevision: saved.serverRevision }
       const issueList = reviewIssues(plan)
       const selected = (latest.reviewMergeSelection || []).filter(id => plan.events.some(event => event.id === id))
-      latestMessages[index] = { ...latest, reviewPlan: plan, reviewEvents: this.inlineReviewEvents(plan, selected), reviewUnassignedEvidence: this.inlineReviewUnassignedEvidence(plan), reviewMergeSelection: selected, reviewEventOptions: this.inlineReviewEventOptions(plan), reviewIssues: issueList, reviewCanConfirm: issueList.length === 0, reviewProgress: this.reviewProgress(plan) }
-      this.setData({ messages: latestMessages })
+      this.patchAgentMessage(index, () => ({ ...latest, reviewPlan: plan, reviewEvents: this.inlineReviewEvents(plan, selected), reviewUnassignedEvidence: this.inlineReviewUnassignedEvidence(plan), reviewMergeSelection: selected, reviewEventOptions: this.inlineReviewEventOptions(plan), reviewIssues: issueList, reviewCanConfirm: issueList.length === 0, reviewProgress: this.reviewProgress(plan) }))
     })
     this.inlinePlanSaveQueues[key] = task
     return task
@@ -4670,14 +4669,16 @@ Page(themed({
 
   /** 把最近一条用户消息标记为失败（供「点击重发」交互） */
   markLastUserMessageFailed() {
-    const messages = [...this.data.messages]
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i].role === 'user') {
-        messages[i] = { ...messages[i], failed: true }
+    let index = -1
+    for (let i = this.data.messages.length - 1; i >= 0; i -= 1) {
+      if (this.data.messages[i].role === 'user') {
+        index = i
         break
       }
     }
-    this.setData({ messages })
+    if (index >= 0) {
+      this.patchAgentMessage(index, current => ({ ...current, failed: true }))
+    }
   },
 
   /** 失败消息上的「重新发送」：取原文重新走 send 路径 */

@@ -118,8 +118,8 @@ test('S2-1 停止生成：loading 时发送键变红色停止键（模板绑定�
 test('S2-2 失败重发：调用失败把最近一条用户消息标红，文字不丢', () => {
   assert.match(pageTs, /markLastUserMessageFailed\(\) \{/)
   // 从尾部往回找第一条 user 消息（不是只标最后一条任意消息）
-  assert.match(pageTs, /for \(let i = messages\.length - 1; i >= 0; i -= 1\) \{[\s\S]{0,120}role === 'user'/)
-  assert.match(pageTs, /failed: true/)
+  assert.match(pageTs, /for \(let i = this\.data\.messages\.length - 1; i >= 0; i -= 1\) \{[\s\S]{0,120}role === 'user'/)
+  assert.match(pageTs, /patchAgentMessage\(index, current => \(\{ \.\.\.current, failed: true \}\)\)/)
 })
 
 test('S2-2 失败重发：点重发取原文走完整 send 分流（非裸重调接口）', () => {
