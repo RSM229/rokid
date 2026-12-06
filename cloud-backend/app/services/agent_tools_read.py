@@ -159,19 +159,37 @@ async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
     from app.services import kb_search, rag_index
 
     source_id = str(args.get("source_id") or "").strip()
-    if not source_id:
-        return _need_more(["source_id"], "要读哪份资料？先用 knowledge_search 拿到 source_id。")
+    raw_entity = args.get("source_entity_id") or args.get("entity_id")
+    entity_id: int | None = None
+    if raw_entity not in (None, ""):
+        try:
+            entity_id = int(raw_entity)
+        except (TypeError, ValueError):
+            entity_id = None
+    if not source_id and entity_id is None:
+        return _need_more(
+            ["source_id 或 source_entity_id"],
+            "要读哪份资料？先用 knowledge_search 拿到 source_id 或 source_entity_id。",
+        )
     try:
         max_chars = int(args.get("max_chars") or 8000)
     except (TypeError, ValueError):
         max_chars = 8000
-    doc = await asyncio.to_thread(rag_index.read_source, source_id, max_chars=max_chars)
+    doc = None
+    if entity_id is not None:
+        doc = await asyncio.to_thread(
+            rag_index.read_source_by_entity, entity_id, max_chars=max_chars,
+        )
+    if not doc and source_id:
+        doc = await asyncio.to_thread(rag_index.read_source, source_id, max_chars=max_chars)
     if not doc:
         return _ok("资料库里没有这份文档，可能已删除或索引未更新；可以重新搜索一次。")
     allowed = set(await kb_search.accessible_kb_ids(ctx.db, int(ctx.user.id)))
     if int(doc.get("kb_id") or 0) not in allowed:
         return _ok("这份资料你不能访问。", ok=False)
-    name = str(doc.get("source_name") or source_id)
+    resolved_source_id = str(doc.get("source_id") or source_id or "")
+    resolved_entity_id = doc.get("source_entity_id") or entity_id
+    name = str(doc.get("source_name") or resolved_source_id)
     text = str(doc.get("text") or "")
     return _ok(
         f"《{name}》全文（{doc.get('chunks')} 段）：\n{text[:max_chars]}",
@@ -179,10 +197,17 @@ async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
             "kind": "knowledge",
             "kb_id": doc.get("kb_id"),
             "source_name": name,
-            "source_id": source_id,
+            "source_id": resolved_source_id,
+            "source_entity_id": resolved_entity_id,
             "chunk_id": None,
         }],
-        data={"source_id": source_id, "source_name": name, "kb_id": doc.get("kb_id"), "chunks": doc.get("chunks")},
+        data={
+            "source_id": resolved_source_id,
+            "source_entity_id": resolved_entity_id,
+            "source_name": name,
+            "kb_id": doc.get("kb_id"),
+            "chunks": doc.get("chunks"),
+        },
     )
 
 

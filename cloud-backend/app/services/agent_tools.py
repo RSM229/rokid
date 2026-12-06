@@ -4013,7 +4013,7 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         "knowledge_read",
         "读取 knowledge_search 命中的资料全文；需要看完整总结/报表而不是片段时用。",
-        {"*source_id": "knowledge_search 返回的 source_id", "max_chars": "可选，最多读取字符数"},
+        {"*source_id": "knowledge_search 返回的 source_id", "source_entity_id": "可选，knowledge_search 返回的实体 id；优先用它读取", "max_chars": "可选，最多读取字符数"},
         "knowledge_base", "read", _knowledge_read,
         ("读一下 employee_summary.md 全文",),
         concurrency_safe=True,
