@@ -952,8 +952,11 @@ async def approve_registration(
     约束：**不得批自己**；排他岗位（总监/总监代表）每项目 1 名；
     ``org_role`` 仅超管可给（走 ``_validate_org_role`` 的双保险与防锁死规则）。
     """
-    # 函数内延迟导入：project.py 依赖 auth.py，模块级导入会形成环。
-    from app.routers.project import _assert_exclusive_ok, _validate_member_roles
+    # 函数内延迟导入：规则已下沉 service，避免 auth ↔ project 环。
+    from app.services.project_member_rules import (
+        assert_exclusive_ok as _assert_exclusive_ok,
+        validate_member_roles as _validate_member_roles,
+    )
 
     target = await db.get(User, user_id)
     if target is None:
@@ -1438,7 +1441,7 @@ async def join_project_by_invite(
     role = result.get("role") or "inspector"
 
     # 排他岗位基数校验（总监每项目 1 名）
-    from app.routers.project import _assert_exclusive_ok
+    from app.services.project_member_rules import assert_exclusive_ok as _assert_exclusive_ok
 
     await _assert_exclusive_ok(db, project_id, role, exclude_user_id=user.id)
 
@@ -1698,7 +1701,7 @@ async def approve_join_request(
     db: AsyncSession = Depends(get_db),
 ):
     """批准加入：把申请人按**自选岗位**写入 project_members，并同步用户上下文。"""
-    from app.routers.project import _assert_exclusive_ok
+    from app.services.project_member_rules import assert_exclusive_ok as _assert_exclusive_ok
 
     row = await db.get(ProjectJoinRequest, request_id)
     if row is None:

@@ -22,6 +22,10 @@ from app.models.user import (
     UserRole,
 )
 from app.models.project_member import ProjectMember
+from app.services.project_member_rules import (
+    assert_exclusive_ok as _assert_exclusive_ok,
+    validate_member_roles as _validate_member_roles,
+)
 from app.models.project_view_grant import ProjectViewGrant
 from app.models.security_audit import SecurityAudit
 from app.routers.auth import (
@@ -851,59 +855,8 @@ class AddMemberRequest(BaseModel):
     extra_roles: list[str] | None = None
 
 
-def _validate_member_roles(
-    role: str | None, extra_roles: list[str] | None
-) -> tuple[str | None, list[str]]:
-    """校验岗位合法性 + 排他岗位约束。返回 (主岗, 附加岗)。
-
-    规则（设计说明 §7.8.1）：
-      - 岗位必须是 ``UserRole`` 内的合法 key；
-      - **排他岗位**（总监 / 总监代表）只能作为**主岗**，不得出现在附加岗；
-      - 主岗与附加岗不得重复。
-    """
-    valid = {m.value for m in UserRole}
-    if role is not None and role not in valid:
-        raise HTTPException(status_code=400, detail="项目岗位无效")
-
-    extras: list[str] = []
-    for item in extra_roles or []:
-        if item not in valid:
-            raise HTTPException(status_code=400, detail=f"附加岗位无效: {item}")
-        if item in ROLE_EXCLUSIVE:
-            raise HTTPException(
-                status_code=400,
-                detail=f"「{ROLE_LABELS.get(item, item)}」为排他岗位，不能作为附加岗位",
-            )
-        if item == role:
-            continue
-        if item not in extras:
-            extras.append(item)
-    return role, extras
 
 
-async def _assert_exclusive_ok(
-    db: AsyncSession, project_id: int, role: str | None, exclude_user_id: int | None = None
-) -> None:
-    """排他岗位基数校验：同一项目内「总监 / 总监代表」各最多 1 名。
-
-    ``MySQL`` 无部分唯一索引，故在代码层校验（设计说明 §7.8.3）。
-    ``exclude_user_id`` 用于"修改本人岗位"时排除自己那条行。
-    """
-    if role not in ROLE_EXCLUSIVE:
-        return
-    query = select(ProjectMember.user_id).where(
-        ProjectMember.project_id == project_id,
-        ProjectMember.role == role,
-        ProjectMember.left_at.is_(None),
-    )
-    if exclude_user_id is not None:
-        query = query.where(ProjectMember.user_id != exclude_user_id)
-    row = (await db.execute(query)).first()
-    if row is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=f"该项目已有「{ROLE_LABELS.get(role, role)}」，排他岗位每项目仅 1 名",
-        )
 
 
 def _require_project_scope(manager: User, project_id: int) -> None:
