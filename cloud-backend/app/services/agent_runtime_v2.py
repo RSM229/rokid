@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 # 安全上限，不是语义终止条件；语义终止由“无 tool call / concluded / ask / proposal”决定。
 MAX_TOOL_CALLS = settings.agent_runtime_max_tool_calls
 MAX_WALL_SECONDS = settings.agent_runtime_max_wall_seconds
+MODEL_QUEUE_TIMEOUT_S = float(settings.agent_model_queue_timeout_s)
 
 # 只读/提案工具集合由 ToolSpec 元数据派生，避免在 runtime 里重复维护工具名清单。
 READ_CONCURRENCY = {spec.name for spec in agent_tools.TOOLS if spec.concurrency_safe}
@@ -819,7 +820,7 @@ async def run(
                 retained_seqs.reverse()
             async with limiter.slot(
                 provider or "", model or "", model_profile.max_concurrency,
-                timeout_s=float(model_profile.timeout_s),
+                timeout_s=min(float(model_profile.timeout_s), MODEL_QUEUE_TIMEOUT_S),
             ):
                 checkpoint = await _checkpoint_mod.summarize_checkpoint(
                     surface, provider=provider, model=model,
@@ -1054,7 +1055,7 @@ async def run(
             try:
                 async with limiter.slot(
                     provider or "", model or "", model_profile.max_concurrency,
-                    timeout_s=float(model_profile.timeout_s),
+                    timeout_s=min(float(model_profile.timeout_s), MODEL_QUEUE_TIMEOUT_S),
                 ):
                     if stream and emit is not None:
                         last_message = await _stream_message(

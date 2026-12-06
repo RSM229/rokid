@@ -188,6 +188,7 @@ class Settings(BaseSettings):
     # Agent Runtime v2：安全上限/压缩预算/思考保存上限（环境变量可覆盖，避免魔法数字）
     agent_runtime_max_tool_calls: int = int(os.getenv("AGENT_RUNTIME_MAX_TOOL_CALLS", "32"))
     agent_runtime_max_wall_seconds: int = int(os.getenv("AGENT_RUNTIME_MAX_WALL_SECONDS", "300"))
+    agent_model_queue_timeout_s: float = float(os.getenv("AGENT_MODEL_QUEUE_TIMEOUT_S", "15"))
     agent_runtime_max_output_tokens: int = int(os.getenv("AGENT_RUNTIME_MAX_OUTPUT_TOKENS", "8192"))
     agent_runtime_compact_events: int = int(os.getenv("AGENT_RUNTIME_COMPACT_EVENTS", "80"))
     agent_runtime_compact_chars: int = int(os.getenv("AGENT_RUNTIME_COMPACT_CHARS", "12000"))
