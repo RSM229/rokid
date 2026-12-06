@@ -14,10 +14,8 @@ from app.services import form_contracts, form_registry, record_field_spec, recor
 from app.services.time_normalization import normalize_datetime_value, parse_local_date
 from app.services.watermark_ocr import match_form_field
 
-# 🔴 验收类型推断与工具层（agent_tools._infer_acceptance_type）必须同源：
-#    抄一份会造成生产与跑分层漂移。agent_tools 对本模块只有函数级导入，
-#    模块级反向引用不构成循环导入。
-from app.services.agent_tools import _infer_acceptance_type
+# 验收类型推断与工具层必须同源，但不应反向依赖 agent_tools。
+from app.services.acceptance_type import infer_acceptance_type as _infer_acceptance_type
 
 
 _INPUT_ALIASES: dict[str, tuple[str, ...]] = {

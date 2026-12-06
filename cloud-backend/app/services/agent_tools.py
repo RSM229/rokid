@@ -40,6 +40,7 @@ from app.services import acceptance_checklists
 from app.services.period_report_service import doc_type_for
 from app.services.record_fields import project_fields
 from app.services.time_normalization import parse_local_datetime
+from app.services.acceptance_type import infer_acceptance_type as _infer_acceptance_type
 
 logger = logging.getLogger(__name__)
 _projection_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
@@ -782,49 +783,6 @@ _ACCEPTANCE_TYPES = (
 
 
 
-_ACCEPTANCE_INFER = [
-    ("隐蔽工程", "隐蔽工程"),
-    ("检验批", "检验批"),
-    ("进场验收", "进场验收"),
-    ("材料进场", "进场验收"),
-    ("材料验收", "进场验收"),
-    ("构配件", "进场验收"),
-    ("分项工程", "分项工程验收"),
-    ("子分部", "分部工程验收"),
-    ("分部工程", "分部工程验收"),
-    ("单位工程", "单位工程验收"),
-    ("竣工预验收", "预验收"),
-    ("预验收", "预验收"),
-    ("竣工验收", "竣工验收"),
-
-
-
-
-    ("钢筋", "隐蔽工程"),
-    ("预埋", "隐蔽工程"),
-    ("防水", "隐蔽工程"),
-    ("回填", "隐蔽工程"),
-    ("垫层", "隐蔽工程"),
-    ("桩基", "隐蔽工程"),
-    ("管道", "隐蔽工程"),
-    ("模板", "检验批"),
-    ("混凝土", "检验批"),
-    ("砌体", "检验批"),
-    ("抹灰", "检验批"),
-    ("路基", "检验批"),
-    ("基层", "检验批"),
-]
-
-
-def _infer_acceptance_type(text: str) -> str:
-
-    t = str(text or "")
-    if not t:
-        return ""
-    for kw, kind in _ACCEPTANCE_INFER:
-        if kw in t:
-            return kind
-    return ""
 
 
 
