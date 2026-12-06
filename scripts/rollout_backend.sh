@@ -27,4 +27,11 @@ for name in $NAMES; do
     exit 1
   fi
 done
+if docker exec rokid-nginx nginx -t >/dev/null 2>&1; then
+  docker exec rokid-nginx nginx -s reload >/dev/null
+  echo "[rollout] nginx reloaded"
+else
+  echo "[rollout] nginx config invalid after rollout; abort" >&2
+  exit 1
+fi
 echo "[rollout] done"
