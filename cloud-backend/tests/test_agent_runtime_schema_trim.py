@@ -26,6 +26,30 @@ class RuntimeSchemaTrimTests(unittest.TestCase):
         names = {item["function"]["name"] for item in schemas}
         self.assertTrue(agent_runtime_v2._ATTACHMENT_TOOL_NAMES.issubset(names))
 
+    def test_simple_greeting_uses_lightweight_path(self):
+        self.assertTrue(agent_runtime_v2._is_simple_chat(
+            "只回复OK", attachment_ids=[], mentions=None, material=None,
+            prefill=None, form_values=None, has_history=False,
+        ))
+        self.assertTrue(agent_runtime_v2._is_simple_chat(
+            "你好", attachment_ids=[], mentions=None, material=None,
+            prefill=None, form_values=None, has_history=False,
+        ))
+
+    def test_action_keyword_or_context_disables_lightweight_path(self):
+        self.assertFalse(agent_runtime_v2._is_simple_chat(
+            "整理验收记录", attachment_ids=[], mentions=None, material=None,
+            prefill=None, form_values=None, has_history=False,
+        ))
+        self.assertFalse(agent_runtime_v2._is_simple_chat(
+            "只回复OK", attachment_ids=[], mentions=None, material=None,
+            prefill=None, form_values=None, has_history=True,
+        ))
+        self.assertFalse(agent_runtime_v2._is_simple_chat(
+            "只回复OK", attachment_ids=[1], mentions=None, material=None,
+            prefill=None, form_values=None, has_history=False,
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -193,6 +193,32 @@ def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = Fal
     return schemas
 
 
+_SIMPLE_CHAT_KEYWORDS = (
+    "记录", "验收", "旁站", "巡视", "见证", "隐患", "检查", "查询", "查找",
+    "生成", "整理", "导入", "附件", "照片", "表格", "规范", "条文", "打开",
+    "导航", "项目", "进度", "审批", "签证", "材料", "填写", "补录", "修改", "删除",
+)
+
+
+def _is_simple_chat(
+    message: str,
+    *,
+    attachment_ids: list[int],
+    mentions: list[dict[str, Any]] | None,
+    material: str | None,
+    prefill: dict[str, Any] | None,
+    form_values: dict[str, Any] | None,
+    has_history: bool,
+) -> bool:
+    """新会话纯闲聊不发送 30 个 tools schema；任何动作线索都走完整工具链。"""
+    if attachment_ids or mentions or material or prefill or form_values or has_history:
+        return False
+    text = str(message or "").strip()
+    if not text or len(text) > 12:
+        return False
+    return not any(keyword in text for keyword in _SIMPLE_CHAT_KEYWORDS)
+
+
 async def _attachment_block(
     db: AsyncSession, *, user_id: int, project_id: int | None,
     conversation_id: str, attachment_ids: list[int],
@@ -1057,10 +1083,19 @@ async def run(
                     turn=turn, source_kind="system",
                 )
                 inbox.clear()
-            schemas = _available_schemas(
+            simple_chat = _is_simple_chat(
+                message,
+                attachment_ids=list(attachment_ids or []),
+                mentions=mentions,
+                material=material,
+                prefill=prefill,
+                form_values=form_values,
+                has_history=bool(history),
+            )
+            schemas = [] if simple_chat else _available_schemas(
                 user, step=step, has_attachments=bool(attachment_ids),
             )
-            if mcp_schemas:
+            if mcp_schemas and not simple_chat:
                 existing = {item["function"]["name"] for item in schemas}
                 schemas.extend(item for item in mcp_schemas if item["function"]["name"] not in existing)
             await agent_session_events.append_event(
