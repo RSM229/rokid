@@ -10,13 +10,18 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 from app.services.agent_tools_read import (
+    _kb_approval_decide,
+    _kb_approval_get,
     _kb_case_match,
     _kb_knowledge_query,
     _kb_process_path,
     _kb_record_resolve,
     _kb_rule_eval,
     _kb_template_get,
+    _kb_read_source,
+    _kb_table_query,
     _kb_text_search,
+    _read_spill,
     _kb_validate_draft,
     _knowledge_read,
     _knowledge_search,
@@ -3488,68 +3493,6 @@ def is_form_like_doc(hit: dict) -> bool:
 
 
 
-async def _kb_read_source(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    line = args.get("line")
-    row = args.get("row")
-    result = runtime.read_source(
-        str(args.get("doc") or ""),
-        int(line) if line is not None and str(line).isdigit() else None,
-        str(args.get("sheet") or ""),
-        int(row) if row is not None and str(row).isdigit() else None,
-        int(args.get("limit") or 20),
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result["data"],
-               citations=result.get("citations") or [])
-
-
-async def _kb_table_query(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    result = runtime.table_query(
-        str(args.get("query") or ""),
-        str(args.get("sheet") or ""),
-        int(args.get("limit") or 20),
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result["data"],
-               citations=result.get("citations") or [])
-
-
-async def _kb_approval_get(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    result = runtime.approval_get(
-        str(args.get("kind") or ""),
-        str(args.get("query") or ""),
-        int(args.get("limit") or 10),
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result["data"],
-               citations=result.get("citations") or [])
-
-
-async def _kb_approval_decide(ctx: ToolContext, args: dict) -> dict:
-    from app.services.knowledge_compiler import runtime
-
-    result = runtime.approval_decide(
-        str(args.get("record_type") or ""),
-        str(args.get("project_type") or ""),
-        args.get("facts") if isinstance(args.get("facts"), dict) else {},
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result["data"],
-               citations=result.get("citations") or [])
-
-
-async def _read_spill(ctx: ToolContext, args: dict) -> dict:
-    from app.services import tool_output
-
-    spill_id = str(args.get("spill_id") or "").strip()
-    result = tool_output.read_spill(
-        spill_id,
-        int(args.get("offset") or 0),
-        int(args.get("limit") or 4000),
-    )
-    return _ok(result["reply"], ok=result["ok"], data=result)
 
 
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:

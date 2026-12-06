@@ -285,3 +285,67 @@ async def _kb_text_search(ctx: ToolContext, args: dict) -> dict:
     result = runtime.text_search(str(args.get("query") or ""), int(args.get("limit") or 10))
     return _ok(result["reply"], ok=result["ok"], data=result["data"],
                citations=result.get("citations") or [])
+
+
+async def _kb_read_source(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    line = args.get("line")
+    row = args.get("row")
+    result = runtime.read_source(
+        str(args.get("doc") or ""),
+        int(line) if line is not None and str(line).isdigit() else None,
+        str(args.get("sheet") or ""),
+        int(row) if row is not None and str(row).isdigit() else None,
+        int(args.get("limit") or 20),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_table_query(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.table_query(
+        str(args.get("query") or ""),
+        str(args.get("sheet") or ""),
+        int(args.get("limit") or 20),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_approval_get(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.approval_get(
+        str(args.get("kind") or ""),
+        str(args.get("query") or ""),
+        int(args.get("limit") or 10),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _kb_approval_decide(ctx: ToolContext, args: dict) -> dict:
+    from app.services.knowledge_compiler import runtime
+
+    result = runtime.approval_decide(
+        str(args.get("record_type") or ""),
+        str(args.get("project_type") or ""),
+        args.get("facts") if isinstance(args.get("facts"), dict) else {},
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result["data"],
+               citations=result.get("citations") or [])
+
+
+async def _read_spill(ctx: ToolContext, args: dict) -> dict:
+    from app.services import tool_output
+
+    spill_id = str(args.get("spill_id") or "").strip()
+    result = tool_output.read_spill(
+        spill_id,
+        int(args.get("offset") or 0),
+        int(args.get("limit") or 4000),
+    )
+    return _ok(result["reply"], ok=result["ok"], data=result)
