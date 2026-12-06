@@ -124,98 +124,27 @@ async def create_task(
     user: User = Depends(require_permission("task_assign")),
     db: AsyncSession = Depends(get_db),
 ):
-    """派单：总监/总代 → 工程师/监理员"""
+    """派单：总监/总代 → 工程师/监理员（实现已下沉 service）。"""
     project_id = require_project_id(user)
     if req.project_id is not None and req.project_id != project_id:
         raise HTTPException(403, "只能在当前项目内派单")
-    # 验证被派人存在，且是**本项目**成员并持有 task_receive 权限
-    # Step 2（设计说明 §7.8.4）：归属与岗位都改从成员表取 —— 旧写法用
-    # ``assignee.project_id``（上下文）判归属、用全局 ``assignee.role``
-    # （单值）判岗位，跨项目兼职者会被误判。
-    result = await db.execute(select(User).where(User.id == req.assignee_id))
-    assignee = result.scalar_one_or_none()
-    if not assignee:
-        raise HTTPException(404, "被指派用户不存在")
+    from app.services.task_service import create_task as _create
 
-    from app.services.permissions import member_role_codes, permissions_for_roles
-
-    assignee_roles = await member_role_codes(db, assignee.id, project_id)
-    if not assignee_roles:
-        raise HTTPException(400, "被指派用户不属于当前项目")
-    if "task_receive" not in permissions_for_roles(assignee_roles):
-        raise HTTPException(400, "被指派用户在该项目的岗位无法接收任务")
-
-    # 校验类别
-    valid_categories = {c.value for c in TaskCategory}
-    if req.category not in valid_categories:
-        raise HTTPException(400, f"派单类别非法：{req.category}")
-
-    # 校验优先级
-    valid_priorities = {p.value for p in TaskPriority}
-    if req.priority not in valid_priorities:
-        raise HTTPException(400, f"优先级非法：{req.priority}")
-
-    import json as _json
-    task = TaskAssignment(
+    return await _create(
+        db,
+        project_id=project_id,
+        user=user,
         title=req.title,
+        assignee_id=req.assignee_id,
         description=req.description,
-        status=TaskStatus.PENDING.value,
         priority=req.priority,
         category=req.category,
-        assigner_id=user.id,
-        assignee_id=req.assignee_id,
-        project_id=project_id,
         deadline=req.deadline,
         location=req.location,
         section=req.section,
-        attachments=_json.dumps(req.attachments, ensure_ascii=False) if req.attachments else None,
+        attachments=req.attachments,
         notify_glasses=req.notify_glasses,
     )
-    db.add(task)
-    await db.commit()
-    await db.refresh(task)
-
-    # 异步推送通知（眼镜端）
-    if req.notify_glasses:
-        try:
-            from app.services.notification import push_to_glasses, push_realtime, push_to_wechat
-            await push_to_glasses(
-                user_id=req.assignee_id,
-                title=f"新派单：{req.title}",
-                body=f"发起人：{user.real_name}，请尽快接单",
-                payload={"task_id": task.id, "type": "task_assign"},
-            )
-            await push_realtime(
-                user_id=req.assignee_id,
-                event_type="task_assigned",
-                data={
-                    "task_id": task.id,
-                    "title": req.title,
-                    "assigner": user.real_name,
-                    "priority": req.priority,
-                    "category": req.category,
-                },
-            )
-            # 微信服务通知
-            await push_to_wechat(
-                db,
-                user_id=req.assignee_id,
-                template_key="task_assigned",
-                data={
-                    "thing1": {"value": req.title[:20]},
-                    "thing2": {"value": user.real_name},
-                    "phrase3": {"value": req.priority},
-                },
-                page=f"pages/todo/index?id={task.id}",
-            )
-        except Exception:
-            pass  # 通知失败不影响派单
-
-    # 穗建通统一待办推送（fire-and-forget，同上容错口径：失败不影响派单）
-    from app.services.szjt_todo_hook import notify_todo_assigned
-    notify_todo_assigned(task, assignee)
-
-    return {"detail": "派单成功", "task_id": task.id}
 
 
 @router.get("/assignable-users")

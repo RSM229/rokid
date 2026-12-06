@@ -2907,7 +2907,6 @@ async def _dispatch_task(ctx: ToolContext, args: dict) -> dict:
         return _need_more(["任务标题"], "请说一下任务标题，例如「检查 3 号楼二层临边防护」。")
 
     from app.models.task_assignment import TaskAssignment, TaskCategory, TaskPriority
-    from app.routers.task import CreateTaskRequest
     assignee_id: int | None = None
     assignee_name = str(args.get("assignee_name") or args.get("assignee") or "").strip()
     raw_id = str(args.get("assignee_id") or "").strip()
@@ -2947,16 +2946,19 @@ async def _dispatch_task(ctx: ToolContext, args: dict) -> dict:
     if priority not in valid_pris:
         priority = "中" if "中" in valid_pris else valid_pris[0]
 
-    req = CreateTaskRequest(
+    from app.services.task_service import create_task
+
+    result = await create_task(
+        ctx.db,
+        project_id=ctx.project_id,
+        user=ctx.user,
         title=title[:200],
-        description=str(args.get("description") or "").strip()[:2000] or None,
         assignee_id=assignee_id,
+        description=str(args.get("description") or "").strip()[:2000] or None,
         category=category,
         priority=priority,
         notify_glasses=True,
     )
-    from app.routers.task import create_task
-    result = await create_task(req=req, user=ctx.user, db=ctx.db)
 
     from app.models.user import User as _User
     assignee = await ctx.db.get(_User, assignee_id)
