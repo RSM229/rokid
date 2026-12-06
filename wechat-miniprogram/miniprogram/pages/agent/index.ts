@@ -1,4 +1,4 @@
-import { request, abortableRequest } from '../../services/request'
+﻿import { request, abortableRequest } from '../../services/request'
 import { compactMessagesForStorage } from '../../services/agent-storage'
 import { progressEventView, progressElapsedSeconds, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf, resetAgentPerf, resetPerfEnabledCache } from '../../services/agent-perf'
@@ -1664,7 +1664,7 @@ Page(themed({
     if (this.data.historyHasMore && remoteId && this.data.historyOldestId) {
       try {
         const detail = await request<RemoteConversationDetail>(
-          `/agent/conversations/${encodeURIComponent(remoteId)}?limit=30&before_id=${this.data.historyOldestId}`,
+          `/agent/conversations/${encodeURIComponent(remoteId)}?limit=12&before_id=${this.data.historyOldestId}`,
         )
         const older = (detail.messages || []).map(message => this.historyMessageFromRemote(message))
         if (!older.length) {
@@ -1705,7 +1705,7 @@ Page(themed({
       const latest = result.conversations?.[0]
       if (!latest) return
       const detail = await request<RemoteConversationDetail>(
-        `/agent/conversations/${encodeURIComponent(latest.conversation_id)}`,
+        `/agent/conversations/${encodeURIComponent(latest.conversation_id)}?limit=12`,
       )
       if (this.currentSessionId !== expectedSessionId || this.data.messages.some(message => message.role === 'user')) {
         return
@@ -6688,7 +6688,7 @@ Page(themed({
     if (item.conversationId) {
       try {
         const detail = await request<RemoteConversationDetail>(
-          `/agent/conversations/${encodeURIComponent(item.conversationId)}`,
+          `/agent/conversations/${encodeURIComponent(item.conversationId)}?limit=12`,
         )
         this.applyConversationDetail(detail)
         return
@@ -7663,3 +7663,4 @@ Page(themed({
     }
   },
 }))
+
