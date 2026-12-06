@@ -1,3 +1,4 @@
+import { getAgentAudio } from './audio'
 import { request, abortableRequest } from '../../services/request'
 import { compactMessagesForStorage } from '../../services/agent-storage'
 import { progressEventView, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
@@ -121,7 +122,6 @@ function mergeAgentProgress(target: Message, progress: Message): Message {
 }
 
 const recorder = wx.getRecorderManager()
-const player = wx.createInnerAudioContext()
 
 /** 智能体执行回执卡（工作记录/隐患/文书） */
 interface AgentCard {
@@ -1236,7 +1236,7 @@ Page(themed({
       this.discardRecording = true
       recorder.stop()
     }
-    if (this.data.speaking) player.stop()
+    if (this.data.speaking) getAgentAudio(this).stop(false)
   },
 
   onUnload() {
@@ -1248,7 +1248,7 @@ Page(themed({
     }
     this.stopAgentProgressTimers()
     this.flushCurrentSession(true)
-    player.stop()
+    getAgentAudio(this).stop(false)
   },
 
   patchAgentMessage(index: number, update: (message: Message) => Message) {
@@ -1896,12 +1896,7 @@ Page(themed({
         },
       })
     })
-    player.onEnded(() => this.setData({ speaking: false }))
-    player.onStop(() => this.setData({ speaking: false }))
-    player.onError(() => {
-      this.setData({ speaking: false })
-      wx.showToast({ title: '音频播放失败', icon: 'none' })
-    })
+    getAgentAudio(this)
   },
 
   async send() {
@@ -6197,10 +6192,7 @@ Page(themed({
 
   closeOverlay() {
     // 关闭面板时停止 TTS 播报
-    if (this.data.speaking) {
-      player.stop()
-      this.setData({ speaking: false })
-    }
+    getAgentAudio(this).stop()
     this.setData({
       showProjectForm: false, showLogDialog: false, showWorkForm: false,
       showTaskForm: false, showDocForm: false,
@@ -7509,10 +7501,7 @@ Page(themed({
   async startRecord() {
     if (this.data.loading) return
     // 录音时打断 TTS 播报
-    if (this.data.speaking) {
-      player.stop()
-      this.setData({ speaking: false })
-    }
+    getAgentAudio(this).stop()
     this.pendingRecordCancel = false
     const allowed = await ensurePrivacy('录音用于语音提问监理智能体，')
     if (!allowed) return
@@ -7631,17 +7620,13 @@ Page(themed({
     const trimmed = (text || '').replace(/[📸✅❌]/g, '').trim()
     if (!trimmed) return
     // 正在播报 → 先打断当前播放
-    if (this.data.speaking) {
-      player.stop()
-      this.setData({ speaking: false })
-    }
+    getAgentAudio(this).stop()
     this.setData({ speaking: true })
     try {
       const result = await request<{ audio_url: string }>('/local/tts/synthesize', {
         method: 'POST', data: { text: trimmed }, timeout: 60000,
       })
-      player.src = absoluteMediaUrl(result.audio_url)
-      player.play()
+      getAgentAudio(this).play(absoluteMediaUrl(result.audio_url))
     } catch {
       this.setData({ speaking: false })
     }
