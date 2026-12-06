@@ -697,6 +697,25 @@ def read_source_by_entity(entity_id: int, *, max_chars: int = 8000) -> dict | No
     return result
 
 
+def source_entity_id_for(source_id: str) -> int | None:
+    """从索引缓存解析 knowledge_doc 的 entity id；歧义/缺失返回 None。"""
+    wanted = _norm_rel(source_id)
+    if not wanted:
+        return None
+    try:
+        entries = _get_entries()
+    except Exception:  # noqa: BLE001
+        return None
+    ids = {
+        int(entry["source_entity_id"])
+        for entry in entries
+        if entry.get("source_type") == SOURCE_TYPE_KNOWLEDGE
+        and _norm_rel(entry.get("source_id")) == wanted
+        and entry.get("source_entity_id") is not None
+    }
+    return next(iter(ids)) if len(ids) == 1 else None
+
+
 def index_source(
     session: Session,
     *,

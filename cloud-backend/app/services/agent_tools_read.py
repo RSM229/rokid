@@ -171,6 +171,8 @@ async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
             ["source_id 或 source_entity_id"],
             "要读哪份资料？先用 knowledge_search 拿到 source_id 或 source_entity_id。",
         )
+    if entity_id is None and source_id:
+        entity_id = await asyncio.to_thread(rag_index.source_entity_id_for, source_id)
     try:
         max_chars = int(args.get("max_chars") or 8000)
     except (TypeError, ValueError):
