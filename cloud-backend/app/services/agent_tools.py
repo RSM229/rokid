@@ -4167,6 +4167,7 @@ async def record_conversation_message(db: AsyncSession, user_id: Any,
         }, ensure_ascii=False),
     ))
     await db.commit()
+    await _invalidate_summary_cache(user_id, project_id)
     current = str(message or "").strip()
     if current and history and history[-1].get("text") == current:
         history = history[:-1]
@@ -4328,6 +4329,7 @@ async def append_conversation_response(db: AsyncSession, user_id: Any,
     except Exception:
         logger.warning("append assistant session event failed", exc_info=True)
     await db.commit()
+    await _invalidate_summary_cache(user_id, project_id)
 
 
 def _conversation_content(row: AgentConversationMessage) -> dict[str, Any]:
@@ -4344,6 +4346,74 @@ def _conversation_content(row: AgentConversationMessage) -> dict[str, Any]:
     return content
 
 
+_SUMMARY_CACHE_CLIENT = None
+
+
+async def _summary_cache_client():
+    """会话列表缓存用 Redis；不可用时返回 None，功能自动回 DB。"""
+    global _SUMMARY_CACHE_CLIENT
+    from app.config import settings
+
+    url = str(getattr(settings, "redis_url", "") or "")
+    if not url or str(getattr(settings, "database_url", "") or "").startswith("sqlite"):
+        return None
+    if _SUMMARY_CACHE_CLIENT is None:
+        import redis.asyncio as redis_asyncio
+
+        _SUMMARY_CACHE_CLIENT = redis_asyncio.from_url(
+            url, encoding="utf-8", decode_responses=True,
+            socket_connect_timeout=1, socket_timeout=1,
+        )
+    return _SUMMARY_CACHE_CLIENT
+
+
+def _summary_cache_scope(user_id: Any, project_id: int | None) -> str:
+    return f"{int(user_id)}:{int(project_id) if project_id is not None else 0}"
+
+
+async def _get_cached_summaries(user_id: Any, project_id: int | None, limit: int):
+    client = await _summary_cache_client()
+    if client is None:
+        return None
+    scope = _summary_cache_scope(user_id, project_id)
+    try:
+        version = await client.get(f"gdjl:conv:sumver:{scope}") or "0"
+        raw = await client.get(f"gdjl:conv:sum:{scope}:{limit}:{version}")
+        if raw is None:
+            return None
+        data = json.loads(raw)
+        return data if isinstance(data, list) else None
+    except Exception:
+        return None
+
+
+async def _set_cached_summaries(user_id: Any, project_id: int | None, limit: int, summaries: list[dict[str, Any]]) -> None:
+    client = await _summary_cache_client()
+    if client is None:
+        return
+    scope = _summary_cache_scope(user_id, project_id)
+    try:
+        version = await client.get(f"gdjl:conv:sumver:{scope}") or "0"
+        await client.setex(
+            f"gdjl:conv:sum:{scope}:{limit}:{version}", 5,
+            json.dumps(summaries, ensure_ascii=False, default=str),
+        )
+    except Exception:
+        pass
+
+
+async def _invalidate_summary_cache(user_id: Any, project_id: int | None) -> None:
+    client = await _summary_cache_client()
+    if client is None:
+        return
+    scope = _summary_cache_scope(user_id, project_id)
+    try:
+        await client.incr(f"gdjl:conv:sumver:{scope}")
+        await client.expire(f"gdjl:conv:sumver:{scope}", 86400)
+    except Exception:
+        pass
+
+
 async def list_conversation_summaries(db: AsyncSession, user_id: Any,
                                       limit: int = 30,
                                       *,
@@ -4353,6 +4423,9 @@ async def list_conversation_summaries(db: AsyncSession, user_id: Any,
     if not user_id:
         return []
     capped_limit = max(1, min(int(limit or 30), 100))
+    cached = await _get_cached_summaries(user_id, project_id, capped_limit)
+    if cached is not None:
+        return cached
     latest_ids = select(
         func.max(AgentConversationMessage.id).label("max_id")
     ).where(
@@ -4422,7 +4495,9 @@ async def list_conversation_summaries(db: AsyncSession, user_id: Any,
             "updatedAt": memory.updated_at.strftime("%m/%d %H:%M"),
         })
     summaries.sort(key=lambda item: item["updated_at"], reverse=True)
-    return summaries[:capped_limit]
+    result = summaries[:capped_limit]
+    await _set_cached_summaries(user_id, project_id, capped_limit, result)
+    return result
 
 
 async def get_conversation_detail(db: AsyncSession, user_id: Any,
@@ -4533,6 +4608,7 @@ async def delete_conversation(db: AsyncSession, user_id: Any,
         AgentConversationMemory.conversation_id == conversation_id,
     ))
     await db.commit()
+    await _invalidate_summary_cache(user_id, project_id)
     return bool(result.rowcount)
 
 
