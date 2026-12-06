@@ -28,6 +28,12 @@ KEY_FILES = [
     "app/routers/auth.py",
 ]
 
+AGENT_ROUTER_FILES = [
+    "app/routers/agent.py",
+    "app/routers/agent_conversations.py",
+    "app/routers/agent_requests.py",
+]
+
 
 def module_name(path: Path) -> str:
     rel = path.relative_to(APP).with_suffix("")
@@ -147,6 +153,11 @@ def collect() -> dict:
                 "top_classes": sum(isinstance(n, ast.ClassDef) for n in tree.body),
             }
 
+    agent_endpoint_files = {
+        rel: count_endpoints(ROOT / rel)
+        for rel in AGENT_ROUTER_FILES
+        if (ROOT / rel).exists()
+    }
     return {
         "modules": len(modules),
         "edges": sum(len(v) for v in graph.values()),
@@ -154,7 +165,8 @@ def collect() -> dict:
             {"size": len(comp), "modules": comp[:20]} for comp in cycles
         ],
         "service_to_router": [{"from": s, "to": d} for s, d in service_to_router],
-        "agent_endpoints": count_endpoints(ROOT / "app/routers/agent.py"),
+        "agent_endpoints": sum(agent_endpoint_files.values()),
+        "agent_endpoint_files": agent_endpoint_files,
         "files": files,
         "top_fan_in": fan_in.most_common(10),
     }
