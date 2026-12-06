@@ -11,18 +11,20 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(p.context_window, 1_000_000)
         self.assertEqual(p.max_output_tokens, 65_536)
         self.assertEqual(p.thinking, "high")
-        self.assertEqual(p.max_concurrency, 4)
+        self.assertEqual(p.max_concurrency, 32)
 
     def test_local_deepseek_profile(self):
         p = profile_for("", "deepseek-v4.1-flash")
         self.assertEqual(p.context_window, 1_048_576)
         self.assertEqual(p.max_output_tokens, 16_384)
         self.assertEqual(p.thinking, "none")
+        self.assertEqual(p.max_concurrency, 4)
 
     def test_qwen_is_conservative(self):
         p = profile_for("bailian", "qwen3.7-plus")
         self.assertEqual(p.context_window, 131_072)
         self.assertEqual(p.max_output_tokens, 16_384)
+        self.assertEqual(p.max_concurrency, 16)
 
     def test_unknown_model_falls_back(self):
         p = profile_for("x", "unknown")
