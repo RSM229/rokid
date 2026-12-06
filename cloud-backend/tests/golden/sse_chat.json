@@ -1,0 +1,35 @@
+[
+  {
+    "event": "meta",
+    "runtime": "v2",
+    "keys": [
+      "conversation_id",
+      "request_id",
+      "runtime"
+    ]
+  },
+  {
+    "event": "reasoning",
+    "keys": [
+      "text",
+      "type"
+    ]
+  },
+  {
+    "event": "answer",
+    "keys": [
+      "text",
+      "type"
+    ]
+  },
+  {
+    "event": "done",
+    "keys": [
+      "actions",
+      "cards",
+      "kind",
+      "reply",
+      "request_id"
+    ]
+  }
+]
