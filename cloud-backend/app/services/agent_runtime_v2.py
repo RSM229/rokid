@@ -193,10 +193,9 @@ def _available_schemas(user: User, *, step: int = 0, has_attachments: bool = Fal
     return schemas
 
 
-_SIMPLE_CHAT_KEYWORDS = (
-    "记录", "验收", "旁站", "巡视", "见证", "隐患", "检查", "查询", "查找",
-    "生成", "整理", "导入", "附件", "照片", "表格", "规范", "条文", "打开",
-    "导航", "项目", "进度", "审批", "签证", "材料", "填写", "补录", "修改", "删除",
+_SIMPLE_CHAT_RE = re.compile(
+    r"^(你好|您好|你好呀|您好呀|hi|hello|嗨|在吗|谢谢|感谢|收到|好的|好|ok|okay|嗯|再见|拜拜|辛苦了)[!！。.~～,， ]*$",
+    re.IGNORECASE,
 )
 _SIMPLE_SYSTEM_PROMPT = "你是监理工作台助手。这是简单闲聊，直接回答，不要使用工具。"
 
@@ -211,13 +210,10 @@ def _is_simple_chat(
     form_values: dict[str, Any] | None,
     has_history: bool,
 ) -> bool:
-    """新会话纯闲聊不发送 30 个 tools schema；任何动作线索都走完整工具链。"""
+    """只有明确问候/应答才走无工具快速路径；短任务不会被误判。"""
     if attachment_ids or mentions or material or prefill or form_values or has_history:
         return False
-    text = str(message or "").strip()
-    if not text or len(text) > 12:
-        return False
-    return not any(keyword in text for keyword in _SIMPLE_CHAT_KEYWORDS)
+    return bool(_SIMPLE_CHAT_RE.match(str(message or "").strip()))
 
 
 async def _attachment_block(
