@@ -773,13 +773,24 @@ async def run(
     compact_after = 0
     from app.services import model_profiles
 
-    model_profile = model_profiles.profile_for(provider, model)
+    # 请求未显式带 model 时，profile 必须按“实际默认模型”解析；
+    # 否则会落到 default 131072/4，而真实模型可能是 1M 上下文的默认配置。
+    profile_provider = provider
+    profile_model = model
+    if not profile_model:
+        from app.services.model_config_service import get_runtime_model_config
+
+        runtime_config = await get_runtime_model_config("llm")
+        profile_model = runtime_config.model_id
+        if not profile_provider:
+            profile_provider = runtime_config.provider
+    model_profile = model_profiles.profile_for(profile_provider, profile_model)
     limiter = model_limiter.get_limiter()
     try:
         from app.services import agent_context_budget as _context_budget_module
 
         context_budget_module = _context_budget_module
-        context_budget = _context_budget_module.default_budget(provider, model)
+        context_budget = _context_budget_module.default_budget(profile_provider, profile_model)
     except Exception:
         logger.warning("上下文预算配置不可用，本轮跳过预算门控", exc_info=True)
     history_preview = agent_session_events.derive_messages(prior_events, limit=60)
