@@ -1,6 +1,7 @@
 """只读查询工具（从 agent_tools 拆出）。"""
 from __future__ import annotations
 
+from app.services import rag_read_metrics
 from app.services.agent_limits import (
     DEFAULT_KNOWLEDGE_READ_CHARS,
     DEFAULT_READ_CHARS,
@@ -183,13 +184,19 @@ async def _knowledge_read(ctx: ToolContext, args: dict) -> dict:
     except (TypeError, ValueError):
         max_chars = DEFAULT_KNOWLEDGE_READ_CHARS
     doc = None
+    had_entity = entity_id is not None
     if entity_id is not None:
         doc = await asyncio.to_thread(
             rag_index.read_source_by_entity, entity_id, max_chars=max_chars,
         )
+        if doc:
+            rag_read_metrics.record("entity")
     if not doc and source_id:
         doc = await asyncio.to_thread(rag_index.read_source, source_id, max_chars=max_chars)
+        if doc:
+            rag_read_metrics.record("fallback" if had_entity else "path")
     if not doc:
+        rag_read_metrics.record("missing")
         return _ok("资料库里没有这份文档，可能已删除或索引未更新；可以重新搜索一次。")
     allowed = set(await kb_search.accessible_kb_ids(ctx.db, int(ctx.user.id)))
     if int(doc.get("kb_id") or 0) not in allowed:
