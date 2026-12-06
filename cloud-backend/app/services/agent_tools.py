@@ -4378,10 +4378,14 @@ async def list_conversation_summaries(db: AsyncSession, user_id: Any,
     summaries: list[dict[str, Any]] = []
     for latest in latest_rows:
         messages = buckets.get(latest.conversation_id, [])
-        first_text = next((
-            _conversation_content(item).get("text", "") for item in messages
-            if item.role == "user" and _conversation_content(item).get("text")
-        ), "")
+        first_text = ""
+        for item in messages:
+            if item.role != "user":
+                continue
+            text = _conversation_content(item).get("text", "")
+            if text:
+                first_text = text
+                break
         title = str(first_text or "新对话").strip().replace("\n", " ")[:40]
         summaries.append({
             "conversation_id": latest.conversation_id,
@@ -4490,11 +4494,16 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
     oldest_id = int(rows[0].id) if rows else None
     has_more = False
     if page_size and oldest_id is not None:
-        has_more = bool(await db.scalar(
-            select(func.count()).select_from(AgentConversationMessage).where(
-                *conditions, AgentConversationMessage.id < oldest_id,
-            )
-        ))
+        if before_id is None:
+            has_more = total > len(page)
+        elif len(page) < page_size:
+            has_more = False
+        else:
+            has_more = bool(await db.scalar(
+                select(func.count()).select_from(AgentConversationMessage).where(
+                    *conditions, AgentConversationMessage.id < oldest_id,
+                )
+            ))
     return {
         "conversation_id": conversation_id,
         "title": str(first_user.get("text") or "新对话").replace("\n", " ")[:40],
