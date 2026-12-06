@@ -25,16 +25,17 @@ from app.services.model_config_service import (
 
 logger = logging.getLogger(__name__)
 
-_MODEL_HTTP_CLIENTS: dict[float, httpx.AsyncClient] = {}
+_MODEL_HTTP_CLIENTS: dict[tuple[str, float], httpx.AsyncClient] = {}
 
 
-def _model_http_client(timeout_s: float = 300.0) -> httpx.AsyncClient:
-    """按 timeout 复用进程内连接池，避免每次调用 TLS/连接重建。"""
-    key = float(timeout_s)
+def _model_http_client(base_url: str, timeout_s: float = 300.0) -> httpx.AsyncClient:
+    """按 host + timeout 复用进程内连接池，避免不同 provider 互相挤占连接。"""
+    host = urlsplit(str(base_url or "")).netloc
+    key = (host, float(timeout_s))
     client = _MODEL_HTTP_CLIENTS.get(key)
     if client is None:
         client = httpx.AsyncClient(
-            timeout=httpx.Timeout(key),
+            timeout=httpx.Timeout(key[1]),
             limits=httpx.Limits(
                 max_connections=64,
                 max_keepalive_connections=32,
@@ -312,7 +313,7 @@ async def chat_completion(
         payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
-    http_client = client or _model_http_client(120.0)
+    http_client = client or _model_http_client(config.base_url, 120.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "chat/completions"),
@@ -412,7 +413,7 @@ async def chat_completion_message(
         payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
-    http_client = client or _model_http_client(180.0)
+    http_client = client or _model_http_client(config.base_url, 180.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "chat/completions"),
@@ -526,7 +527,7 @@ async def stream_chat_completion(
         payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
-    http_client = client or _model_http_client(300.0)
+    http_client = client or _model_http_client(config.base_url, 300.0)
     try:
         yield {"type": "config", "config": config}
         async with http_client.stream(
@@ -618,7 +619,7 @@ async def observe_image(
         "max_tokens": 512,
         "stream": False,
     }
-    http_client = client or _model_http_client(90.0)
+    http_client = client or _model_http_client(config.base_url, 90.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "chat/completions"),
@@ -665,7 +666,7 @@ async def detect_hazard(
         "input_name": str(options.get("input_name") or "image"),
     }
     files = {"file": (filename, image_bytes, "application/octet-stream")}
-    http_client = client or _model_http_client(90.0)
+    http_client = client or _model_http_client(config.base_url, 90.0)
     try:
         response = await http_client.post(
             config.base_url,
@@ -701,7 +702,7 @@ async def synthesize_speech(
             "CosyVoice 3.5 必须先在系统设置中填写已创建的克隆/设计音色 ID"
         )
 
-    http_client = client or _model_http_client(120.0)
+    http_client = client or _model_http_client(config.base_url, 120.0)
     try:
         if _is_aliyun(config):
             url = _aliyun_workspace_url(
@@ -1017,7 +1018,7 @@ async def transcribe_audio(
             config, audio_bytes, language=language
         )
 
-    http_client = client or _model_http_client(120.0)
+    http_client = client or _model_http_client(config.base_url, 120.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "audio/transcriptions"),
