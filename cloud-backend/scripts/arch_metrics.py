@@ -160,6 +160,24 @@ def collect() -> dict:
         for rel in AGENT_ROUTER_FILES
         if (ROOT / rel).exists()
     }
+
+    def count_in(files: list[Path], needle: str) -> int:
+        return sum(
+            path.read_text(encoding="utf-8").count(needle)
+            for path in files
+            if path.exists()
+        )
+
+    router_files = sorted((APP / "routers").glob("*.py"))
+    service_files = sorted((APP / "services").glob("*.py"))
+    transaction_metrics = {
+        "router_sql": count_in(router_files, "select("),
+        "router_commits": count_in(router_files, ".commit()"),
+        "router_flushes": count_in(router_files, ".flush()"),
+        "router_locks": count_in(router_files, "with_for_update"),
+        "service_commits": count_in(service_files, ".commit()"),
+        "service_locks": count_in(service_files, "with_for_update"),
+    }
     return {
         "modules": len(modules),
         "edges": sum(len(v) for v in graph.values()),
@@ -169,6 +187,7 @@ def collect() -> dict:
         "service_to_router": [{"from": s, "to": d} for s, d in service_to_router],
         "agent_endpoints": sum(agent_endpoint_files.values()),
         "agent_endpoint_files": agent_endpoint_files,
+        "transaction_metrics": transaction_metrics,
         "files": files,
         "top_fan_in": fan_in.most_common(10),
     }
@@ -188,6 +207,11 @@ def main() -> int:
     for edge in data["service_to_router"]:
         print(f"  {edge['from']} -> {edge['to']}")
     print(f"agent_endpoints={data['agent_endpoints']}")
+    tx = data["transaction_metrics"]
+    print(
+        "tx: router_sql={router_sql} router_commits={router_commits} "
+        "router_locks={router_locks} service_commits={service_commits}".format(**tx)
+    )
     for name, info in data["files"].items():
         print(f"{name}: lines={info['lines']} funcs={info['top_functions']}")
     return 0

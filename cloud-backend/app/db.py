@@ -252,7 +252,12 @@ async def backfill_agent_project_columns() -> None:
 
 async def get_db() -> AsyncSession:
     async with async_session() as session:
-        yield session
+        try:
+            yield session
+        except Exception:
+            # 请求级兜底：任何未处理异常都不得把半写事务留给连接池。
+            await session.rollback()
+            raise
 
 
 async def close_db() -> None:
