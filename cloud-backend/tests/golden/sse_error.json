@@ -1,0 +1,18 @@
+[
+  {
+    "event": "meta",
+    "runtime": "v2",
+    "keys": [
+      "conversation_id",
+      "request_id",
+      "runtime"
+    ]
+  },
+  {
+    "event": "error",
+    "message": "服务异常，请稍后重试。",
+    "keys": [
+      "message"
+    ]
+  }
+]
