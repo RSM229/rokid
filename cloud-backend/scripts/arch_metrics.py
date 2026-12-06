@@ -33,6 +33,7 @@ AGENT_ROUTER_FILES = [
     "app/routers/agent_conversations.py",
     "app/routers/agent_requests.py",
     "app/routers/agent_memory_routes.py",
+    "app/routers/agent_review_routes.py",
 ]
 
 
