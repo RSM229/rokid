@@ -405,7 +405,7 @@ def _add_form_ask_fields(
         if isinstance(item, dict) and _text(item.get("field"))
     }
     if not turn_kind and not answer_fields and not (turn_data.get("directives")):
-        from app.services.agent_request_plan import has_turn_judgement
+        from app.services.agent_turn import has_turn_judgement
 
         if not has_turn_judgement(turn_data):
             turn_data = {}

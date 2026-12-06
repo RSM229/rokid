@@ -6,6 +6,8 @@ import re
 from datetime import datetime
 from typing import Any
 
+from app.services.agent_turn import has_turn_judgement
+
 from app.services.agent_fact_model import (
     detect_source_conflicts,
     fact_context_fields,
@@ -325,13 +327,6 @@ _TURN_SIGNAL_KEYS = ("kind", "field_answers", "directives", "confirmation",
                      "write_now", "stop_optional")
 
 
-def has_turn_judgement(turn: Any) -> bool:
-
-    if not isinstance(turn, dict):
-        return False
-    if _text(turn.get("kind")) or turn.get("field_answers") or turn.get("directives"):
-        return True
-    return any(_truthy(turn.get(key)) for key in ("confirmation", "write_now", "stop_optional"))
 
 
 def _drop_directive_facts(

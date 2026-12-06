@@ -5,7 +5,7 @@ from datetime import datetime
 import re
 from typing import Any, Iterable
 
-from app.services.agent_context import merge_user_facts
+from app.services.agent_facts import merge_user_facts
 
 
 USER_FACT_SOURCES = {
