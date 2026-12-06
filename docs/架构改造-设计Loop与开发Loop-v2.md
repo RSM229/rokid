@@ -622,6 +622,185 @@ pages/agent/
 - 事务/并发/失败注入；
 - 观测：commit 次数、after_commit 失败、慢查询、SSE 首 token、setData。
 
+### W8：硬编码、魔法数字、魔法字符串治理
+
+#### 目标
+
+不是“把所有字面量都抽成常量”，而是：
+
+- 有业务含义的值有单一来源；
+- 环境相关值走配置；
+- 可枚举状态走枚举/目录；
+- 重复出现的边界值有命名；
+- 变更时不需要全代码搜索替换；
+- 不把一次性值过度抽象。
+
+#### 分类
+
+| 类别 | 例子 | 归属 |
+|---|---|---|
+| 状态/类型 | `draft`、`pending`、`巡视`、`验收` | Python Enum + DB 规范码 |
+| 角色/权限 | `task_assign`、`chief_supervisor` | 权限目录/角色目录 |
+| 表单/文书码 | `gd_b_214_xunshi` | 表单目录/常量模块 |
+| 业务限制 | 9 张照片、50 条候选、16000 字符 | 领域常量（具名） |
+| 超时/重试 | `timeout=...`、`retry=...` | 配置/策略对象 |
+| 路径/URL | `/pages/work/index` | 前端路由常量/后端导航目录 |
+| 字段名/别名 | `work_content`、`section` | 字段规范/表单合同 |
+| 环境值 | API base、开关 | `settings`/环境变量 |
+
+#### 规则
+
+1. 新代码禁止在 domain/application 中出现无命名的业务数字/字符串。
+2. 同一值出现 2 次以上且有业务含义 -> 具名常量/枚举。
+3. 一次性局部值（如 `0`、`1` 循环）不强制常量化。
+4. 状态/类型/角色/权限必须有唯一规范码；展示文案单独存。
+5. 字段名集中在字段规范/表单合同，不在业务逻辑里散落。
+6. 环境/部署相关走配置，不写死。
+7. 常量模块按领域分层，不建一个巨大 `constants.py`。
+8. 删除字面量前先确认 API/DB/前端契约，不改变外部值。
+
+#### 审计方法
+
+- AST 扫描：数字字面量、字符串字面量、重复字符串；
+- 按文件/域统计，人工判定“业务值/局部值/契约值”；
+- 建立 `literal_registry`：值、含义、所有者、是否允许出现；
+- 变更门禁：新增/修改文件不得新增未登记的业务字面量。
+
+#### 实验门
+
+- 先对 `agent_tools` 与 `agent_runtime_v2` 做字面量清单；
+- 选一个域（如 work_record）完成常量/枚举收口；
+- 对比改动前后测试/API golden；
+- 不以“行数减少”作为成功标准。
+
+#### 反驳
+
+- “全部常量化”会造成抽象泄露/可读性下降 -> 只收口有业务含义/重复值；
+- 常量化可能改变外部契约 -> 值不变，只换引用；
+- 枚举与 DB 字符串可能漂移 -> 单一规范码 + 迁移校验；
+- 常量模块容易变成垃圾场 -> 按域分文件。
+
+### W9：数据库设计统一与 ID 化绑定
+
+#### 目标
+
+- 关联用 ID/FK，不用可重复的名字绑定；
+- 稳定业务码可作为唯一业务键，但内部关联用 ID；
+- 基础字段、类型、时间、软删、状态、粒度统一；
+- 新表从第一天符合规范；
+- 旧表按 bounded context 逐表迁移，不做一次性破坏式改库。
+
+#### 当前证据（ORM 层）
+
+- 75 个模型类、1005 列；
+- `_id` 168、`_name` 12、`_code` 16、`_type` 23、`_json` 30、`_status` 7；
+- 10 个类无 `created_at`，41 个类无 `updated_at`；
+- 具体字符串绑定/重复：
+  - `QualityHazard.officer_user_code/officer_user_name`（人员用 code/name，不是 user_id）；
+  - `QualityHazard.responsible_user_code`、`responsible_enterprise_code`；
+  - `QualityHazard.related_hazards` 为 Text CSV；
+  - `QualityHazard.photo_urls` 为 Text（不是结构化媒体关联）；
+  - `KbChunk.source_id` 为 String，`kb_id/project_id` 只是 Integer 无 FK；
+  - `WorkRecord.station_project_name` 重复项目名（已有 project_id）；
+  - `ProjectMember.role`、`RolePermission.role_key` 用字符串绑定角色；
+  - `SzcjExternalCode.record_id` 是 Integer 无 FK，`field_name` 字符串绑定字段；
+  - `Document.form_code`/`doc_type` 字符串（模板/类型目录未 ID 化）；
+  - `DocumentSignoff.signer_name` 与 `signer_id` 并存（这是合法快照，不是绑定）；
+  - `KnowledgeDocument.source_document_ref` 字符串，同时有 `source_document_id` FK（legacy 痕迹）。
+
+#### 判定规则：什么必须 ID 化
+
+| 场景 | 处理 |
+|---|---|
+| 指向本地实体（用户/项目/企业/文书/隐患） | 加 `*_id` FK；名字只做快照 |
+| 稳定唯一业务码（角色 key、表单 code） | 可保留 code 作为业务键，但本地关联加 id |
+| 外部系统编码（平台码、外部企业码） | 保留 external_code，解析后加本地 id（可空） |
+| 多态引用（source_type + source_id） | 拆成明确的 nullable FK 或关联表 |
+| CSV/逗号串引用 | 建关联表（如 hazard_relations） |
+| JSON 中的关联 | 只保留纯 payload；可查询/可连接的字段提列 |
+| 展示快照（签名人姓名、归档文档名） | 保留快照，不用于 join |
+
+#### 基础字段规范（目标）
+
+- `id`：新表 BIGINT；旧表 Integer 作为 legacy，按表迁移；
+- `created_at` / `updated_at`：`DATETIME(6)`，服务端默认，UTC 或明确时区；
+- `deleted_at`：统一软删；`is_deleted` 仅兼容期保留；
+- `project_id`：项目级表 NOT NULL + FK + index；全局表不硬塞；
+- `created_by` / `updated_by`：FK users（替代 creator_id/uploader_id/author_id 混用）；
+- `status`：规范码 + Python Enum；展示文案不落库为键；
+- 金额 `DECIMAL(18,2)`；数量 `DECIMAL(18,3)` + 单位列；
+- 日期 `DATE`；时间点 `DATETIME(6)`；布尔 `TINYINT(1)`；
+- JSON 仅存非关系 payload；高频查询字段提列；
+- 命名：表复数 snake；列 snake；`*_id` 是 FK；`*_code` 是业务/外部码；`*_name` 是快照。
+
+#### 约束/索引
+
+- 每个 FK 有索引；
+- 业务唯一键：`(project_id, code)`、`(document_id, revision, slot)` 等；
+- 外键 `ON DELETE` 明确（RESTRICT/CASCADE/SET NULL）；
+- 幂等键唯一；
+- 软删表唯一索引需包含 deleted_at 或使用可空唯一策略；
+- 禁止用“名字”做唯一键，除非它是不可变业务码。
+
+#### 粒度统一
+
+- 文书/版本/签章/附件/行项目分开，不塞 JSON/Text；
+- 隐患与照片、关联隐患、整改通知建立关联表；
+- 记录与生成文书用 FK，不用 `doc_name` 反查；
+- 审计日志独立，不混业务表；
+- 项目/企业/人员快照与实时实体分离。
+
+#### 迁移协议（expand/contract）
+
+1. **盘点**：ORM + 真实 MySQL `information_schema` 对照；
+2. **分类**：identity/FK/business key/snapshot/payload/derived；
+3. **新列**：先加 nullable 新列/索引（在线 DDL）；
+4. **回填**：分批、幂等、可重跑；
+5. **双写**：旧列+新列并行；
+6. **双读/影子读**：对比新旧结果，记录差异；
+7. **切读**：按域开关；
+8. **停旧写**：观察一个发布周期；
+9. **加约束**：数据干净后再加 FK/UNIQUE/NOT NULL；
+10. **删旧列**：最后一步，单独发布，保留备份。
+
+禁止：
+
+- 一次发布同时改列名/类型/约束/代码；
+- 无备份的破坏式 DDL；
+- 在业务高峰期做全表回填；
+- 用名字回填 ID 而不处理重名/歧义。
+
+#### 实验门
+
+- W9-A：ORM/MySQL schema 差异清单 + 字符串绑定清单；
+- W9-B：选 `QualityHazard` 做首个 bounded context：
+  - 人员 code/name -> user_id（加列/回填/双写/切读）；
+  - responsible enterprise code -> enterprise_id（若本地有企业表）；
+  - related_hazards CSV -> hazard_relations 表；
+  - photo_urls Text -> media/attachment 关联（若已有表）；
+  - 时间/状态/基础字段统一；
+- W9-C：`ProjectMember.role`/`RolePermission.role_key` -> role_id 或明确“稳定业务码”例外；
+- W9-D：新表规范门禁。
+
+#### 反驳
+
+- “所有 name 都删”错：审计快照需要 name；只禁止用 name 做关联键；
+- “所有 code 都换 id”过激：稳定唯一业务码可保留，但关联仍用 id；
+- “全部 BIGINT”有迁移成本：新表 BIGINT，旧表按优先级迁移，legacy 登记；
+- “JSON 全拆表”过度：只拆可查询/可连接/有约束的字段；
+- “时间统一 UTC”可能改变展示/历史语义：先审计现有时间来源，再定；
+- “一次全库迁移”不可回滚：按 bounded context expand/contract。
+
+#### 验收/门禁
+
+- 新增字符串绑定 = 0；
+- 新增缺 `created_at/updated_at` 的表 = 0；
+- 新表规范符合清单；
+- 迁移域 orphan/FK/唯一键检查通过；
+- 双读差异在阈值内；
+- API golden 不变；
+- 回滚脚本可用。
+
 ---
 
 ## 7. 开发 Loop（I0–I7）
@@ -694,12 +873,13 @@ pages/agent/
 
 ## 8. 切片顺序与门禁
 
-### Phase 0：基线
+### Phase 0：基线与盘点
 
 - W0 golden/metrics；
-- 不改业务代码。
+- W8-A 字面量清单（不改代码）；
+- W9-A ORM/MySQL schema 差异 + 字符串绑定清单（不改库）。
 
-门禁：golden 可重复，基线失败列账。
+门禁：golden 可重复，基线失败列账；清单可复查。
 
 ### Phase 1：基础层
 
@@ -718,6 +898,13 @@ pages/agent/
 - W3 三刀。
 
 门禁：纯函数等价、UoW、平行检验独立、回滚/幂等测试。
+
+### Phase 3.5：数据库首个 bounded context + 常量收口
+
+- W9-B `QualityHazard`：人员/企业 code -> id、CSV -> 关联表、基础字段统一；
+- W8 work_record / quality_hazard 常量/枚举收口。
+
+门禁：双写/双读差异、orphan/FK 检查、API golden、回滚脚本。
 
 ### Phase 4：tools 剩余
 
@@ -739,7 +926,10 @@ pages/agent/
 
 ### Phase 7：收口
 
-- W7 全量/golden/观测/性能实验。
+- W7 全量/golden/观测/性能实验；
+- W9-C 角色绑定/剩余表；
+- W8 全域字面量门禁；
+- 新表规范门禁。
 
 ---
 
@@ -792,7 +982,10 @@ pages/agent/
 - `_create_work_record` 阶段与两处 commit；
 - 前端 7650 行/221 setData/270 方法；
 - 测试清单与基线失败；
-- 生产单库/连接池约束。
+- 生产单库/连接池约束；
+- 数据库：75 个模型类/1005 列；`_id` 168、`_name` 12、`_code` 16、`_type` 23、`_json` 30；10 类无 `created_at`、41 类无 `updated_at`；
+- 字符串绑定：QualityHazard 人员/企业 code、related_hazards CSV、KbChunk.source_id、WorkRecord.station_project_name、ProjectMember.role、SzcjExternalCode.record_id/field_name；
+- 硬编码样本：照片 9、候选 50、详情 16000、文本 4000/8000、页面 URL、状态/角色字符串。
 
 ### D2 Diverge
 
@@ -807,19 +1000,25 @@ pages/agent/
 - work_record 隐式 args 变异；
 - runtime SSE 顺序；
 - 前端 this/setData；
-- golden 脆性。
+- golden 脆性；
+- “所有 name 都换 id”会破坏审计快照；
+- “所有硬编码都常量化”会过度抽象；
+- 一次性 schema 迁移不可回滚。
 
 ### D4 Experiment
 
 已完成/待做：
 
-- 已完成：UoW 单测；Base 符号扫描；metrics；前端结构扫描。
+- 已完成：UoW 单测；Base 符号扫描；metrics；前端结构扫描；ORM 列表/字段统计。
 - 待做（开发前）：
-  1. Base 抽取 AST/启动实验（W1）；
-  2. task UoW 试点（W2）；
-  3. work_record 纯函数等价实验（W3 第一刀）；
-  4. runtime SSE golden（W5 前）；
-  5. 前端 setData 基线（W6 前）。
+  1. W8-A 字面量清单（agent_tools/runtime_v2/前端）；
+  2. W9-A ORM vs MySQL `information_schema` 差异 + 字符串绑定清单；
+  3. Base 抽取 AST/启动实验（W1）；
+  4. task UoW 试点（W2）；
+  5. work_record 纯函数等价实验（W3 第一刀）；
+  6. QualityHazard schema 迁移实验（W9-B）；
+  7. runtime SSE golden（W5 前）；
+  8. 前端 setData 基线（W6 前）。
 
 ### D5 Decide
 
@@ -830,7 +1029,11 @@ pages/agent/
 - work_record 分三刀；
 - runtime 先纯函数后阶段；
 - 前端 store+controller+render；
-- golden 先行。
+- golden 先行；
+- 关联用 ID/FK；稳定唯一业务码可保留，但本地关联加 id；
+- name 只做快照/展示，不做 join key；
+- 新表按 W9 规范；旧表 expand/contract 逐域迁移；
+- 硬编码只收口有业务含义/重复/契约值，不做全量常量化。
 
 ### D6 Freeze
 
@@ -839,14 +1042,18 @@ pages/agent/
 - 分层/依赖方向；
 - 事务/可见性契约；
 - W0/W1/W2 的验收与回滚；
-- W3–W6 的边界与实验门（细节待实验）。
+- W3–W6 的边界与实验门（细节待实验）；
+- W9 基础字段/命名/ID 绑定规则；
+- W8 字面量分类与门禁原则。
 
 不冻结：
 
 - 具体文件命名；
 - work_record 类型专属逻辑的最终归属；
 - runtime run 的最终行数；
-- 前端模块的最终文件数。
+- 前端模块的最终文件数；
+- 旧表 BIGINT/时间/软删的具体迁移批次；
+- 稳定业务码的例外清单（需逐项 ADR）。
 
 **开发 Loop 可以从 W0/W1 开始；W2 以后按实验门逐步解锁。**
 
@@ -861,7 +1068,11 @@ pages/agent/
 - 不把 runtime 按行号切碎；
 - 不在事务内调用模型/微信/对象存储；
 - 不用 SQLite 结果推断 MySQL 并发；
-- 不把“能跑”当“语义正确”。
+- 不把“能跑”当“语义正确”；
+- 不把“所有 name 都换 id”（审计快照要保留）；
+- 不把“所有字面量都常量化”（避免过度抽象）；
+- 不做一次性破坏式 schema 迁移；
+- 不用名字回填 ID 而不处理重名/歧义。
 
 ---
 
@@ -869,8 +1080,12 @@ pages/agent/
 
 1. 建 API golden/SSE golden 基线（W0）；
 2. 跑全量测试，记录基线失败集合；
-3. 做 W1 Base 抽取实验（AST cycles + 启动/建表）；
-4. 通过后提交第一个 move-only slice；
-5. 再进 W2 task UoW 试点。
+3. W8-A：agent_tools/runtime_v2/前端字面量清单；
+4. W9-A：ORM vs MySQL `information_schema` 差异 + 字符串绑定清单；
+5. 做 W1 Base 抽取实验（AST cycles + 启动/建表）；
+6. 通过后提交第一个 move-only slice；
+7. 再进 W2 task UoW 试点。
+
+W8/W9 的**盘点**先于任何 schema/常量改动；旧表迁移按 bounded context 逐域进行，不做全库一次性改。
 
 设计定稿后不再加并行智能体；每一步串行、可回滚、有证据。
