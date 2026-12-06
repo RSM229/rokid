@@ -133,4 +133,55 @@ export function progressEventView(raw: Record<string, unknown>): AgentProgressEv
   }
 }
 
+export interface ProgressMetricsInput {
+  runMeta?: {
+    steps?: number
+    tool_calls?: number
+    elapsed_ms?: number
+    context_tokens?: number
+    context_ratio?: number | null
+    compacted?: boolean
+    compaction_count?: number
+  } | null
+  usage?: {
+    total_tokens_total?: number
+    cache_reported?: boolean
+    cache_ratio?: number | null
+  } | null
+  progressEvents?: unknown[]
+  progressElapsedSeconds?: number
+  progressTerminal?: unknown
+}
 
+function formatTokenCount(value: number): string {
+  const count = Math.max(0, Math.round(value))
+  if (count >= 10000) return `${Math.round(count / 1000)}k`
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`
+  return String(count)
+}
+
+/** 运行态元信息：只显示真实存在的字段，没有 usage/context 就不编。 */
+export function progressMetricsText(message: ProgressMetricsInput): string {
+  const parts: string[] = []
+  const meta = message.runMeta
+  const steps = meta?.steps || (message.progressEvents || []).length
+  if (steps > 0) parts.push(`${steps} 步`)
+  if (meta?.tool_calls) parts.push(`${meta.tool_calls} 工具`)
+  const elapsed = meta?.elapsed_ms
+    ? Math.max(1, Math.round(meta.elapsed_ms / 1000))
+    : (message.progressElapsedSeconds || 0)
+  if (elapsed > 0) parts.push(`${elapsed}s`)
+  const usage = message.usage
+  if (usage?.total_tokens_total) parts.push(`本轮 ${formatTokenCount(usage.total_tokens_total)} tok`)
+  if (usage?.cache_reported && usage.cache_ratio != null) {
+    parts.push(`缓存命中 ${Math.round(usage.cache_ratio * 100)}%`)
+  }
+  if (meta?.context_tokens) parts.push(`上下文 ${formatTokenCount(meta.context_tokens)} tok`)
+  if (meta?.context_ratio != null) parts.push(`占 ${Math.round(meta.context_ratio * 100)}%`)
+  if (meta?.compacted) {
+    parts.push(meta.compaction_count && meta.compaction_count > 1
+      ? `已压缩 ${meta.compaction_count} 次`
+      : '已压缩')
+  }
+  return parts.join(' · ')
+}

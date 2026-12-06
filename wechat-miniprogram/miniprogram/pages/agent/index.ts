@@ -1,7 +1,7 @@
 import { getAgentAudio } from './audio'
 import { request, abortableRequest } from '../../services/request'
 import { compactMessagesForStorage } from '../../services/agent-storage'
-import { progressEventView, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
+import { progressEventView, progressMetricsText, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf, resetAgentPerf, resetPerfEnabledCache } from '../../services/agent-perf'
 import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
 import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
@@ -70,39 +70,6 @@ function formatMessageTime(value?: string | number | Date): string {
   if (Number.isNaN(date.getTime())) return ''
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
-function formatTokenCount(value: number): string {
-  const count = Math.max(0, Math.round(value))
-  if (count >= 10000) return `${Math.round(count / 1000)}k`
-  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`
-  return String(count)
-}
-
-/** 运行态元信息：只显示真实存在的字段，没有 usage/context 就不编。 */
-function progressMetricsText(message: Message): string {
-  const parts: string[] = []
-  const meta = message.runMeta
-  const steps = meta?.steps || (message.progressEvents || []).length
-  if (steps > 0) parts.push(`${steps} 步`)
-  if (meta?.tool_calls) parts.push(`${meta.tool_calls} 工具`)
-  const elapsed = meta?.elapsed_ms
-    ? Math.max(1, Math.round(meta.elapsed_ms / 1000))
-    : (message.progressElapsedSeconds || 0)
-  if (elapsed > 0) parts.push(`${elapsed}s`)
-  const usage = message.usage
-  if (usage?.total_tokens_total) parts.push(`本轮 ${formatTokenCount(usage.total_tokens_total)} tok`)
-  if (usage?.cache_reported && usage.cache_ratio != null) {
-    parts.push(`缓存命中 ${Math.round(usage.cache_ratio * 100)}%`)
-  }
-  if (meta?.context_tokens) parts.push(`上下文 ${formatTokenCount(meta.context_tokens)} tok`)
-  if (meta?.context_ratio != null) parts.push(`占 ${Math.round(meta.context_ratio * 100)}%`)
-  if (meta?.compacted) {
-    parts.push(meta.compaction_count && meta.compaction_count > 1
-      ? `已压缩 ${meta.compaction_count} 次`
-      : '已压缩')
-  }
-  return parts.join(' · ')
 }
 
 /** 把一次处理的进度轨迹合并进最终助手回复，保持「步骤在正文前」。 */
