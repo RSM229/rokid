@@ -19,6 +19,7 @@ from app.models.task_assignment import (
     TaskStatus,
 )
 from app.models.user import User
+from app.services.audit_log import audit
 from app.services.permissions import member_role_codes, permissions_for_roles
 
 
@@ -37,6 +38,8 @@ async def create_task(
     section: str | None = None,
     attachments: list[str] | None = None,
     notify_glasses: bool = True,
+    audit_entity: str | None = None,
+    audit_tool: str = "dispatch_task",
 ) -> dict:
     """派单：总监/总代 → 工程师/监理员。
 
@@ -85,6 +88,10 @@ async def create_task(
         db.add(task)
         await uow.flush()
         await db.refresh(task)
+        if audit_entity:
+            await audit(db, user, "agent_write", {
+                "tool": audit_tool, "entity": audit_entity, "id": task.id,
+            })
 
         if notify_glasses:
             async def _notify_after_commit() -> None:

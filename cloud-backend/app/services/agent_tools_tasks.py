@@ -6,7 +6,6 @@ from datetime import datetime
 from app.models.task_assignment import TaskAssignment, TaskCategory, TaskPriority
 from app.models.user import User as _User
 from app.services.agent_tool_base import ToolContext, need_more as _need_more, ok as _ok
-from app.services.audit_log import audit
 from app.services.permissions import project_members_with_permission
 from app.services.task_service import create_task
 
@@ -63,16 +62,12 @@ async def _dispatch_task(ctx: ToolContext, args: dict) -> dict:
         category=category,
         priority=priority,
         notify_glasses=True,
+        audit_entity="task_assignment",
+        audit_tool="dispatch_task",
     )
 
     assignee = await ctx.db.get(_User, assignee_id)
     assignee_label = (assignee.real_name if assignee else None) or f"用户#{assignee_id}"
-    await audit(ctx.db, ctx.user, "agent_write", {
-        "tool": "dispatch_task", "entity": "task_assignment", "id": result.get("task_id"),
-    })
-    # 已知缺口：create_task 已在自己的 UoW 提交；audit 这里是第二段事务。
-    # 后续应把 audit 回调传给 create_task，合并成一个 UoW。
-    await ctx.db.commit()
 
     task = await ctx.db.get(TaskAssignment, result.get("task_id"))
     return _ok(

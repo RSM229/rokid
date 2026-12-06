@@ -39,21 +39,23 @@ class FakeUser:
 
 
 class DispatchTaskTest(unittest.IsolatedAsyncioTestCase):
-    async def test_dispatch_commits_audit(self):
+    async def test_dispatch_passes_audit_to_task_uow(self):
         db = FakeDb()
         ctx = ToolContext(db=db, user=FakeUser(), project_id=3)
         member = (object(), User(id=9, username="z", real_name="张三"))
+        created = AsyncMock(return_value={"task_id": 5})
         with patch.object(agent_tools_tasks, "project_members_with_permission",
                           new=AsyncMock(return_value=[member])), \
-             patch.object(agent_tools_tasks, "create_task",
-                          new=AsyncMock(return_value={"task_id": 5})):
+             patch.object(agent_tools_tasks, "create_task", new=created):
             result = await agent_tools_tasks._dispatch_task(
                 ctx, {"title": "巡检", "assignee_name": "张三"},
             )
         self.assertTrue(result["ok"])
         self.assertEqual(result["data"]["task_id"], 5)
-        self.assertEqual(db.commits, 1)
-        self.assertTrue(any(type(row).__name__ == "SecurityAudit" for row in db.rows))
+        created.assert_awaited_once()
+        self.assertEqual(created.call_args.kwargs["audit_entity"], "task_assignment")
+        # 不再由工具层二次 commit；审计必须由 create_task 的 UoW 承担
+        self.assertEqual(db.commits, 0)
 
 
 if __name__ == "__main__":
