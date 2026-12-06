@@ -1233,6 +1233,12 @@ Page(themed({
     player.stop()
   },
 
+  patchAgentMessage(index: number, update: (message: Message) => Message) {
+    const current = this.data.messages[index]
+    if (!current) return
+    this.setData({ [`messages[${index}]`]: update(current) } as Record<string, unknown>)
+  },
+
   toggleBlockRows(event: WechatMiniprogram.TouchEvent) {
     const messageIndex = Number(event.currentTarget.dataset.mi)
     const blockIndex = Number(event.currentTarget.dataset.bi)
@@ -1244,16 +1250,15 @@ Page(themed({
     const blocks = (message.blocks || []).map((item, index) => index === blockIndex
       ? { ...table, expanded, visibleRows: expanded ? table.rows : table.rows.slice(0, 8) }
       : item)
-    const messages = [...this.data.messages]
-    messages[messageIndex] = { ...message, blocks }
-    this.setData({ messages })
+    this.patchAgentMessage(messageIndex, current => ({ ...current, blocks }))
   },
 
-  toggleAgentProgress(event: WechatMiniprogram.TouchEvent) {    const index = Number(event.currentTarget.dataset.index)
-    const messages = [...this.data.messages]
-    if (!messages[index]?.progressRequestId) return
-    messages[index] = { ...messages[index], progressExpanded: !messages[index].progressExpanded }
-    this.setData({ messages })
+  toggleAgentProgress(event: WechatMiniprogram.TouchEvent) {
+    const index = Number(event.currentTarget.dataset.index)
+    if (!this.data.messages[index]?.progressRequestId) return
+    this.patchAgentMessage(index, current => ({
+      ...current, progressExpanded: !current.progressExpanded,
+    }))
   },
 
   toggleAgentForm(event: WechatMiniprogram.TouchEvent) {
@@ -1264,19 +1269,19 @@ Page(themed({
   /** 分组建单一次回多张记录卡：默认收起，避免刷屏；点开才展示，单条仍直接显示 */
   toggleAgentCards(event: WechatMiniprogram.TouchEvent) {
     const index = Number(event.currentTarget.dataset.index)
-    const messages = [...this.data.messages]
-    if (!messages[index]?.cards?.length) return
-    messages[index] = { ...messages[index], cardsExpanded: !messages[index].cardsExpanded }
-    this.setData({ messages })
+    if (!this.data.messages[index]?.cards?.length) return
+    this.patchAgentMessage(index, current => ({
+      ...current, cardsExpanded: !current.cardsExpanded,
+    }))
   },
 
   /** 独立复核意见并进同一条回执，默认收起，点开才看（避免多插一个气泡） */
   toggleDocReview(event: WechatMiniprogram.TouchEvent) {
     const index = Number(event.currentTarget.dataset.index)
-    const messages = [...this.data.messages]
-    if (!messages[index]?.docReview?.items?.length) return
-    messages[index] = { ...messages[index], docReviewExpanded: !messages[index].docReviewExpanded }
-    this.setData({ messages })
+    if (!this.data.messages[index]?.docReview?.items?.length) return
+    this.patchAgentMessage(index, current => ({
+      ...current, docReviewExpanded: !current.docReviewExpanded,
+    }))
   },
 
   updateAgentProgressMessage(requestId: string, update: (message: Message) => Message) {
@@ -4207,11 +4212,11 @@ Page(themed({
   },
 
   updateAgentForm(messageIndex: number, patch: (form: AgentForm) => AgentForm) {
-    const messages = [...this.data.messages]
-    const message = messages[messageIndex]
+    const message = this.data.messages[messageIndex]
     if (!message?.agentForm) return
-    messages[messageIndex] = { ...message, agentForm: patch(message.agentForm) }
-    this.setData({ messages })
+    this.setData({
+      [`messages[${messageIndex}]`]: { ...message, agentForm: patch(message.agentForm) },
+    } as Record<string, unknown>)
   },
 
   onAgentFormInput(event: WechatMiniprogram.Input) {
