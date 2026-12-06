@@ -3337,7 +3337,7 @@ async def _generate_document(ctx: ToolContext, args: dict) -> dict:
     if record is None:
         return _ok("你还没有工作记录，先在「工作记录 → +新建」建一条，再说「生成监理日志」。")
 
-    from app.routers.form_doc import generate_form_from_record
+    from app.services.form_doc_service import generate_form_from_record
     try:
         doc, spec, content = await generate_form_from_record(
             ctx.db, ctx.user, ctx.project, record, form_code, None
