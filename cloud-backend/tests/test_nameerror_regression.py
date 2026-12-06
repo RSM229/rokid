@@ -104,11 +104,12 @@ class _FakeCell:
 class FillUnitsAcrossRowTests(unittest.TestCase):
     def test_does_not_raise_nameerror(self):
         """🔴 改前：函数定义 seen_tcs 却引用 seen → NameError: name 'seen' is not defined。"""
+        from app.services import docx_cells as dc
         from app.services import form_renderer as fr
 
         filled: list[tuple] = []
-        orig = fr._fill_date_cell
-        fr._fill_date_cell = lambda cell, units: filled.append((cell, dict(units)))
+        orig = dc._fill_date_cell
+        dc._fill_date_cell = lambda cell, units: filled.append((cell, dict(units)))
         try:
             cells = [_FakeCell("2026年"), _FakeCell("10月"), _FakeCell("27日")]
             # 两个 cell 共享同一个 _tc，验证去重按对象身份生效（注释要求存 _tc 引用而非 id）
@@ -118,7 +119,7 @@ class FillUnitsAcrossRowTests(unittest.TestCase):
             except NameError as exc:  # pragma: no cover - 回归时才触发
                 self.fail(f"_fill_units_across_row 仍抛 NameError：{exc}")
         finally:
-            fr._fill_date_cell = orig
+            dc._fill_date_cell = orig
 
         # 去重生效：共享 _tc 的第 2 格被跳过，只填 2 格
         self.assertEqual(len(filled), 2, f"共享 tc 未被去重，实际填了 {len(filled)} 格")
