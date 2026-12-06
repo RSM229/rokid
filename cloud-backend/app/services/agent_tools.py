@@ -75,9 +75,9 @@ from app.services.work_record_normalize import (
     normalize_section_location,
 )
 from app.services.audit_log import audit as _audit
-from app.services.unit_of_work import UnitOfWork
 from app.services.work_record_parallel import create_parallel_inspection
-from app.services.work_record_builder import WorkRecordDraft, build_work_record
+from app.services.work_record_application import save_work_record
+from app.services.work_record_builder import WorkRecordDraft
 from app.services.work_record_contract import resolve_work_record_contract
 from app.services.agent_tool_base import (
     Handler,
@@ -2372,7 +2372,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         else:
             inspection_photos = list(_agent_images)
 
-    record = build_work_record(WorkRecordDraft(
+    draft = WorkRecordDraft(
         record_type=record_type,
         creator_id=ctx.user.id,
         project_id=ctx.project_id,
@@ -2418,14 +2418,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                if record_type in ("巡视", "旁站") else {}),
             **({"qa_onsite": "是", "self_check": "是"} if record_type == "旁站" else {}),
         },
-    ))
-    async with UnitOfWork(ctx.db) as uow:
-        ctx.db.add(record)
-        await uow.flush()
-        await _audit(ctx.db, ctx.user, "agent_write", {
-            "tool": "create_work_record", "entity": "work_record", "id": record.id,
-        })
-        await uow.commit()
+    )
+    record = await save_work_record(ctx.db, ctx.user, draft)
 
     where = "、".join([v for v in (section, location) if v]) or "未填写区域"
     if len(where) > 26:
