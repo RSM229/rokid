@@ -15,6 +15,128 @@
 
 ---
 
+## 0.1 最终目标与完成定义
+
+### 最终目标
+
+把当前系统改造成一个**可验证的领域模块化单体**：
+
+1. 业务动作按领域竖切，接口/应用/领域/仓储/读模型职责分离；
+2. 事务边界唯一、可见性有契约、缓存/事件有 after-commit；
+3. 数据库关联以 ID/FK 为主，字符串只做稳定业务码/展示快照；
+4. 硬编码/魔法值有单一来源，不靠全代码搜索；
+5. tools/runtime/router/front 的结构债按 slice 拆完；
+6. API/SSE/前端行为有 golden 与回归保护；
+7. 性能优化有基线、有实验、不牺牲正确性。
+
+### 完成定义（Definition of Done）
+
+只有以下全部满足，才可称为“架构改造完成”：
+
+**结构**
+
+- `cycles=0`；
+- `service_to_router=0`；
+- router 中 `select/commit/flush/with_for_update` 为 0（允许 queries 模块）；
+- service 中不再有散落 commit（仅 UoW）；
+- 关键文件达到约定拆分目标（runtime/router/agent_tools/front），且无新环；
+- 新代码符合依赖方向门禁。
+
+**事务/可见性**
+
+- 一个命令一个 UoW，commit 唯一；
+- 异常/未 commit 回滚测试通过；
+- after-commit 副作用测试通过；
+- 缓存 commit 后失效/版本 key；
+- 并发/锁/死锁/幂等测试通过；
+- API golden 不变。
+
+**数据库**
+
+- 新表符合 W9 规范（基础字段/类型/命名/FK/索引）；
+- 新增字符串绑定 = 0；
+- 目标 bounded context 完成 expand/contract 迁移；
+- orphan/FK/唯一键检查通过；
+- 双读差异在阈值内；
+- 回滚脚本可用；
+- 备份表/RTC 表等 legacy 有明确归属，不误删。
+
+**硬编码**
+
+- 业务状态/角色/权限/表单码/限制有单一来源；
+- 新增文件不得新增未登记业务字面量；
+- 一次性局部值不被过度抽象；
+- 常量模块按域组织。
+
+**测试/观测**
+
+- 全量测试基线稳定；新增失败为 0；
+- API/SSE/前端 e2e golden 通过；
+- 生产 health 200，错误率/p95 不退化；
+- 关键路径有 commit/after-commit/慢查询/SSE/setData 观测。
+
+**文档/回滚**
+
+- 每个 slice 有 ADR/验收/回滚记录；
+- 设计与实现偏差已回写；
+- 代码/测试/文档已推送 origin main。
+
+### 非目标
+
+- 不追求“文件越小越好”；
+- 不引入微服务/全面 CQRS/Event Sourcing；
+- 不一次性重写全库 schema；
+- 不为性能牺牲事务正确性；
+- 不把一次性局部值常量化。
+
+---
+
+## 0.2 串行 Loop 治理
+
+### 硬规则
+
+1. **不使用并行智能体**；需要审计时串行执行。
+2. 一轮只做一个 slice，不夹带无关重构。
+3. 每轮开始先复核上一轮证据：
+   - git HEAD 与 origin；
+   - `arch_metrics.py`；
+   - API/SSE/前端 golden；
+   - 基线失败集合；
+   - 上一轮未关闭的实验门。
+4. 证据与设计不一致时，**先停，回到设计 Loop**，不硬推。
+5. 每轮结束必须留下：
+   - 变更文件；
+   - 测试/golden 证据；
+   - metrics 对比；
+   - 回滚点；
+   - 设计偏差记录。
+6. 失败立即回退；不允许“先合并再修”。
+
+### 每轮准入
+
+- 上一轮验收通过；
+- 当前基线可复现；
+- slice 的不变量/事务边界/可见性假设已写清；
+- 回滚路径已确认。
+
+### 每轮退出
+
+- 目标测试 + 回归 + golden 通过；
+- metrics 达到 slice 门禁；
+- 生产 health 200 / 无新错误；
+- 文档与提交完成；
+- 下一轮实验门已更新。
+
+### 动态调整
+
+- 若实验推翻假设：回 D2/D3，重选方案；
+- 若基线失败增加：停止重构，先定位；
+- 若性能退化：回退该 slice，先建基线；
+- 若迁移出现数据歧义：停止切读，保留双写，先清洗；
+- 若某个域风险过高：缩小 slice，不降低验收标准。
+
+---
+
 ## 1. 设计 Loop（D0–D7）
 
 设计不是写一篇文档，而是一个可反驳的决策循环。
@@ -692,7 +814,7 @@ pages/agent/
 
 #### 当前证据（ORM 层）
 
-- 75 个模型类、1005 列；
+- 75 个模型类、889 个 ORM 列、105 个 FK、28 个 JSON 列；
 - `_id` 168、`_name` 12、`_code` 16、`_type` 23、`_json` 30、`_status` 7；
 - 10 个类无 `created_at`，41 个类无 `updated_at`；
 - 具体字符串绑定/重复：
@@ -983,7 +1105,7 @@ pages/agent/
 - 前端 7650 行/221 setData/270 方法；
 - 测试清单与基线失败；
 - 生产单库/连接池约束；
-- 数据库：75 个模型类/1005 列；`_id` 168、`_name` 12、`_code` 16、`_type` 23、`_json` 30；10 类无 `created_at`、41 类无 `updated_at`；
+- 数据库：75 个模型类/889 列/105 FK/28 JSON；`_id` 168、`_name` 12、`_code` 16、`_type` 23、`_status` 7；10 类无 `created_at`、41 类无 `updated_at`；74 类无软删字段；
 - 字符串绑定：QualityHazard 人员/企业 code、related_hazards CSV、KbChunk.source_id、WorkRecord.station_project_name、ProjectMember.role、SzcjExternalCode.record_id/field_name；
 - 硬编码样本：照片 9、候选 50、详情 16000、文本 4000/8000、页面 URL、状态/角色字符串。
 
