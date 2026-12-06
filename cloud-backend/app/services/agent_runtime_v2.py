@@ -1029,6 +1029,17 @@ async def run(
         fast_reply = _simple_reply(message)
         if fast_reply:
             if runtime_meta is not None:
+                runtime_meta["usage"] = {
+                    "prompt_tokens_total": 0,
+                    "completion_tokens_total": 0,
+                    "total_tokens_total": 0,
+                    "cached_tokens_total": 0,
+                    "cache_ratio": 0.0,
+                    "cache_reported": False,
+                    "per_step": [],
+                    "model": "",
+                    "source": "fast_path",
+                }
                 runtime_meta["run_meta"] = {
                     "steps": 0,
                     "tool_calls": 0,
