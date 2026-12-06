@@ -198,6 +198,7 @@ _SIMPLE_CHAT_KEYWORDS = (
     "生成", "整理", "导入", "附件", "照片", "表格", "规范", "条文", "打开",
     "导航", "项目", "进度", "审批", "签证", "材料", "填写", "补录", "修改", "删除",
 )
+_SIMPLE_SYSTEM_PROMPT = "你是监理工作台助手。这是简单闲聊，直接回答，不要使用工具。"
 
 
 def _is_simple_chat(
@@ -955,7 +956,16 @@ async def run(
         message=message, conversation_id=conversation_id,
         attachment_ids=list(attachment_ids or []), read_attachment_ids=set(),
     )
-    system_parts = [_system_prompt()]
+    simple_chat = _is_simple_chat(
+        message,
+        attachment_ids=list(attachment_ids or []),
+        mentions=mentions,
+        material=material,
+        prefill=prefill,
+        form_values=form_values,
+        has_history=bool(history),
+    )
+    system_parts = [_SIMPLE_SYSTEM_PROMPT] if simple_chat else [_system_prompt()]
     try:
         from app.services import agent_skills
 
@@ -1083,15 +1093,6 @@ async def run(
                     turn=turn, source_kind="system",
                 )
                 inbox.clear()
-            simple_chat = _is_simple_chat(
-                message,
-                attachment_ids=list(attachment_ids or []),
-                mentions=mentions,
-                material=material,
-                prefill=prefill,
-                form_values=form_values,
-                has_history=bool(history),
-            )
             schemas = [] if simple_chat else _available_schemas(
                 user, step=step, has_attachments=bool(attachment_ids),
             )
