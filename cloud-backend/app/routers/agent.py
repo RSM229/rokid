@@ -149,7 +149,10 @@ def _streaming_enabled() -> bool:
 
 def _sse_pack(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False, default=str)}\n\n"
+from app.routers.agent_conversations import router as agent_conversations_router
+
 router = APIRouter()
+router.include_router(agent_conversations_router)
 
 
 
@@ -4187,53 +4190,6 @@ async def agent_chat_stream(
             "Connection": "keep-alive",
         },
     )
-
-
-@router.get("/conversations")
-async def agent_conversations(
-    limit: int = 30,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-
-    scope = await agent_scope.resolve_agent_scope(db, user)
-    conversations = await agent_tools.list_conversation_summaries(
-        db, user.id, limit, project_id=scope.project_id,
-    )
-    return {"conversations": conversations, "project_id": scope.project_id}
-
-
-@router.get("/conversations/{conversation_id}")
-async def agent_conversation_detail(
-    conversation_id: str,
-    limit: int = 30,
-    before_id: int | None = None,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    scope = await agent_scope.resolve_agent_scope(db, user)
-    detail = await agent_tools.get_conversation_detail(
-        db, user.id, conversation_id.strip()[:64], project_id=scope.project_id,
-        limit=limit, before_id=before_id,
-    )
-    if not detail:
-        raise HTTPException(status_code=404, detail="会话不存在")
-    return detail
-
-
-@router.delete("/conversations/{conversation_id}")
-async def agent_conversation_delete(
-    conversation_id: str,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    scope = await agent_scope.resolve_agent_scope(db, user)
-    deleted = await agent_tools.delete_conversation(
-        db, user.id, conversation_id.strip()[:64], project_id=scope.project_id,
-    )
-    if not deleted:
-        raise HTTPException(status_code=404, detail="会话不存在")
-    return {"ok": True}
 
 
 @router.post("/undo")
