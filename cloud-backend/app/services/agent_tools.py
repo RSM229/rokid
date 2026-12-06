@@ -38,6 +38,8 @@ from app.services.agent_tools_read import (
     _query_hazards,
     _query_work_records,
 )
+# 兼容旧 facade：函数已搬到 agent_tools_read，旧调用仍从 agent_tools 导入。
+from app.services.agent_tools_read import is_form_like_doc  # noqa: F401
 from app.services.agent_conversation_store import (
     _conversation_content,
     _project_condition,
