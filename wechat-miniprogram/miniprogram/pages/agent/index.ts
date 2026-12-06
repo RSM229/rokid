@@ -834,6 +834,7 @@ Page(themed({
 
   data: {
     messages: [] as Message[],
+    messageWindowStart: 0,
     // 消息流滚动锚点：新回执追加后跟到底部（固定值只在首次渲染生效，
     // 长回执会停在开头，用户以为「后面的内容没显示」，2026-11-18 真机）。
     scrollAnchor: 'bottom',
@@ -1587,7 +1588,13 @@ Page(themed({
         text: '您好，我是广东建设智慧监理智能助手。可以询问规范流程、生成文书、管理隐患等。',
         timeText: formatMessageTime(),
       }],
+      messageWindowStart: 0,
     })
+  },
+
+  loadEarlierMessages() {
+    const start = Math.max(0, (this.data.messageWindowStart || 0) - 30)
+    this.setData({ messageWindowStart: start })
   },
 
   /** 登录后恢复当前账号最近一次会话；新对话尚未写入时保持欢迎页。 */
@@ -1657,6 +1664,7 @@ Page(themed({
       mode: 'chat',
       hazardMode: false,
       messages: visibleMessages,
+      messageWindowStart: Math.max(0, visibleMessages.length - 30),
     })
     void this.loadPendingDrafts()
     void this.restorePendingReviewPlan(detail.conversation_id)
@@ -6605,6 +6613,7 @@ Page(themed({
       mode: 'chat',
       hazardMode: false,
       messages: restoredMessages,
+      messageWindowStart: Math.max(0, restoredMessages.length - 30),
     })
     void this.loadPendingDrafts()
     void this.resumeAgentProgress()

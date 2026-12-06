@@ -47,7 +47,8 @@
         </view>
       </view>
       <block wx:else>
-        <view wx:for="{{messages}}" wx:for-index="mi" wx:key="index" class="message {{item.role}} {{item.failed ? 'failed' : ''}}" id="msg-{{mi}}"
+        <view wx:if="{{messageWindowStart > 0}}" class="history-earlier" bindtap="loadEarlierMessages">加载更早消息</view>
+        <view wx:for="{{messages}}" wx:if="{{mi >= messageWindowStart}}" wx:for-index="mi" wx:key="index" class="message {{item.role}} {{item.failed ? 'failed' : ''}}" id="msg-{{mi}}"
               data-index="{{mi}}" bindlongpress="onMessageLongPress">
           <view class="message-head">
             <text class="message-role">{{item.role === 'assistant' ? '监理智能体' : '我'}}</text>

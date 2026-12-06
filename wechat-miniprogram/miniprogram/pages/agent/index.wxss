@@ -783,3 +783,13 @@
   font-weight: 600;
   vertical-align: super;
 }
+.history-earlier {
+  padding: 18rpx 24rpx;
+  text-align: center;
+  color: #7a8b9a;
+  font-size: 24rpx;
+  background: rgba(255,255,255,0.04);
+  border-radius: 12rpx;
+  margin: 12rpx 0;
+}
+
