@@ -11,6 +11,7 @@ from typing import Any
 from app.services.agent_form_requirements import resolve_event_form
 from app.services.agent_reply_variants import missing_field_ask
 from app.services.agent_tool_base import need_more as _need_more
+from app.services.record_types import STATION
 from app.services.record_fields import project_fields
 
 
@@ -115,7 +116,7 @@ def resolve_work_record_contract(
             **({k: v for k, v in extracted.items()
                 if v and k in ("worker_count", "material_info", "qa_onsite",
                                "self_check", "slump", "test_blocks", "mechanical",
-                               "safety_onsite")} if record_type == "旁站" else {}),
+                               "safety_onsite")} if record_type == STATION else {}),
         },
         "field_sources": dict(resolved_form.get("sources") or {}),
         "form_requirements": resolved_form,

@@ -8,6 +8,7 @@ from datetime import date
 
 from app.models.parallel import ParallelInspection
 from app.services.agent_form_requirements import resolve_event_form
+from app.services.record_types import PARALLEL_INSPECTION
 from app.services.agent_reply_variants import missing_field_ask
 from app.services.agent_tool_base import ToolContext, need_more as _need_more, ok as _ok
 from app.services.audit_log import audit
@@ -27,7 +28,7 @@ async def create_parallel_inspection(
 ) -> dict:
     fields = {key: value for key, value in args.items() if value not in (None, "")}
     resolved = resolve_event_form({"evidence": []}, {
-        "record_type": "平行检验",
+        "record_type": PARALLEL_INSPECTION,
         "record_type_confirmed": True,
         "date": record_date.isoformat(),
         "section": section,
@@ -101,5 +102,5 @@ async def create_parallel_inspection(
                 "sub": parallel.part, "time": parallel.inspect_date}],
         actions=[{"type": "navigate", "label": "查看平行检验", "url": "/pages/parallel/index"}],
         undo={"tool": "create_work_record", "entity": "parallel_inspection", "id": parallel.id},
-        data={"parallel_inspection_id": parallel.id, "record_type": "平行检验"},
+        data={"parallel_inspection_id": parallel.id, "record_type": PARALLEL_INSPECTION},
     )
