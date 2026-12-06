@@ -64,3 +64,9 @@ def need_more(missing: list[str], reply: str = "",
             reply = "请补充缺失信息。"
     return {"ok": False, "reply": reply, "card": None, "cards": [], "actions": [],
             "need_more": missing, "options": {}, "undo": None, "data": {}, "citations": []}
+
+
+def cite(index: int, kind: str, title: str, *, sub: str = "", snippet: str = "",
+         target: str | None = None, ref_id: Any = None) -> dict:
+    return {"index": index, "kind": kind, "title": title, "sub": sub,
+            "snippet": snippet, "target": target, "ref_id": ref_id}
