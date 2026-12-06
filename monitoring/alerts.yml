@@ -59,6 +59,14 @@ groups:
         annotations:
           summary: "GDJL DB pool checked out > 20"
 
+      - alert: GdjlRedisDown
+        expr: max(gdjl_redis_up) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GDJL Redis ping failing"
+
       - alert: GdjlBackupStale
         expr: time() - gdjl_backup_last_success_timestamp_seconds > 90000
         for: 10m

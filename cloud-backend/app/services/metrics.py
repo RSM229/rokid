@@ -39,6 +39,14 @@ DB_POOL_CHECKED_OUT = Gauge(
     "gdjl_db_pool_checked_out", "Checked out DB connections",
     registry=METRICS_REGISTRY,
 )
+REDIS_UP = Gauge(
+    "gdjl_redis_up", "1 if Redis ping succeeds",
+    registry=METRICS_REGISTRY,
+)
+REDIS_PING_SECONDS = Gauge(
+    "gdjl_redis_ping_seconds", "Redis PING latency in seconds",
+    registry=METRICS_REGISTRY,
+)
 
 _ID_RE = re.compile(r"/\d+(?=/|$)")
 _UUID_RE = re.compile(r"/[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}(?=/|$)")
@@ -92,7 +100,9 @@ async def refresh_external_gauges() -> None:
 
     url = str(getattr(settings, "redis_url", "") or "")
     if not url:
+        REDIS_UP.set(0)
         return
+    started = time.perf_counter()
     try:
         import redis.asyncio as redis_asyncio
 
@@ -101,6 +111,9 @@ async def refresh_external_gauges() -> None:
             socket_connect_timeout=1, socket_timeout=1,
         )
         try:
+            await client.ping()
+            REDIS_UP.set(1)
+            REDIS_PING_SECONDS.set(time.perf_counter() - started)
             leader = await client.exists("gdjl:scheduler:leader")
             set_scheduler_leader(bool(leader))
             async for key in client.scan_iter(match="gdjl:model:slots:*", count=200):
@@ -112,7 +125,7 @@ async def refresh_external_gauges() -> None:
         finally:
             await client.aclose()
     except Exception:
-        pass
+        REDIS_UP.set(0)
 
 
 def timer() -> float:
