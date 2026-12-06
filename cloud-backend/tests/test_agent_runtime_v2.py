@@ -137,10 +137,13 @@ class RuntimeV2Test(unittest.TestCase):
             user, step=1, has_attachments=True)}
         no_attachments = {item["function"]["name"] for item in agent_runtime_v2._available_schemas(
             user, step=0, has_attachments=False)}
-        for names in (step0, step1, no_attachments):
+        for names in (step0, step1):
             self.assertIn("attachment_read_table", names)
-            # 破坏验证：旧的“step 0 不给 proposal / 无附件才给 proposal”已被删除。
+            # 破坏验证：旧的“step 0 不给 proposal”已被删除。
             self.assertIn("proposal_create_work_records", names)
+        # 当前契约：无附件时不下发附件工具，但 proposal 仍可见。
+        self.assertNotIn("attachment_read_table", no_attachments)
+        self.assertIn("proposal_create_work_records", no_attachments)
 
     def test_proposal_requires_sources_for_attachments(self):
         ctx = SimpleNamespace(

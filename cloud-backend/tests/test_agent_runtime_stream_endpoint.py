@@ -45,7 +45,9 @@ class RuntimeStreamEndpointTest(unittest.IsolatedAsyncioTestCase):
             response = await agent_router.agent_runtime_chat_stream(
                 SimpleNamespace(
                     message="你好", conversation_id="c-stream",
-                    attachment_ids=[], provider=None, model=None, request_id="r1",
+                    attachment_ids=[], images=[], mentions=[],
+                    material="", prefill=None, form_values={},
+                    provider=None, model=None, request_id="r1",
                 ),
                 user=SimpleNamespace(id=7),
                 db=FakeDb(),
