@@ -74,6 +74,7 @@ from app.services.work_record_normalize import (
     normalize_content,
     normalize_section_location,
 )
+from app.services.unit_of_work import UnitOfWork
 from app.services.agent_tool_base import (
     Handler,
     cite as _cite,
@@ -2031,12 +2032,13 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             conclusion=str(values.get("conclusion") or "").strip(),
             treatment=str(values.get("handling") or "").strip(),
         )
-        ctx.db.add(parallel)
-        await ctx.db.flush()
-        await _audit(ctx.db, ctx.user, "agent_write", {
-            "tool": "create_work_record", "entity": "parallel_inspection", "id": parallel.id,
-        })
-        await ctx.db.commit()
+        async with UnitOfWork(ctx.db) as uow:
+            ctx.db.add(parallel)
+            await uow.flush()
+            await _audit(ctx.db, ctx.user, "agent_write", {
+                "tool": "create_work_record", "entity": "parallel_inspection", "id": parallel.id,
+            })
+            await uow.commit()
         return _ok(
             f"已创建平行检验记录 #{parallel.id}｜{parallel.part}｜{parallel.item}",
             card={"kind": "parallel_inspection", "id": parallel.id, "title": "平行检验记录", "sub": parallel.part, "time": parallel.inspect_date},
@@ -2562,12 +2564,13 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             **({"qa_onsite": "是", "self_check": "是"} if record_type == "旁站" else {}),
         },
     )
-    ctx.db.add(record)
-    await ctx.db.flush()
-    await _audit(ctx.db, ctx.user, "agent_write", {
-        "tool": "create_work_record", "entity": "work_record", "id": record.id,
-    })
-    await ctx.db.commit()
+    async with UnitOfWork(ctx.db) as uow:
+        ctx.db.add(record)
+        await uow.flush()
+        await _audit(ctx.db, ctx.user, "agent_write", {
+            "tool": "create_work_record", "entity": "work_record", "id": record.id,
+        })
+        await uow.commit()
 
     where = "、".join([v for v in (section, location) if v]) or "未填写区域"
     if len(where) > 26:
