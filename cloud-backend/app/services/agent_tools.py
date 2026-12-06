@@ -78,6 +78,15 @@ from app.services.audit_log import audit as _audit
 from app.services.work_record_parallel import create_parallel_inspection
 from app.services.work_record_application import save_work_record
 from app.services.work_record_builder import WorkRecordDraft
+from app.services.record_types import (
+    ACCEPTANCE,
+    FORM_RECORD_TYPES,
+    INSPECTION,
+    PENDING,
+    STATION,
+    WITNESS,
+)
+
 from app.services.work_record_contract import resolve_work_record_contract
 from app.services.agent_tool_base import (
     Handler,
@@ -1102,7 +1111,7 @@ def _is_weida(record_type: str, args: dict, message: str) -> bool:
 
     if str(args.get("hazard_type") or args.get("hazard_name") or "").strip():
         return True
-    return (record_type == "巡视"
+    return (record_type == INSPECTION
             and any(k in (message or "") for k in ("危大", "危险性较大")))
 
 
@@ -1297,9 +1306,9 @@ def _norm_split_record_type(value) -> str | None:
     if canonical:
         return canonical
     alias = {
-        "巡查": "巡视", "巡视检查": "巡视",
-        "材料": "见证", "材料单据": "见证", "取样": "见证", "送检": "见证",
-        "举牌": "验收", "隐蔽": "验收",
+        "巡查": INSPECTION, "巡视检查": INSPECTION,
+        "材料": WITNESS, "材料单据": WITNESS, "取样": WITNESS, "送检": WITNESS,
+        "举牌": ACCEPTANCE, "隐蔽": ACCEPTANCE,
         "平行": "平行检验",
     }
     for k, v in alias.items():
@@ -1526,10 +1535,10 @@ def _split_watermark_fields(wms: list) -> tuple:
 
 
 _SPLIT_RECORD_DISPLAY = {
-    "巡视": "巡视检查记录",
-    "旁站": "旁站监理记录",
-    "验收": "验收记录",
-    "见证": "见证取样记录",
+    INSPECTION: "巡视检查记录",
+    STATION: "旁站监理记录",
+    ACCEPTANCE: "验收记录",
+    WITNESS: "见证取样记录",
     "平行检验": "平行检验记录",
 }
 
@@ -1573,7 +1582,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
         photos = [str(u).strip() for u in g.images if str(u).strip()]
         if not photos:
             continue
-        is_witness = (rtype == "见证")
+        is_witness = (rtype == WITNESS)
 
 
         wms = list(getattr(g, "wm", None) or [])
@@ -1586,7 +1595,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
         acc_points = None
         acc_type = ""
-        if rtype == "验收":
+        if rtype == ACCEPTANCE:
             try:
                 acc_points = split_record_confirm.acceptance_points_for([g])
             except Exception:
@@ -1604,7 +1613,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
 
 
-        _acc_ok = bool(rtype == "验收" and _acceptance_confirmed(_mk))
+        _acc_ok = bool(rtype == ACCEPTANCE and _acceptance_confirmed(_mk))
         acc_formal = ""
         if _acc_ok and acc_points:
             acc_formal = split_record_confirm.build_acceptance_content_from_points(acc_points)
@@ -1650,7 +1659,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 **({"acceptance_type": acc_type} if acc_type else {}),
 
 
-                **({"self_check_conclusion": "施工单位自检合格"} if rtype == "验收" else {}),
+                **({"self_check_conclusion": "施工单位自检合格"} if rtype == ACCEPTANCE else {}),
 
 
                 **({"supervision_conclusion": "验收合格，同意进入下道工序。"}
@@ -1659,11 +1668,11 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
 
                 **({"inspector": _inspector_name(wm_fields["persons"], _author_name)}
-                   if rtype in ("巡视", "旁站")
+                   if rtype in (INSPECTION, STATION)
                    and _inspector_name(wm_fields["persons"], _author_name) else {}),
 
 
-                **({"qa_onsite": "是", "self_check": "是"} if rtype == "旁站" else {}),
+                **({"qa_onsite": "是", "self_check": "是"} if rtype == STATION else {}),
             },
         )
 
@@ -1671,14 +1680,14 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
         start_dt = wm_fields.get("start_dt")
         if isinstance(start_dt, datetime):
-            if rtype == "旁站":
+            if rtype == STATION:
                 rec.station_start_time = start_dt
             else:
                 rec.inspection_start_time = start_dt
 
 
 
-        if rtype in ("巡视", "旁站"):
+        if rtype in (INSPECTION, STATION):
             prob = _backfill_no_issue(_mk)
             if prob and prob != str(getattr(rec, "problems", "") or "").strip():
                 rec.problems = prob[:2000]
@@ -1741,9 +1750,9 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
                 filled.add(key)
 
         parts: list[str] = []
-        if rtype in ("巡视", "旁站") and str(rec.problems or "").strip():
+        if rtype in (INSPECTION, STATION) and str(rec.problems or "").strip():
             parts.append(f"问题及处理情况：{rec.problems}")
-        if rtype == "验收":
+        if rtype == ACCEPTANCE:
             if str(cj.get("acceptance_type") or "").strip():
                 parts.append(f"验收类型：{cj['acceptance_type']}")
             if str(cj.get("acceptance_content") or "").strip():
@@ -1763,7 +1772,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
 
     _points_pending = any(
-        rtype == "验收"
+        rtype == ACCEPTANCE
         and (rec.content_json or {}).get("acceptance_points")
         and not str((rec.content_json or {}).get("acceptance_content") or "").strip()
         for rtype, rec, _ in created
@@ -1910,7 +1919,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
     if (not content and not section and not location) and (
-        raw_type not in ("验收", "待定") or not _pending_images
+        raw_type not in (ACCEPTANCE, PENDING) or not _pending_images
     ):
         return _need_more(["记录内容或施工区域"], "请说明记录内容与位置，例如「3号楼二层，钢筋绑扎，天气晴」。")
 
@@ -1952,7 +1961,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
     if (
-        record_type in ("巡视", "旁站", "验收", "见证")
+        record_type in FORM_RECORD_TYPES
         and not str(section or "").strip()
         and not str(location or "").strip()
         and not _pending_images
@@ -1978,22 +1987,22 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
 
-    if record_type == "巡视" and not str(args.get("problems") or "").strip():
+    if record_type == INSPECTION and not str(args.get("problems") or "").strip():
         hit = _backfill_no_issue(ctx.message)
         if hit:
             args["problems"] = hit
 
-    if record_type == "旁站" and not str(args.get("station_conclusion") or "").strip():
+    if record_type == STATION and not str(args.get("station_conclusion") or "").strip():
         hit = _backfill_no_issue(ctx.message)
         if hit:
             args["station_conclusion"] = hit
 
-    if record_type == "旁站" and not str(args.get("station_content") or "").strip() and content:
+    if record_type == STATION and not str(args.get("station_content") or "").strip() and content:
         args["station_content"] = content
 
 
     extracted: dict[str, str] = {}
-    if record_type == "旁站":
+    if record_type == STATION:
         from app.services import pangzhan_templates, pangzhan_extract
         process = str(args.get("station_process") or args.get("station_part") or "").strip()
         prefill = pangzhan_templates.build_prefill(process)
@@ -2059,7 +2068,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
     matched_entry = None
-    if record_type == "验收":
+    if record_type == ACCEPTANCE:
         acc_field = _acceptance_content_field()
         acc_value = _field_value(args, acc_field) if acc_field else ""
         ask_state = args.get("_acceptance_ask_state")
@@ -2218,7 +2227,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
         _ask_turn = _draft_context_version(args, orig_args)
-        if record_type == "验收" and not matched_entry:
+        if record_type == ACCEPTANCE and not matched_entry:
 
 
             reply = agent_reply_variants.acceptance_procedure_ask(_ask_turn)
@@ -2243,7 +2252,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
 
-    if record_type == "验收" and matched_entry and not write_through:
+    if record_type == ACCEPTANCE and matched_entry and not write_through:
         if stop_optional_ctx(ctx):
             orig_args.pop("_acceptance_ask_state", None)
             args.pop("_acceptance_ask_state", None)
@@ -2262,7 +2271,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
 
-    if record_type == "验收":
+    if record_type == ACCEPTANCE:
         _acc_check = _acceptance_content_field()
         if _acc_check and _is_inquiry_style_content(_field_value(args, _acc_check)):
             asked = args.get("_acceptance_asked")
@@ -2336,7 +2345,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
     inspection_start = inspection_end = None
-    if record_type == "巡视":
+    if record_type == INSPECTION:
         inspection_start, inspection_end = _parse_time_range(args.get("inspection_time"), record_date)
         start_single = _parse_time(args.get("inspection_start_time"), record_date)
         end_single = _parse_time(args.get("inspection_end_time"), record_date)
@@ -2344,7 +2353,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         inspection_end = end_single or inspection_end
 
 
-    if record_type == "验收":
+    if record_type == ACCEPTANCE:
         acc_field = _acceptance_content_field()
         if acc_field and not _field_value(args, acc_field):
             cands = _acceptance_cands_from_args(args)
@@ -2367,7 +2376,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
     if _agent_images:
 
 
-        if record_type == "见证":
+        if record_type == WITNESS:
             witness_photos = list(_agent_images)
         else:
             inspection_photos = list(_agent_images)
@@ -2415,8 +2424,8 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                if args.get("subcontract_unit") else {}),
             **({"inspector": _inspector_name(
                 [_wm_tail.get("person")], str(getattr(ctx.user, "real_name", "") or ""))}
-               if record_type in ("巡视", "旁站") else {}),
-            **({"qa_onsite": "是", "self_check": "是"} if record_type == "旁站" else {}),
+               if record_type in (INSPECTION, STATION) else {}),
+            **({"qa_onsite": "是", "self_check": "是"} if record_type == STATION else {}),
         },
     )
     record = await save_work_record(ctx.db, ctx.user, draft)
