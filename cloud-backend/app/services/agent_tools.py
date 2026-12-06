@@ -78,6 +78,7 @@ from app.services.audit_log import audit as _audit
 from app.services.unit_of_work import UnitOfWork
 from app.services.work_record_parallel import create_parallel_inspection
 from app.services.work_record_builder import WorkRecordDraft, build_work_record
+from app.services.work_record_contract import resolve_work_record_contract
 from app.services.agent_tool_base import (
     Handler,
     cite as _cite,
@@ -2298,85 +2299,24 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
 
-    from app.services.agent_form_requirements import resolve_event_form
-    project_values = project_fields(ctx.project)
-    resolved_form = resolve_event_form({"evidence": [], "system_project": project_values}, {
-        "record_type": record_type,
-        "record_type_confirmed": True,
-        "date": record_date.isoformat(),
-        "section": section,
-        "location": location,
-        "content": content,
-        "forms": [_form] if _form else [],
-        "entity_fields": project_values,
-        "fields": {_form: args} if _form else args,
-    }) if _form else None
-    contract_snapshot: dict[str, Any] = {}
-    if resolved_form:
-
-
-
-
-
-        if write_through:
-            for _k in ("missing_fields", "missing_labels", "invalid_fields", "conflicts"):
-                resolved_form[_k] = []
-        blocked = (
-            (not write_through and bool(resolved_form.get("missing_fields")))
-            or resolved_form.get("conflicts")
-            or resolved_form.get("invalid_fields")
-            or resolved_form.get("materialization_error")
-        )
-        if blocked:
-            conflict = next(iter(resolved_form.get("conflicts") or []), None)
-            if conflict:
-                candidates = list(dict.fromkeys(
-                    str(item.get("value") or "").strip()
-                    for item in conflict.get("candidates", []) if str(item.get("value") or "").strip()
-                ))
-                return _need_more(
-                    [conflict.get("label") or conflict.get("canonical")],
-                    f"{conflict.get('label') or conflict.get('canonical')}我这边读到几个不同的说法"
-                    f"（{'、'.join(candidates) if candidates else '以你说的为准'}），你说一下按哪个算就行。",
-                )
-            invalid = next(iter(resolved_form.get("invalid_fields") or []), None)
-            field = next((item for item in resolved_form.get("fields") or [] if item.get("missing") or item.get("validation_error")), None)
-            if invalid or field:
-                item = invalid or field or {}
-                label = item.get("label") or item.get("canonical") or "必填项"
-
-
-                return _need_more(
-                    [label],
-                    item.get("message") or item.get("validation_error")
-                    or agent_reply_variants.missing_field_ask(
-                        str(label), _draft_context_version(args)),
-                )
-            return _need_more(["表式字段"], str(resolved_form.get("materialization_error") or "请补全该表式字段"))
-
-        for key, value in (resolved_form.get("values") or {}).items():
-            if value not in (None, ""):
-                args[key] = value
-        contract_snapshot = {
-            "form_code": _form,
-            "form_contract_version": resolved_form.get("contract_version") or "",
-            "confirmed_fields": {
-                **(dict(resolved_form.get("values") or {})),
-
-
-
-                **({k: v for k, v in extracted.items()
-                    if v and k in ("worker_count", "material_info", "qa_onsite",
-                                   "self_check", "slump", "test_blocks", "mechanical",
-                                   "safety_onsite")} if record_type == "旁站" else {}),
-            },
-            "field_sources": dict(resolved_form.get("sources") or {}),
-            "form_requirements": resolved_form,
-        }
-
-
-
-
+    contract = resolve_work_record_contract(
+        args,
+        record_type=record_type,
+        record_date=record_date,
+        section=section,
+        location=location,
+        content=content,
+        form=_form,
+        write_through=write_through,
+        project=ctx.project,
+        extracted=extracted,
+        draft_version=_draft_context_version(args),
+    )
+    if contract.error:
+        return contract.error
+    for key, value in contract.values.items():
+        args[key] = value
+    contract_snapshot = contract.snapshot
 
     if (args.get("_require_confirmation") and not args.get("_execution_confirmed")
             and not write_through):
