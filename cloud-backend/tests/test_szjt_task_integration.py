@@ -94,9 +94,9 @@ class TaskSzjtHookPointTests(unittest.IsolatedAsyncioTestCase):
                 category="旁站监督",
                 assignee_id=inspector.id,
             )
-            with patch("app.services.permissions.member_role_codes",
+            with patch("app.services.task_service.member_role_codes",
                        return_value=["inspector"]), \
-                 patch("app.services.permissions.permissions_for_roles",
+                 patch("app.services.task_service.permissions_for_roles",
                        return_value={"task_receive", "task_assign"}), \
                  patch.object(hook, "notify_todo_assigned") as m_notify:
                 resp = await task_router.create_task(req, chief, db)
@@ -121,9 +121,9 @@ class TaskSzjtHookPointTests(unittest.IsolatedAsyncioTestCase):
             )
             # patch 内部实现（_guard 包着的那个）：快照段抛异常
             # 公共 API notify_todo_assigned 的 _guard 必须吞掉它
-            with patch("app.services.permissions.member_role_codes",
+            with patch("app.services.task_service.member_role_codes",
                        return_value=["inspector"]), \
-                 patch("app.services.permissions.permissions_for_roles",
+                 patch("app.services.task_service.permissions_for_roles",
                        return_value={"task_receive", "task_assign"}), \
                  patch.object(hook, "_notify_todo_assigned",
                               side_effect=RuntimeError("快照段崩溃")):
@@ -194,6 +194,10 @@ class TaskSzjtHookPointTests(unittest.IsolatedAsyncioTestCase):
             with patch("app.services.permissions.member_role_codes",
                        return_value=["inspector"]), \
                  patch("app.services.permissions.permissions_for_roles",
+                       return_value={"task_receive", "task_assign"}), \
+                 patch("app.services.task_service.member_role_codes",
+                       return_value=["inspector"]), \
+                 patch("app.services.task_service.permissions_for_roles",
                        return_value={"task_receive", "task_assign"}), \
                  patch.object(hook, "notify_todo_reassigned") as m_notify:
                 resp = await task_router.reassign_task(task.id, req, chief, db)
