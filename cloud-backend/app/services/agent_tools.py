@@ -4423,52 +4423,6 @@ async def _invalidate_summary_cache(user_id: Any, project_id: int | None) -> Non
         pass
 
 
-async def _get_cached_detail(user_id: Any, project_id: int | None, conversation_id: str,
-                             limit: int, before_id: int | None):
-    from app.services import metrics
-
-    client = await _summary_cache_client()
-    if client is None:
-        metrics.CACHE_EVENTS.labels("conversation_detail", "disabled").inc()
-        return None
-    scope = _summary_cache_scope(user_id, project_id)
-    try:
-        version = await client.get(f"gdjl:conv:sumver:{scope}") or "0"
-        before = int(before_id) if before_id is not None else 0
-        raw = await client.get(
-            f"gdjl:conv:detail:{scope}:{conversation_id}:{int(limit)}:{before}:{version}"
-        )
-        if raw is None:
-            metrics.CACHE_EVENTS.labels("conversation_detail", "miss").inc()
-            return None
-        data = json.loads(raw)
-        if isinstance(data, dict):
-            metrics.CACHE_EVENTS.labels("conversation_detail", "hit").inc()
-            return data
-        metrics.CACHE_EVENTS.labels("conversation_detail", "error").inc()
-        return None
-    except Exception:
-        metrics.CACHE_EVENTS.labels("conversation_detail", "error").inc()
-        return None
-
-
-async def _set_cached_detail(user_id: Any, project_id: int | None, conversation_id: str,
-                             limit: int, before_id: int | None, payload: dict[str, Any]) -> None:
-    client = await _summary_cache_client()
-    if client is None:
-        return
-    scope = _summary_cache_scope(user_id, project_id)
-    try:
-        version = await client.get(f"gdjl:conv:sumver:{scope}") or "0"
-        before = int(before_id) if before_id is not None else 0
-        await client.setex(
-            f"gdjl:conv:detail:{scope}:{conversation_id}:{int(limit)}:{before}:{version}",
-            3, json.dumps(payload, ensure_ascii=False, default=str),
-        )
-    except Exception:
-        pass
-
-
 async def list_conversation_summaries(db: AsyncSession, user_id: Any,
                                       limit: int = 30,
                                       *,
@@ -4571,9 +4525,6 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
         AgentConversationMessage.conversation_id == conversation_id,
     )
     page_size = max(1, min(int(limit), 100)) if limit else 0
-    cached = await _get_cached_detail(user_id, project_id, conversation_id, page_size, before_id)
-    if cached is not None:
-        return cached
     if page_size:
         query = select(AgentConversationMessage).where(*conditions).order_by(
             AgentConversationMessage.id.desc(),
@@ -4637,7 +4588,7 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
                     *conditions, AgentConversationMessage.id < oldest_id,
                 )
             ))
-    payload = {
+    return {
         "conversation_id": conversation_id,
         "title": str(first_user.get("text") or "新对话").replace("\n", " ")[:40],
         "message_count": total,
@@ -4646,8 +4597,6 @@ async def get_conversation_detail(db: AsyncSession, user_id: Any,
         "has_more": has_more,
         "oldest_message_id": oldest_id,
     }
-    await _set_cached_detail(user_id, project_id, conversation_id, page_size, before_id, payload)
-    return payload
 
 
 async def delete_conversation(db: AsyncSession, user_id: Any,
