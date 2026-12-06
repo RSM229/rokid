@@ -5578,8 +5578,7 @@ Page(themed({
     const remote = msg.remoteImages?.[imgIdx]
     const current = msg.images?.[imgIdx] ?? (imgIdx === 0 ? msg.image : undefined)
     if (remote && remote !== current) {
-      const updated = [...this.data.messages]
-      const m = { ...updated[mi] }
+      const m = { ...msg }
       if (imgIdx === 0 && !m.images) {
         m.image = remote
       } else {
@@ -5587,8 +5586,7 @@ Page(themed({
         imgs[imgIdx] = remote
         m.images = imgs
       }
-      updated[mi] = m
-      this.setData({ messages: updated })
+      this.patchAgentMessage(mi, () => m)
     }
   },
 
