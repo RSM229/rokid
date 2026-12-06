@@ -5,7 +5,7 @@ from sqlalchemy import String, Integer, Text, ForeignKey, DateTime, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
-from app.db import Base
+from app.models.base import Base
 
 
 class KGEntity(Base):

@@ -2,7 +2,7 @@
 from datetime import datetime, date
 from sqlalchemy import Date, String, Integer, DateTime, ForeignKey, Text, JSON, Boolean, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from app.db import Base
+from app.models.base import Base
 import enum
 
 

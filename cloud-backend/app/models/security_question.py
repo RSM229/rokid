@@ -16,7 +16,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.models.base import Base
 
 #: 单个账号可设置的密保问题上限（重置时须全部答对）
 MAX_SECURITY_QUESTIONS = 3

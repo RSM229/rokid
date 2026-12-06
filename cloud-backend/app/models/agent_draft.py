@@ -24,7 +24,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Te
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.models.base import Base
 
 # MySQL TEXT 仅 65535 字节，一次多图计划的 UTF-8 JSON 会溢出（1406 Data too long）。
 # 用 variant 而不是直接 MEDIUMTEXT：SQLite/测试库仍按 TEXT 走，避免方言编译失败。

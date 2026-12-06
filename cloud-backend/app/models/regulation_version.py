@@ -2,7 +2,7 @@
 from datetime import datetime, date
 from sqlalchemy import String, Integer, DateTime, Date, Text, Boolean
 from sqlalchemy.orm import Mapped, mapped_column
-from app.db import Base
+from app.models.base import Base
 
 
 class RegulationVersion(Base):

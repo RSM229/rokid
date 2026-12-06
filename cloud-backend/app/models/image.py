@@ -7,7 +7,7 @@
 from datetime import datetime
 from sqlalchemy import String, Integer, DateTime, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
-from app.db import Base
+from app.models.base import Base
 
 
 class ImageRecord(Base):

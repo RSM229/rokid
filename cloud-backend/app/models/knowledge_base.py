@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import delete, select, update
 from sqlalchemy.sql import func
 
-from app.db import Base
+from app.models.base import Base
 
 # 知识库成员角色（权限由高到低）
 KB_ROLES = ("owner", "admin", "editor", "viewer")

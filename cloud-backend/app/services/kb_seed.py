@@ -3,7 +3,7 @@ import logging
 
 from sqlalchemy import select
 
-from app.db import async_session
+from app.database import async_session
 from app.models.knowledge_base import KnowledgeBase
 from app.models.user import User
 

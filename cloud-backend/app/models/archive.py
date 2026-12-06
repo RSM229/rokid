@@ -10,7 +10,7 @@ from typing import Optional
 from sqlalchemy import String, Integer, DateTime, Date, ForeignKey, JSON, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
-from app.db import Base
+from app.models.base import Base
 
 
 class Archive(Base):

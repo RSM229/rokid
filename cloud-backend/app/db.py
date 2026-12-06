@@ -10,30 +10,10 @@ import logging
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy.orm import DeclarativeBase
-from app.config import settings
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.database import Base, async_session, engine
 
 logger = logging.getLogger(__name__)
-
-engine_options = {
-    "echo": settings.database_echo,
-    # SSH tunnel or MySQL may silently drop idle connections. Check a pooled
-    # connection before handing it to a request instead of failing the request.
-    "pool_pre_ping": True,
-}
-if settings.database_url.startswith("mysql+aiomysql:"):
-    engine_options["pool_recycle"] = 300
-    engine_options["pool_timeout"] = 30
-    # 6 worker × 20 = 120 < MySQL 151；避免单 worker 16 并发 Agent 撞 15 连接上限。
-    engine_options["pool_size"] = 10
-    engine_options["max_overflow"] = 10
-engine = create_async_engine(settings.database_url, **engine_options)
-async_session = async_sessionmaker(engine, expire_on_commit=False)
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 def _reconcile_missing_columns(conn: Connection, table_names=None) -> None:

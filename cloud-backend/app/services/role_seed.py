@@ -13,7 +13,7 @@ import logging
 
 from sqlalchemy import func, select
 
-from app.db import async_session
+from app.database import async_session
 from app.models.permission_catalog import ALL_PERMISSION_KEYS
 from app.models.role_permission import Role, RolePermission
 from app.models.user import (
