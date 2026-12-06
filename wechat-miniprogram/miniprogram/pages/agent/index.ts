@@ -4731,9 +4731,8 @@ Page(themed({
     const msg = this.data.messages[idx]
     if (!msg || msg.role !== 'user') return
     // 清掉失败标记后重发（直接走 send 的完整分流逻辑）
-    const messages = [...this.data.messages]
-    messages[idx] = { ...msg, failed: false }
-    this.setData({ messages, input: msg.text, canSend: true }, () => { void this.send() })
+    this.patchAgentMessage(idx, current => ({ ...current, failed: false }))
+    this.setData({ input: msg.text, canSend: true }, () => { void this.send() })
   },
 
   /** 停止生成（2026-11-19）：中止在飞的 /agent/chat 请求 */

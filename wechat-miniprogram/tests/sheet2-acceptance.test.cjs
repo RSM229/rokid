@@ -124,8 +124,8 @@ test('S2-2 失败重发：调用失败把最近一条用户消息标红，文字
 
 test('S2-2 失败重发：点重发取原文走完整 send 分流（非裸重调接口）', () => {
   assert.match(pageTs, /resendMessage\(event: WechatMiniprogram\.TouchEvent\) \{[\s\S]{0,400}void this\.send\(\)/)
-  assert.match(pageTs, /messages\[idx\] = \{ \.\.\.msg, failed: false \}/)
-  assert.match(pageTs, /this\.setData\(\{ messages, input: msg\.text, canSend: true \}/)
+  assert.match(pageTs, /patchAgentMessage\(idx, current => \(\{ \.\.\.current, failed: false \}\)\)/)
+  assert.match(pageTs, /this\.setData\(\{ input: msg\.text, canSend: true \}/)
 })
 
 test('S2-2 失败重发：模板渲染失败红标与「点击重发」入口', () => {
