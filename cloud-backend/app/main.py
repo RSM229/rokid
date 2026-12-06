@@ -18,6 +18,7 @@ from app.config import (
     get_cors_origins,
     check_production_security,
     check_critical_security,)
+from app.services import model_gateway
 from app.routers import auth, hazard, document, knowledge, ledger, watermark, simulator, local_ai
 from app.routers import work_record, task, collaboration, knowledge_graph, project
 from app.routers import media, miniprogram_auth
@@ -211,6 +212,7 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await scheduler_controller_task
         await stop_schedulers()
+        await model_gateway.close_model_gateway_http_client()
         if scheduler_client is not None:
             await scheduler_client.aclose()
         await close_db()

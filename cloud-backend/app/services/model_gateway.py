@@ -25,6 +25,31 @@ from app.services.model_config_service import (
 
 logger = logging.getLogger(__name__)
 
+_MODEL_HTTP_CLIENTS: dict[float, httpx.AsyncClient] = {}
+
+
+def _model_http_client(timeout_s: float = 300.0) -> httpx.AsyncClient:
+    """按 timeout 复用进程内连接池，避免每次调用 TLS/连接重建。"""
+    key = float(timeout_s)
+    client = _MODEL_HTTP_CLIENTS.get(key)
+    if client is None:
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(key),
+            limits=httpx.Limits(
+                max_connections=64,
+                max_keepalive_connections=32,
+                keepalive_expiry=30.0,
+            ),
+        )
+        _MODEL_HTTP_CLIENTS[key] = client
+    return client
+
+
+async def close_model_gateway_http_client() -> None:
+    for client in list(_MODEL_HTTP_CLIENTS.values()):
+        await client.aclose()
+    _MODEL_HTTP_CLIENTS.clear()
+
 
 class ModelGatewayError(RuntimeError):
     """不包含供应商响应正文及凭证的安全错误。"""
@@ -287,8 +312,7 @@ async def chat_completion(
         payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(120.0))
+    http_client = client or _model_http_client(120.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "chat/completions"),
@@ -315,9 +339,6 @@ async def chat_completion(
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
         logger.warning("LLM 供应商调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("文本模型网络调用失败，请稍后重试。") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
 
 
 def _usage_from_body(body: dict) -> dict[str, Any] | None:
@@ -391,8 +412,7 @@ async def chat_completion_message(
         payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(180.0))
+    http_client = client or _model_http_client(180.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "chat/completions"),
@@ -418,9 +438,6 @@ async def chat_completion_message(
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
         logger.warning("LLM 供应商调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("文本模型网络调用失败，请稍后重试。") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
 
 
 def _merge_tool_call_piece(fragments: dict[int, dict], piece: dict) -> None:
@@ -509,8 +526,7 @@ async def stream_chat_completion(
         payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(300.0))
+    http_client = client or _model_http_client(300.0)
     try:
         yield {"type": "config", "config": config}
         async with http_client.stream(
@@ -571,9 +587,6 @@ async def stream_chat_completion(
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
         logger.warning("LLM 流式调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("文本模型流式调用失败，请稍后重试。") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
 
 
 async def observe_image(
@@ -605,8 +618,7 @@ async def observe_image(
         "max_tokens": 512,
         "stream": False,
     }
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(90.0))
+    http_client = client or _model_http_client(90.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "chat/completions"),
@@ -633,9 +645,6 @@ async def observe_image(
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
         logger.warning("通用图片理解调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("图片理解模型网络调用失败，请稍后重试。") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
 
 
 async def detect_hazard(
@@ -656,8 +665,7 @@ async def detect_hazard(
         "input_name": str(options.get("input_name") or "image"),
     }
     files = {"file": (filename, image_bytes, "application/octet-stream")}
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(90.0))
+    http_client = client or _model_http_client(90.0)
     try:
         response = await http_client.post(
             config.base_url,
@@ -678,9 +686,6 @@ async def detect_hazard(
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         logger.warning("VLM 供应商调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("视觉模型服务调用失败") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
 
 
 async def synthesize_speech(
@@ -696,8 +701,7 @@ async def synthesize_speech(
             "CosyVoice 3.5 必须先在系统设置中填写已创建的克隆/设计音色 ID"
         )
 
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(120.0))
+    http_client = client or _model_http_client(120.0)
     try:
         if _is_aliyun(config):
             url = _aliyun_workspace_url(
@@ -783,9 +787,6 @@ async def synthesize_speech(
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
         logger.warning("TTS 供应商调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("语音合成服务调用失败") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
 
 
 async def _convert_audio_to_wav(audio: bytes) -> bytes:
@@ -1016,8 +1017,7 @@ async def transcribe_audio(
             config, audio_bytes, language=language
         )
 
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(120.0))
+    http_client = client or _model_http_client(120.0)
     try:
         response = await http_client.post(
             _join_api_path(config.base_url, "audio/transcriptions"),
@@ -1046,6 +1046,3 @@ async def transcribe_audio(
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         logger.warning("STT 供应商调用失败: %s", type(exc).__name__)
         raise ModelGatewayError("语音识别服务调用失败") from exc
-    finally:
-        if owns_client:
-            await http_client.aclose()
