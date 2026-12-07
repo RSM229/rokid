@@ -49,3 +49,7 @@ jobs:
       - name: Typecheck
         working-directory: wechat-miniprogram
         run: npm run typecheck
+
+      - name: Frontend tests
+        working-directory: wechat-miniprogram
+        run: npm test
