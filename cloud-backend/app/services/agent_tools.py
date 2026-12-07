@@ -197,9 +197,10 @@ _PAGE_ALIASES = {
     "知识库管理": "/pages/kb/index",
     "资料库管理": "/pages/kb/index",
     "规范查询": "/pages/knowledge/index",
-    "拍照识别": "/pages/capture/index",
-    "拍照": "/pages/capture/index",
-    "AI隐患识别": "/pages/capture/index?mode=hazard",
+    # capture 页已删除；拍照/隐患入口收敛到工作台（+ 面板/相机入口）。
+    "拍照识别": "/pages/agent/index",
+    "拍照": "/pages/agent/index",
+    "AI隐患识别": "/pages/agent/index",
     "我的": "/pages/mine/index",
     "省统表": "/pages/record-form/choose",
     PARALLEL_INSPECTION: "/pages/parallel/index",
@@ -2549,7 +2550,6 @@ async def _navigate(ctx: ToolContext, args: dict) -> dict:
 
 
     _NO_PROJECT_BLOCKED_PAGES = {
-        "/pages/capture/index",
         "/pages/work/index",
         "/pages/hazards/index",
         "/pages/record-form/choose",
