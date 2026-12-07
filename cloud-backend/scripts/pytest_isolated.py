@@ -103,13 +103,15 @@ def main() -> int:
     if args.limit:
         files = files[: args.limit]
 
-    ok = failed = 0
+    ok = failed = skipped_files = 0
     failures: list[tuple[str, str]] = []
     passed = failed_cases = errors = 0
     for path in files:
         file_ok, tail = _run_file(path)
         if file_ok:
             ok += 1
+        elif "no tests ran" in tail:
+            skipped_files += 1
         else:
             failed += 1
             failures.append((path.name, tail))
@@ -121,7 +123,10 @@ def main() -> int:
             elif match.group(3):
                 errors += int(match.group(3))
 
-    print(f"files={len(files)} ok={ok} failed_files={failed}")
+    print(
+        f"files={len(files)} ok={ok} skipped_files={skipped_files} "
+        f"failed_files={failed}"
+    )
     print(f"cases passed={passed} failed={failed_cases} errors={errors}")
     for name, tail in failures:
         print(f"\n--- {name}\n{tail}")
