@@ -15,13 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.models.user import User
-from app.models.visa import Visa
+from app.models.visa import Visa, VisaStatus
 from app.routers.auth import get_current_user
 
 router = APIRouter()
 
-VISA_STATUS = ("草稿", "待审批", "已批准", "已驳回")
-EDITABLE_STATUS = ("草稿", "已驳回")
+VISA_STATUS = (
+    VisaStatus.DRAFT.value, VisaStatus.PENDING.value,
+    VisaStatus.APPROVED.value, VisaStatus.REJECTED.value,
+)
+EDITABLE_STATUS = (VisaStatus.DRAFT.value, VisaStatus.REJECTED.value)
 
 
 class VisaCreate(BaseModel):
@@ -174,7 +177,7 @@ async def submit_visa(
     v = await _get_visa(db, vid, user)
     if v.status not in EDITABLE_STATUS:
         raise HTTPException(status_code=400, detail=f"当前状态（{v.status}）不允许提交")
-    v.status = "待审批"
+    v.status = VisaStatus.PENDING.value
     await db.commit()
     await db.refresh(v)
     return _serialize(v, with_detail=True)
@@ -189,11 +192,11 @@ async def review_visa(
 ):
     """审批：待审批 → 已批准/已驳回，记录审批人、日期与意见。"""
     v = await _get_visa(db, vid, user)
-    if v.status != "待审批":
+    if v.status != VisaStatus.PENDING.value:
         raise HTTPException(status_code=400, detail=f"当前状态（{v.status}）不允许审批")
     if req.action not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="action 只能为 approve 或 reject")
-    v.status = "已批准" if req.action == "approve" else "已驳回"
+    v.status = VisaStatus.APPROVED.value if req.action == "approve" else VisaStatus.REJECTED.value
     v.approver = user.real_name or user.username
     v.approve_date = date.today().isoformat()
     v.approve_opinion = req.opinion

@@ -4,6 +4,7 @@
   草稿 / 已驳回 → (submit) → 待审批 → (review) → 已批准 / 已驳回
 仅 草稿/已驳回 状态允许修改与删除。
 """
+import enum
 from datetime import datetime
 from typing import Optional
 
@@ -12,6 +13,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
 from app.models.base import Base
+
+
+class VisaStatus(str, enum.Enum):
+    """工程签证状态机。"""
+    DRAFT = "草稿"
+    PENDING = "待审批"
+    APPROVED = "已批准"
+    REJECTED = "已驳回"
 
 
 class Visa(Base):
@@ -28,7 +37,7 @@ class Visa(Base):
     reason: Mapped[str] = mapped_column(Text, default="")  # 签证原因
     content: Mapped[str] = mapped_column(Text, default="")  # 签证内容
     amount: Mapped[float] = mapped_column(Float, default=0.0)  # 金额（元）
-    status: Mapped[str] = mapped_column(String(16), default="草稿")  # 草稿/待审批/已批准/已驳回
+    status: Mapped[str] = mapped_column(String(16), default=VisaStatus.DRAFT.value)  # 草稿/待审批/已批准/已驳回
     approver: Mapped[str] = mapped_column(String(128), default="")  # 审批人
     approve_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD
     approve_opinion: Mapped[str] = mapped_column(Text, default="")  # 审批意见
