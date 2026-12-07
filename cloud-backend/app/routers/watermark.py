@@ -108,6 +108,15 @@ def _apply_watermark_to_image(
     )
 
 
+@router.get("/weather")
+async def get_weather(lat: float, lon: float) -> dict:
+    """水印相机取景天气：坐标 → Open-Meteo（无 key）/和风兜底，与正式盖章同源。
+
+    供小程序水印相机页实时显示天气（走自家域名，避免小程序侧配 open-meteo 白名单）。
+    """
+    return {"weather": await fetch_weather_auto(float(lat), float(lon))}
+
+
 @router.post("/apply")
 async def apply_watermark(
     image: UploadFile = File(...),

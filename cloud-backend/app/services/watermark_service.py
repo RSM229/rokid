@@ -119,8 +119,8 @@ def render_watermark_card(
     draw = ImageDraw.Draw(img)
     width, height = img.size
 
-    # ── 尺寸体系：以卡片宽为基准等比缩放 ──
-    card_w = max(320, min(int(width * 0.9), 1500))
+    # ── 尺寸体系：以卡片宽为基准等比缩放（卡片约占照片宽一半，固定左下角）──
+    card_w = max(280, min(int(width * 0.5), 900))
     pad = max(12, int(card_w * 0.045))
     band_h = max(70, int(card_w * 0.13))          # 底部蓝条高
     cap_h = max(24, int(band_h * 0.34))           # 头部 logo 下的小字行高
@@ -153,8 +153,8 @@ def render_watermark_card(
         rows.append((_wm_label("隐患"), hazard_flag.strip(), True))
 
     total_h = header_h + row_h * len(rows) + band_h
-    card_x = (width - card_w) // 2
-    card_y = height - total_h - max(16, int(height * 0.025))
+    card_x = max(12, int(width * 0.03))  # 左下角：左边距约 3%
+    card_y = height - total_h - max(16, int(height * 0.03))
 
     # ── 蓝色头部：完整徽标（图形+中文+英文一体）+ 项目名 ──
     draw.rectangle([card_x, card_y, card_x + card_w, card_y + header_h], fill=BLUE)
