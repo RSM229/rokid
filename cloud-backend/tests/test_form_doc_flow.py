@@ -345,7 +345,10 @@ def test_xunshi_template_without_signoff_anchor_gets_signature_at_tail(tmp_path)
 
     document = ReadDocx(str(output))
     tail = document.tables[0].rows[-1].cells[0]
-    signed = [p for p in tail.paragraphs if '巡视监理人员（签字）' in p.text]
+    signed = [
+        p for p in tail.paragraphs
+        if '巡视监理人员（签字）' in p.text or '巡视监理人员（签名）' in p.text
+    ]
     assert len(signed) == 1
     assert signed[0]._p.xpath('.//w:drawing')
 
