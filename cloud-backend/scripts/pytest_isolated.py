@@ -34,6 +34,34 @@ EXCLUDE = {
 
 SUMMARY_RE = re.compile(r"(\d+) passed|(\d+) failed|(\d+) error")
 
+# CI 门禁核心集：架构/事务/解析/golden/关键业务回归。
+CORE_FILES = (
+    "test_agent_runtime_visibility.py",
+    "test_agent_runtime_v2.py",
+    "test_agent_runtime_schema_trim.py",
+    "test_agent_runtime_text_tool_calls.py",
+    "test_agent_runtime_stream_endpoint.py",
+    "test_szjt_task_integration.py",
+    "test_szjt_todo_hook.py",
+    "test_agent_tasks.py",
+    "test_task_service_uow.py",
+    "test_rag_read_metrics.py",
+    "test_knowledge_entity_read.py",
+    "test_api_golden.py",
+    "test_api_sse_golden.py",
+    "test_agent_acceptance_contract.py",
+    "test_agent_pending_type_change.py",
+    "test_agent_split_confirm.py",
+    "test_agent_photo_card.py",
+    "test_agent_tbd_draft.py",
+    "test_agent_tools_facade.py",
+    "test_agent_request_plan.py",
+    "test_szcj_push_router.py",
+    "test_form_doc_flow.py",
+    "test_record_fields_repair.py",
+    "test_agent_write_through.py",
+)
+
 
 def _run_file(path: Path) -> tuple[bool, str]:
     env = dict(os.environ)
@@ -50,12 +78,20 @@ def _run_file(path: Path) -> tuple[bool, str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=0, help="只跑前 N 个文件（调试）")
+    parser.add_argument("--suite", choices=("all", "core"), default="all")
     args = parser.parse_args()
 
-    files = sorted(
-        p for p in (ROOT / "tests").glob("test_*.py")
-        if p.name not in EXCLUDE
-    )
+    if args.suite == "core":
+        missing = [name for name in CORE_FILES if not (ROOT / "tests" / name).exists()]
+        if missing:
+            print(f"core suite 缺文件：{missing}")
+            return 2
+        files = [ROOT / "tests" / name for name in CORE_FILES]
+    else:
+        files = sorted(
+            p for p in (ROOT / "tests").glob("test_*.py")
+            if p.name not in EXCLUDE
+        )
     if args.limit:
         files = files[: args.limit]
 

@@ -47,7 +47,7 @@ class PhotoCardExecutionTests(unittest.TestCase):
         self.assertNotIn("下方表单里添加", r.get("reply") or "")
 
     def test_without_images_keeps_upload_hint(self):
-        r, _ = run({"record_type": "待定"}, "先记成待定吧")
+        r, _ = run({"record_type": "待定", "section": "地下室"}, "先记成待定吧")
         self.assertTrue(r.get("ok") is True)
         self.assertEqual(r["data"]["photo_count"], 0)
         self.assertIn("下方表单里添加", r.get("reply") or "")

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ['DATABASE_URL'] = 'sqlite+aiosqlite:///:memory:'
+os.environ.setdefault('PDF_ALLOW_REPORTLAB_FALLBACK', '1')
 from sqlalchemy import select, text, inspect
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from fastapi import HTTPException
@@ -429,10 +430,9 @@ class RecordRepairTests(unittest.IsolatedAsyncioTestCase):
         result=await generate_aggregate_doc(self.db,self.p.id,'day','2026-10-08',supervisor=self.u,use_llm=False)
         doc=await self.db.get(Document,result['doc_id'])
         self.assertIn('同源会议数据',doc.content['meeting_section'])
-        # 73fa0ad + ab9539a：日志 docx 转换为 PDF 成功后删除中间产物并清空
-        # doc.docx_path（防 Word 下载 404），docx_url 恒为 None；PDF 产物才是
-        # 正式交付物。本机 Word COM 可用时 pdf_url 必须落盘。
-        self.assertIsNone(result['docx_url'])
+        # 2026-11-29：日报 docx 不再是中间产物，与周报/月报一样保留，
+        # 便于用户下载可编辑 Word；PDF 仍是正式交付物。
+        self.assertIsNotNone(result['docx_url'])
         self.assertTrue(result['pdf_url'])
 
     async def test_week_and_month_aggregate_render_with_period_parallel_section(self):

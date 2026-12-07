@@ -1901,7 +1901,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
     if not content and not section and not location:
         normalized_raw = _norm_record_type(raw_type)
-        allowed_empty = normalized_raw == PENDING or (
+        allowed_empty = (normalized_raw == PENDING and bool(_pending_images)) or (
             normalized_raw == ACCEPTANCE and bool(_pending_images)
         )
         if not allowed_empty:

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from io import BytesIO
 from pathlib import Path
 
@@ -365,13 +366,20 @@ def convert_docx_to_pdf(
     docx_path: str,
     pdf_path: str,
     *,
-    allow_reportlab_fallback: bool = False,
+    allow_reportlab_fallback: bool | None = None,
 ) -> None:
     """把（省统表模板渲染出的）docx 转成版式一致的 PDF。
 
+    Args:
+        allow_reportlab_fallback: True/False 显式指定；None 时读取
+            PDF_ALLOW_REPORTLAB_FALLBACK 环境变量（默认关闭）。
     Raises:
         RuntimeError: 中文字体缺失等致命错误（调用方应回退 generate_pdf）。
     """
+    if allow_reportlab_fallback is None:
+        allow_reportlab_fallback = os.getenv(
+            "PDF_ALLOW_REPORTLAB_FALLBACK", "",
+        ).strip().lower() in {"1", "true", "yes", "on"}
     # Prefer the real office renderer so nested tables, headers, page breaks and
     # pagination are identical to the Word file.  The ReportLab path below is a
     # last-resort renderer for servers without Word/LibreOffice.
