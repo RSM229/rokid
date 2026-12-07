@@ -52,6 +52,9 @@ async def undo_entity(ctx: ToolContext, entity: str, obj_id: int) -> dict:
             ctx.db, "work_record", obj_id, ctx.user.id
         )
         await ctx.db.delete(obj)
+        await audit(ctx.db, ctx.user, "agent_undo", {"tool": "undo_entity", "entity": entity, "id": obj_id})
+        await ctx.db.commit()
+        return _ok(f"已撤销刚才创建的{label}（#{obj_id}）。", data={"entity": entity, "id": obj_id})
     elif entity == "parallel_inspection":
         obj = await ctx.db.get(ParallelInspection, obj_id)
         if obj is None or obj.user_id != ctx.user.id:
