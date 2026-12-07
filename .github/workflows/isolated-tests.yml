@@ -25,6 +25,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest pytest-asyncio aiosqlite
 
+      - name: Hardcode literal gate
+        working-directory: cloud-backend
+        run: python scripts/literal_gate.py
+
       - name: Isolated core tests
         working-directory: cloud-backend
         run: python scripts/pytest_isolated.py --suite core
