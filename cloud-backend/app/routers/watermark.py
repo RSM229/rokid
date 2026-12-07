@@ -17,8 +17,11 @@ from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.db import get_db
+from app.models.user import Project
 from app.routers.auth import get_current_user
 from app.services.media_validation import assert_valid_image
 # 卡片渲染与天气获取的唯一真源在 watermark_service（与 /media/images 钩子共用）
@@ -119,7 +122,12 @@ async def apply_watermark(
     supervision_unit: str = Form(""),
     lat: Optional[float] = Form(None),
     lon: Optional[float] = Form(None),
+    # 水印预览（小程序拍照确认链路）：project_id 与正式盖章同源取项目信息；
+    # preview=True 时落盘文件带 preview_wm_ 前缀，且顺手清理 2 小时前的旧预览图
+    project_id: Optional[int] = Form(None),
+    preview: bool = Form(False),
     user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     """为图片叠加工程水印卡
 
@@ -128,6 +136,13 @@ async def apply_watermark(
     隐患标识；底部为监理单位。值缺省的字段整行跳过。
     """
     image_bytes = await _read_valid_photo(image)
+
+    # 项目信息与正式盖章（/media/images）同源：按 project_id 从库取，显式传参优先
+    if project_id is not None and (not project_name or not supervision_unit):
+        project = await db.get(Project, project_id)
+        if project is not None:
+            project_name = project_name or project.name
+            supervision_unit = supervision_unit or (project.supervision_unit or "")
 
     # 自动获取天气（Open-Meteo 优先，无需 key）
     if not weather and (lat or lon):
@@ -150,8 +165,19 @@ async def apply_watermark(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
 
-    # 保存水印图
-    img_name = f"wm_{int(time.time())}_{hashlib.md5(watermarked).hexdigest()[:8]}.jpg"
+    # 保存水印图（preview 预览图带前缀，便于批量清理）
+    if preview:
+        uploads = settings.upload_dir
+        now_ts = time.time()
+        for old in uploads.glob("preview_wm_*.jpg"):
+            try:
+                if now_ts - old.stat().st_mtime > 2 * 3600:
+                    old.unlink(missing_ok=True)
+            except OSError:
+                pass
+        img_name = f"preview_wm_{int(time.time())}_{hashlib.md5(watermarked).hexdigest()[:8]}.jpg"
+    else:
+        img_name = f"wm_{int(time.time())}_{hashlib.md5(watermarked).hexdigest()[:8]}.jpg"
     img_path = settings.upload_dir / img_name
     img_path.write_bytes(watermarked)
 

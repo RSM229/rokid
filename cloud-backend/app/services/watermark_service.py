@@ -107,7 +107,7 @@ def render_watermark_card(
 
     版式：蓝色头部（logo + 项目名）→ 白底字段行（单位工程 / 施工区域 /
     施工内容 / 监理人员 / 地点 / 拍摄时间 / 天气 / 隐患标识，值缺省的行整行
-    跳过）→ 蓝色底部（监理单位，右下角「监理通」角标）。第三方「今日水印·
+    跳过）→ 蓝色底部（监理单位，右下角不放角标）。第三方「今日水印·
     真实可验·防伪」角标属别家防伪标识，一律不仿冒。
     """
     img = Image.open(io.BytesIO(image_bytes))
@@ -202,7 +202,7 @@ def render_watermark_card(
         draw.text((value_x, y), _wm_ellipsize(draw, value, font_row, card_x + card_w - pad - value_x),
                   fill=color, font=font_row)
 
-    # ── 蓝色底部：监理单位 + 右下角品牌角标 ──
+    # ── 蓝色底部：监理单位（右下角不放任何角标）──
     draw.rectangle([card_x, body_bottom, card_x + card_w, card_y + total_h], fill=BLUE)
     sup = supervision_unit.strip()
     if sup:
@@ -211,11 +211,8 @@ def render_watermark_card(
         draw.text((card_x + pad, sup_y), sup_label, fill=WHITE, font=font_row)
         sup_x = card_x + pad + draw.textlength(sup_label, font=font_row)
         draw.text((sup_x, sup_y),
-                  _wm_ellipsize(draw, sup, font_row, card_w - (sup_x - card_x) - pad * 4.5),
+                  _wm_ellipsize(draw, sup, font_row, card_w - (sup_x - card_x) - pad * 2),
                   fill=WHITE, font=font_row)
-    brand_x = card_x + card_w - pad - draw.textlength("监理通", font=font_brand)
-    draw.text((brand_x, body_bottom + (band_h - font_brand.size * 1.2) / 2 - font_brand.size * 0.08),
-              "监理通", fill=WHITE, font=font_brand)
 
     output = io.BytesIO()
     img.save(output, format="JPEG", quality=90)

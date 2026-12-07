@@ -99,6 +99,17 @@ export function uploadImage<T>(
   return upload<T>('/media/images', filePath, 'file', fields, idempotencyKey)
 }
 
+/**
+ * 水印预览：上传压缩图到 /api/watermark/apply（preview=1，服务端落盘 2 小时清理），
+ * 返回 { watermarked_url } 供确认弹窗展示「盖章效果图」。与正式成图同一渲染源。
+ */
+export function uploadWatermarkPreview<T>(
+  filePath: string,
+  fields: UploadFields,
+): Promise<T> {
+  return upload<T>('/watermark/apply', filePath, 'image', fields)
+}
+
 export function uploadVideo<T>(
   filePath: string,
   fields: UploadFields,
