@@ -1795,7 +1795,6 @@ Page(themed({
   /** v2：所有附件统一存句柄，由 agent 自己选择读取工具 */
   async sendRuntimeAttachments(items: Attachment[], note: string) {
     const images = items.filter(i => i.kind === 'image')
-    const files = items.filter(i => i.kind === 'file')
     const requestId = newOperationId('agent-runtime')
     const conversationId = conversationIdFor(this.currentSessionId)
     const userMsg: Message = {
@@ -1807,15 +1806,10 @@ Page(themed({
     const messages = [...this.data.messages, userMsg] as Message[]
     this.setData({ input: '', attachments: [], canSend: false, messages, loading: true },
       () => this.saveCurrentSession())
-    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先看看附件里有什么', {
-      image_count: images.length, file_count: files.length,
-    })
     try {
       const ids: number[] = []
       const imageUrls: string[] = []
       for (const item of items) {
-        void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
-          `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
         const uploaded = await uploadAttachment<{ id: number; filename?: string; url?: string }>(item.path, conversationId)
         ids.push(uploaded.id)
         if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
@@ -1879,8 +1873,6 @@ Page(themed({
       }
       this.addMessage(assistant)
       runtimeAttachmentsAvailable = true
-      await this.finishAgentProgress(requestId, result.review_plan || result.proposal ? 'waiting' : 'completed',
-        result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
     } catch (error) {
       if (!this.isActiveConversation(conversationId)) return
       const statusCode = (error as { statusCode?: number }).statusCode
@@ -1905,126 +1897,6 @@ Page(themed({
    * 模型自己决定 attachment_describe/read_text/read_table/view_image，前端不做类型分流。
    * 失败才回退 legacy（旧 OCR/视觉/文档预解析）。
    */
-  async sendHandleAttachments(items: Attachment[], note: string) {
-    const images = items.filter(i => i.kind === 'image')
-    const requestId = newOperationId('agent-handle')
-    const conversationId = conversationIdFor(this.currentSessionId)
-    const userMsg: Message = {
-      role: 'user',
-      text: note || '我上传了附件，请先看看里面有什么。',
-      images: images.map(i => i.path),
-      timeText: formatMessageTime(),
-    }
-    const messages = [...this.data.messages, userMsg] as Message[]
-    this.setData({ input: '', attachments: [], canSend: false, messages, loading: true },
-      () => this.saveCurrentSession())
-    this.beginAgentProgress(requestId, messages.length - 1, '收到，我先上传附件', {
-      image_count: images.length, file_count: items.length - images.length,
-    })
-    try {
-      const ids: number[] = []
-      const imageUrls: string[] = []
-      for (const item of items) {
-        void this.reportAgentProgress(requestId, 'attachment_upload', 'running',
-          `正在上传《${item.name || '附件'}》`, { file_name: item.name || '' })
-        const uploaded = await uploadAttachment<{ id: number; url?: string }>(item.path, conversationId)
-        ids.push(uploaded.id)
-        if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
-      }
-      if (imageUrls.length) {
-        const index = this.data.messages.length - 1
-        if (this.data.messages[index]?.role === 'user') {
-          this.patchAgentMessage(index, current => ({
-            ...current, remoteImages: imageUrls.map(absoluteMediaUrl),
-          }))
-          this.saveCurrentSession()
-        }
-      }
-      const selModel = this.data.models.find(m => m.id === this.data.currentModel)
-      const requestData = {
-        message: userMsg.text,
-        request_id: requestId,
-        conversation_id: conversationId,
-        attachment_ids: ids,
-        images: imageUrls,
-        mentions: this.buildChatMentions(),
-        mode: this.data.mode,
-        provider: selModel?.provider || undefined,
-        model: selModel?.model || undefined,
-      }
-      const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
-        method: 'POST',
-        data: requestData,
-        timeout: AGENT_RUNTIME_TIMEOUT_MS,
-      })
-      // 旧 /agent/chat 是单步执行：首步只读一个附件，剩余动作以 chips/“点下面继续”返回。
-      // 自动把 chip 文案发回去，最多 4 轮，把 N 个附件读完再合并成一条回复。
-      let finalResult = result
-      let combinedReply = String(result.reply || '')
-      let shouldContinue = result.tool === 'attachment_describe' && (
-        combinedReply.includes('【附件句柄】') ||
-        combinedReply.includes('点下面继续') ||
-        Boolean(result.chips?.length)
-      )
-      for (let round = 0; round < 4 && shouldContinue; round += 1) {
-        const chipText = (finalResult.chips || []).join('、')
-        const followMessage = chipText || '请继续读取剩余附件内容，并直接回答。'
-        try {
-          void this.reportAgentProgress(requestId, 'attachment_read', 'running',
-            `继续读取附件（${round + 1}/4）`, { message: followMessage })
-          const follow = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
-            method: 'POST',
-            data: {
-              ...requestData,
-              request_id: newOperationId('agent-handle-read'),
-              message: followMessage,
-            },
-            timeout: AGENT_RUNTIME_TIMEOUT_MS,
-          })
-          if (!follow) break
-          const followReply = String(follow.reply || '').trim()
-          if (follow.tool === 'attachment_describe' && followReply.includes('【附件句柄】')) break
-          const base = combinedReply.replace(/已记下还要[\s\S]*?点下面继续：?\s*$/, '').trim()
-          if (!base || base.includes('【附件句柄】')) combinedReply = followReply
-          else if (followReply) combinedReply = `${base}\n\n${followReply}`
-          finalResult = { ...follow, reply: combinedReply }
-          shouldContinue = Boolean(follow.chips?.length) || followReply.includes('点下面继续')
-        } catch {
-          break
-        }
-      }
-      this.applyAgentReply(finalResult, messages)
-      await this.finishAgentProgress(
-        requestId,
-        finalResult.need_more?.length || finalResult.form ? 'waiting' : 'completed',
-        finalResult.need_more?.length || finalResult.form ? 'Agent 需要补充信息' : 'Agent 已读完附件并回复',
-        { tool: finalResult.tool || '', missing_fields: finalResult.need_more || [] },
-      )
-    } catch (error) {
-      const errMsg = (error as Error).message || '未知错误'
-      if (ATTACHMENT_LEGACY_FALLBACK) {
-        await this.finishAgentProgress(requestId, 'skipped', '句柄链路不可用，按开关回退旧附件链路', {
-          error: errMsg,
-        })
-        this.setData({ messages: messages.slice(0, -1), loading: false })
-        return await this.sendAttachmentsLegacy(items, note)
-      }
-      await this.finishAgentProgress(requestId, 'failed', '附件句柄链路失败，未回退 legacy', {
-        error: errMsg,
-      })
-      this.setData({ messages: messages.slice(0, -1), loading: false })
-      this.addMessage({
-        role: 'assistant',
-        text: `附件读取失败：${errMsg}。请重试；如果反复失败，把附件类型和时间发我排查。`,
-        timeText: formatMessageTime(),
-      })
-    } finally {
-      this.setData({ loading: false })
-      this.saveCurrentSession()
-      void this.loadPendingDrafts()
-    }
-  },
-
   async sendAttachmentsLegacy(items: Attachment[], note: string) {
     const images = items.filter(i => i.kind === 'image')
     const files = items.filter(i => i.kind === 'file')
