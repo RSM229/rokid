@@ -8,6 +8,7 @@ const page = [
   fs.readFileSync(path.join(root, 'index.ts'), 'utf8'),
   fs.readFileSync(path.join(root, 'text.ts'), 'utf8'),
   fs.readFileSync(path.join(root, 'mention.ts'), 'utf8'),
+  fs.readFileSync(path.join(root, 'progress-poller.ts'), 'utf8'),
 ].join('\n')
 const template = fs.readFileSync(path.join(root, 'index.wxml'), 'utf8')
 const styles = fs.readFileSync(path.join(root, 'index.wxss'), 'utf8')
@@ -403,7 +404,7 @@ test('控制台噪音治理：401 预检、404 无条件停轮询、Map 不进 d
   assert.match(page, /onLoad\(options: Record<string, string>\) \{[\s\S]{0,200}if \(!session\.getToken\(\)\) \{\s*wx\.redirectTo/)
   // 2) 404/403 不再受 activeProgressRequestId 限制，一律停止轮询（否则恢复历史会话后每 1.2s 刷屏）
   assert.match(page, /if \(statusCode === 404 \|\| statusCode === 403\) \{/)
-  assert.match(page, /if \(!isActive \|\| elapsed >= PROGRESS_404_GRACE_MS\)/)
+  assert.match(page, /if \(!isActive \|\| elapsed >= AGENT_PROGRESS_404_GRACE_MS\)/)
   // 3) 恢复轮询前先判断轮次是否新鲜，过期轮次直接标记结束
   assert.match(page, /const FRESH_MS = AGENT_PROGRESS_RESUME_FRESH_MS/)
   assert.match(page, /Date\.now\(\) - startedAt > FRESH_MS/)

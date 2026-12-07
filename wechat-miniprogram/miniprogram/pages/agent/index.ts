@@ -1,3 +1,4 @@
+import { createProgressPoller, type ProgressTraceResponse } from './progress-poller'
 import { createProgressWriter } from './progress-writer'
 import { CITE_MARK_RE, mentionDisplayName, splitMentionSegments } from './mention'
 import { conversationIdFor, historyStorageKey, sessionIdFromConversationId } from './session'
@@ -28,16 +29,8 @@ const INLINE_RECORD_TYPES = ['巡视', '验收', '见证', '旁站', '平行检�
 
 
 
-interface AgentProgressTraceResponse {
-  progress_events?: Array<Record<string, unknown>>
-  latest_progress_sequence?: number
-  status?: string
-}
-
+let progressPoller: ReturnType<typeof createProgressPoller> | null = null
 let progressWriter: ReturnType<typeof createProgressWriter> | null = null
-let progressPollTimer: number | null = null
-let progressIdlePolls = 0
-let progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
 /** runtime 附件接口可用性缓存：生产后端未部署 /agent/runtime/chat 时回退 legacy，只探测一次。 */
 let runtimeAttachmentsAvailable: boolean | null = null
 /** legacy OCR/类型分流兜底改为显式 opt-in；默认关，句柄链路失败时提示重试。 */
@@ -46,13 +39,7 @@ const ATTACHMENT_LEGACY_FALLBACK = wx.getStorageSync('gdjl_agent_attachment_lega
 let skipRestoreOnce = false
 let sessionSaveTimer: number | null = null
 let pendingSessionEntry: ChatHistory | null = null
-let activeProgressRequestId = ''
 let activeProgressMessageIndex = -1
-let activeProgressSequence = 0
-let activeProgressPollInFlight = false
-/** 进度轮询遇到 404/403 的宽限期：新建轮次的首个 GET 可能早于 POST 建追踪（竞态），
- *  追踪会在毫秒级出现，故仅在「已开始超过该时长仍 404/403」才判定失效并停轮询。 */
-const PROGRESS_404_GRACE_MS = AGENT_PROGRESS_404_GRACE_MS
 
 /** 对话时间戳：完整长格式「YYYY-MM-DD HH:mm:ss」（2026-11-03 确认）。 */
 /** 把一次处理的进度轨迹合并进最终助手回复，保持「步骤在正文前」。 */
@@ -1173,96 +1160,48 @@ Page(themed({
     })
   },
 
-  async pollAgentProgress(requestId: string) {
-    if (!requestId || activeProgressPollInFlight) return
-    activeProgressPollInFlight = true
-    try {
-      const response = await request<AgentProgressTraceResponse>(
-        `/agent/requests/${encodeURIComponent(requestId)}?after_sequence=${activeProgressSequence}&progress_only=true`,
-        { timeout: 10000 },
-      )
-      const events = (response.progress_events || [])
-        .map(progressEventView).filter((item): item is AgentProgressEventView => item !== null)
-        .sort((left, right) => left.sequence - right.sequence)
-      for (const item of events) {
-        this.upsertAgentProgressEvent(requestId, item)
-        activeProgressSequence = Math.max(activeProgressSequence, item.sequence)
-      }
-      activeProgressSequence = Math.max(activeProgressSequence, Number(response.latest_progress_sequence || 0))
-      const hasTerminalEvent = (response.progress_events || []).some(item => item.terminal === true)
-      const activeTurn = activeProgressRequestId === requestId && this.data.loading
-      if (hasTerminalEvent || (!activeTurn && response.status && response.status !== 'running')) {
-        // 思考完成：收起为一行摘要（用户仍可点标题栏回看），避免每轮都留一大块展开的思考过程。
-        this.updateAgentProgressMessage(requestId, message => ({ ...message, progressTerminal: true, progressExpanded: false }))
-        if (activeProgressRequestId === requestId) this.stopAgentProgressTimers()
-      } else if (activeProgressRequestId === requestId) {
-        if (events.length > 0) {
-          progressIdlePolls = 0
-        } else {
-          progressIdlePolls += 1
-        }
-        // 空轮询退避：3 次空后 2.4s，6 次后 3.6s，9 次后 4.8s，封顶 5s。
-        // 一旦有新事件立即回到基础间隔，避免用户等进度时被拖慢。
-        const factor = Math.min(4, Math.floor(progressIdlePolls / 3) + 1)
-        const delay = Math.min(5000, AGENT_PROGRESS_POLL_INTERVAL_MS * factor)
-        if (delay !== progressPollDelayMs) {
-          progressPollDelayMs = delay
-          if (progressPollTimer !== null) clearInterval(progressPollTimer)
-          progressPollTimer = setInterval(() => {
-            if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
-          }, delay) as unknown as number
-        }
-      }
-    } catch (error) {
-      const statusCode = (error as { statusCode?: number })?.statusCode
-      // 404=服务端无此请求追踪；403=追踪不属于当前用户。两者都意味着这条进度轮次
-      // 永远轮询不到（典型：本地/远端遗留的未终态轮次，其追踪未落库到当前后端，或已被清理）。
-      //
-      // 关键：必须**无条件**停下。之前只在 activeProgressRequestId === requestId 时才停，
-      // 而恢复历史会话时轮询的往往不是「当前活跃轮次」，于是条件不成立、定时器继续跑，
-      // 控制台就每 1.2s 刷一条 404。现在只要拿到 404/403 就停，并标记该轮次已结束。
-      if (statusCode === 404 || statusCode === 403) {
-        const startedAt = this.data.messages.find(m => m.progressRequestId === requestId)?.progressStartedAt || 0
-        const elapsed = startedAt ? Date.now() - startedAt : Number.MAX_SAFE_INTEGER
-        const isActive = activeProgressRequestId === requestId
-        // 活跃轮次给一个宽限期（服务端可能刚落库），非活跃轮次立刻收手
-        if (!isActive || elapsed >= PROGRESS_404_GRACE_MS) {
-          this.stopAgentProgressTimers()
-          this.updateAgentProgressMessage(requestId, message => ({
-            ...message,
-            progressTerminal: true,
-            progressHeadline:
-              message.progressHeadline || (statusCode === 403 ? '该轮次无权查看' : '该轮次进度记录已失效'),
-          }))
-          return
-        }
-      }
-      // 其余错误（网络抖动/超时）保持原策略：保留已收到的事件，下一轮从断点续轮询。
-    } finally {
-      activeProgressPollInFlight = false
+  ensureProgressPoller() {
+    if (progressPoller === null) {
+      progressPoller = createProgressPoller({
+        fetchTrace: (requestId, afterSequence) => request<ProgressTraceResponse>(
+          `/agent/requests/${encodeURIComponent(requestId)}?after_sequence=${afterSequence}&progress_only=true`,
+          { timeout: 10000 },
+        ),
+        onEvents: (requestId, events) => {
+          for (const item of events) this.upsertAgentProgressEvent(requestId, item)
+        },
+        onTerminal: (requestId, statusCode) => {
+          if (statusCode) {
+            this.updateAgentProgressMessage(requestId, message => ({
+              ...message,
+              progressTerminal: true,
+              progressHeadline:
+                message.progressHeadline || (statusCode === 403 ? '该轮次无权查看' : '该轮次进度记录已失效'),
+            }))
+          } else {
+            this.updateAgentProgressMessage(requestId, message => ({
+              ...message, progressTerminal: true, progressExpanded: false,
+            }))
+          }
+        },
+        startedAt: requestId =>
+          this.data.messages.find(m => m.progressRequestId === requestId)?.progressStartedAt || 0,
+        isLoading: () => this.data.loading,
+      })
     }
+    return progressPoller
+  },
+
+  async pollAgentProgress(requestId: string) {
+    await this.ensureProgressPoller().poll(requestId)
   },
 
   startAgentProgressPolling(requestId: string) {
-    this.stopAgentProgressTimers()
-    activeProgressRequestId = requestId
-    activeProgressSequence = 0
-    progressIdlePolls = 0
-    progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
-    void this.pollAgentProgress(requestId)
-    progressPollTimer = setInterval(() => {
-      if (activeProgressRequestId === requestId) void this.pollAgentProgress(requestId)
-    }, progressPollDelayMs) as unknown as number
-    // 不再每秒 setData 更新 progressElapsedSeconds：模板不直接读它，
-    // progressMetrics 只在事件/合并时计算，这个 timer 是无效主线程开销。
+    this.ensureProgressPoller().start(requestId)
   },
 
   stopAgentProgressTimers() {
-    if (progressPollTimer !== null) clearInterval(progressPollTimer)
-    progressPollTimer = null
-    progressIdlePolls = 0
-    progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
-    activeProgressPollInFlight = false
+    this.ensureProgressPoller().stop()
   },
 
   beginAgentProgress(requestId: string, messageIndex: number, title: string, detail: Record<string, unknown> = {}) {
@@ -1308,7 +1247,7 @@ Page(themed({
 
   async finishAgentProgress(requestId: string, status: 'completed' | 'failed' | 'waiting' | 'cancelled' | 'skipped', title: string, detail: Record<string, unknown> = {}) {
     await this.reportAgentProgress(requestId, 'turn_result', status, title, detail, true)
-    if (activeProgressRequestId === requestId) this.stopAgentProgressTimers()
+    if (this.ensureProgressPoller().isActive(requestId)) this.stopAgentProgressTimers()
     this.updateAgentProgressMessage(requestId, message => ({
       ...message,
       progressTerminal: true,
