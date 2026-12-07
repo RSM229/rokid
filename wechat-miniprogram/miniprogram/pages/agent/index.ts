@@ -1815,9 +1815,9 @@ Page(themed({
       const ids: number[] = []
       const imageUrls: string[] = []
       for (const item of items) {
-        // 盖章图（水印预览确认过 / 拍照）：先走 /media/images 出正式盖章成图
-        // （与预览同一渲染源），聊天展示与证据都用水印版；句柄仍照常上传给 runtime 工具链
-        if (item.kind === 'image' && (item.wantStamp === true || item.cameraCapture === true)) {
+        // 水印相机拍的图（明确 wantStamp）：先走 /media/images 出正式盖章成图，
+        // 聊天展示与证据都用水印版；句柄仍照常上传给 runtime 工具链
+        if (item.kind === 'image' && item.wantStamp === true) {
           await this.uploadEvidence(item, 'agent_workbench')
         }
         const uploaded = await uploadAttachment<{ id: number; filename?: string; url?: string }>(item.path, conversationId)
@@ -3502,7 +3502,8 @@ Page(themed({
         const uploaded = await uploadImage<UploadedImageResult>(image.path, {
           source,
           trigger_detection: false,
-          add_system_watermark: image.cameraCapture === true || image.wantStamp === true,
+          // 仅水印相机拍的图（明确 wantStamp）盖章；相册/系统相机图片不再加水印
+          add_system_watermark: image.wantStamp === true,
           ...(image.geo ? { latitude: image.geo.lat, longitude: image.geo.lon } : {}),
           ...(image.wmLocation ? { location: image.wmLocation } : {}),
           ...(image.wmFields ? {
@@ -5094,35 +5095,15 @@ Page(themed({
       mediaType: ['image'],
       sourceType: ['album'],
       camera: 'back',
-      success: async (res) => {
-        // 相册：弹窗可选盖章（眼镜照片自带水印，默认不盖）
-        let wantStamp = false
-        let geo: { lat: number; lon: number } | null = null
-        const choice = await new Promise<{ confirm: boolean; cancel?: boolean }>((resolve) =>
-          wx.showModal({
-            title: '添加工程水印卡',
-            content: '为相册照片添加项目名/时间/天气等水印？眼镜相机拍摄的照片自带水印，无需重复添加。',
-            confirmText: '添加',
-            cancelText: '不添加',
-          }).then(() => resolve({ confirm: true })).catch(() => resolve({ confirm: false })))
-        if (choice.confirm) {
-          wantStamp = true
-          geo = await this.fetchCaptureGeo()
-        }
+      success: (res) => {
+        // 相册：直接上传，不加水印（拍照才走水印相机）
         const picked: Attachment[] = (res.tempFiles || []).map((f, i) => ({
           id: `img-${Date.now()}-${i}`,
           kind: 'image',
           path: f.tempFilePath,
           name: `图片 ${i + 1}`,
           size: (f as unknown as { size?: number }).size,
-          ...(wantStamp ? { wantStamp: true } : {}),
-          ...(geo ? { geo } : {}),
         }))
-        // 单张盖章：先弹水印预览确认（相册多张逐张预览体验差，直接上传）
-        if (wantStamp && picked.length === 1) {
-          await this.startWatermarkPreview(picked[0])
-          return
-        }
         this.appendAttachments(picked)
       },
       fail: () => { /* 用户取消 */ },
