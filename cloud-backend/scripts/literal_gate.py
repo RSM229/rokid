@@ -29,6 +29,9 @@ CHECKS = {
         '"chief_supervisor"', '"deputy_chief"', '"special_supervisor"',
         '"inspector"', '"documenter"', '"witness"', '"safety_supervisor"',
     ),
+    "app/services/document_signoffs.py": (
+        '"chief_supervisor"', '"deputy_chief"', '"special_supervisor"',
+    ),
 }
 
 

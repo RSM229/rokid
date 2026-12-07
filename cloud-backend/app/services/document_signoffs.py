@@ -3,6 +3,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from app.models.document_signoff import DocumentSignoff
 from app.models.project_member import ProjectMember
+from app.models.user import UserRole
+
+SENIOR_ROLES = frozenset({
+    UserRole.CHIEF_SUPERVISOR.value, UserRole.DEPUTY_CHIEF.value,
+})
+PROFESSIONAL_ROLES = SENIOR_ROLES | {UserRole.SPECIAL_SUPERVISOR.value}
 
 SLOTS = {
     "inspector": ("检查/记录人", "bottom-left"),
@@ -119,8 +125,8 @@ async def assert_slot_authorized(db, doc, user, slot):
         ProjectMember.left_at.is_(None),
     ))).scalar_one_or_none()
     roles = ({member.role, *(member.extra_roles or [])} if member else set())
-    senior = {"chief_supervisor", "deputy_chief"}
-    professional = senior | {"special_supervisor"}
+    senior = SENIOR_ROLES
+    professional = PROFESSIONAL_ROLES
     if slot == "chief" and not roles.intersection(senior):
         raise HTTPException(403, "总监签认须由本项目总监或总监代表操作")
     if slot == "supervisor" and not roles.intersection(professional):
