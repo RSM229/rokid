@@ -528,6 +528,28 @@
     </view>
   </view>
 
+  <!-- Watermark Preview Dialog：拍照/单张盖章先看效果，确认再上传 -->
+  <view class="overlay wm-preview-overlay" wx:if="{{wmPreview}}" catchtouchmove="true">
+    <view class="overlay-mask" bindtap="cancelWmPreview"></view>
+    <view class="wm-preview-panel">
+      <view class="wm-preview-title">水印卡预览</view>
+      <view class="wm-preview-body">
+        <image wx:if="{{wmPreview.imagePath}}" class="wm-preview-img" src="{{wmPreview.imagePath}}" mode="widthFix" bindtap="previewWmImage"></image>
+        <view wx:else class="wm-preview-loading"><view class="wm-spinner"></view><text>正在生成水印效果图…</text></view>
+      </view>
+      <view class="wm-preview-hint">可修改水印字段，效果图自动刷新；点图放大查看</view>
+      <view class="wm-fields">
+        <view class="wm-field"><text class="wm-field-label">单位工程</text><input class="wm-field-input" value="{{wmPreview.unitWork}}" data-key="unitWork" bindinput="onWmFieldInput" placeholder="可留空" /></view>
+        <view class="wm-field"><text class="wm-field-label">施工区域</text><input class="wm-field-input" value="{{wmPreview.section}}" data-key="section" bindinput="onWmFieldInput" placeholder="可留空" /></view>
+        <view class="wm-field"><text class="wm-field-label">施工内容</text><input class="wm-field-input" value="{{wmPreview.content}}" data-key="content" bindinput="onWmFieldInput" placeholder="可留空" /></view>
+      </view>
+      <view class="wm-preview-actions">
+        <button class="wm-btn wm-btn-cancel" bindtap="cancelWmPreview">取消</button>
+        <button class="wm-btn wm-btn-ok" bindtap="confirmWmPreview" disabled="{{!wmPreview.imagePath}}">确认上传</button>
+      </view>
+    </view>
+  </view>
+
   <!-- Daily Log Dialog -->
   <view class="overlay" wx:if="{{showLogDialog}}" catchtouchmove="true">
     <view class="overlay-mask" bindtap="closeOverlay"></view>

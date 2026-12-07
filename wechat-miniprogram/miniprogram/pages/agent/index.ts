@@ -12,11 +12,14 @@ import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEO
 import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
-import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, friendlyServerError } from '../../services/upload'
+import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, uploadWatermarkPreview, friendlyServerError } from '../../services/upload'
 import { persistTempFile, uploadQueue } from '../../services/uploadQueue'
 import { absoluteMediaUrl, config } from '../../config'
 import { getCached, invalidateCache, invalidateByPrefix, CACHE_KEYS } from '../../services/cache'
 import { ensurePrivacy } from '../../utils/privacy'
+
+/** 水印预览弹窗字段输入的防抖定时器（单实例页，模块级即可） */
+let wmFieldTimer: ReturnType<typeof setTimeout> | null = null
 import { themed } from '../../utils/theme'
 import { withMarkdownBlocks } from '../../utils/message-markdown'
 import type { MdBlock } from '../../utils/markdown-blocks'
@@ -464,6 +467,12 @@ interface Attachment {
   ext?: string
   size?: number
   cameraCapture?: boolean
+  /** 相册照片用户选择要盖章（拍照默认 true 语义，走 cameraCapture） */
+  wantStamp?: boolean
+  /** 拍摄坐标（gcj02）：上传时传给服务端，用于水印天气自动获取 */
+  geo?: { lat: number; lon: number }
+  /** 水印卡业务字段（预览弹窗确认时带上）：单位工程 / 施工区域 / 施工内容 */
+  wmFields?: { unitWork: string; section: string; content: string }
   /** 准备阶段已上传：服务端媒体 id / 远端 url / 水印识别结果（唯一来源），下游复用，不再二次上传或 OCR */
   mediaId?: number
   remoteUrl?: string
@@ -700,6 +709,12 @@ Page(themed({
     projectList: [] as { id: number; name: string; code: string; location?: string; description?: string; construction_unit?: string; supervision_unit?: string }[],
     switchingProject: false,
     projectSummary: '',
+    /**
+     * 水印预览（拍照确认链路）：拍照/单张选盖章后先弹全屏「盖章效果图」，
+     * 确认才上传入库，取消则丢弃。imagePath 为服务端 /watermark/apply
+     * preview=1 生成的效果图（与最终成图同一渲染源，所见即所得）。
+     */
+    wmPreview: null as null | { imagePath: string; originPath: string; geo: { lat: number; lon: number } | null; cameraCapture: boolean; name: string; unitWork: string; section: string; content: string },
 
     statusBarHeight: 0,
     navBarHeight: 44,
@@ -3602,7 +3617,13 @@ Page(themed({
         const uploaded = await uploadImage<UploadedImageResult>(image.path, {
           source,
           trigger_detection: false,
-          add_system_watermark: image.cameraCapture === true,
+          add_system_watermark: image.cameraCapture === true || image.wantStamp === true,
+          ...(image.geo ? { latitude: image.geo.lat, longitude: image.geo.lon } : {}),
+          ...(image.wmFields ? {
+            unit_project: image.wmFields.unitWork,
+            section: image.wmFields.section,
+            work_content: image.wmFields.content,
+          } : {}),
         })
         image.mediaId = uploaded.id
         image.remoteUrl = uploaded.url
@@ -4128,13 +4149,15 @@ Page(themed({
           mediaType: ['image'],
           sourceType: [isCamera ? 'camera' : 'album'],
           camera: 'back',
-          success: picked => {
+          success: async picked => {
+            const geo = isCamera ? await this.fetchCaptureGeo() : null
             const attachments: Attachment[] = (picked.tempFiles || []).map((file, index) => ({
               id: `form-${Date.now()}-${index}-${Math.random()}`,
               kind: 'image', path: file.tempFilePath,
               name: isCamera ? `拍照 ${index + 1}` : `相册图片 ${index + 1}`,
               size: (file as unknown as { size?: number }).size,
               cameraCapture: isCamera,
+              ...(geo ? { geo } : {}),
             }))
             this.updateAgentForm(messageIndex, current => ({
               ...current,
@@ -5156,6 +5179,19 @@ Page(themed({
     this.pickImages(source === 'camera' ? 'camera' : 'album')
   },
 
+  /** 拍摄坐标（gcj02）：用户拒绝授权或失败返回 null，不阻塞拍照主流程。 */
+  async fetchCaptureGeo(): Promise<{ lat: number; lon: number } | null> {
+    try {
+      const allowed = await ensurePrivacy('位置信息用于为现场照片添加拍摄天气水印，')
+      if (!allowed) return null
+      const loc = await new Promise<{ latitude: number; longitude: number }>((resolve, reject) =>
+        wx.getLocation({ type: 'gcj02', success: resolve, fail: reject }))
+      return { lat: loc.latitude, lon: loc.longitude }
+    } catch {
+      return null
+    }
+  },
+
   pickImages(source: 'album' | 'camera') {
     if (!this.data.projectCreated) {
       this.guideJoinProject('拍照会生成现场工作记录')
@@ -5168,7 +5204,23 @@ Page(themed({
       mediaType: ['image'],
       sourceType: isCamera ? ['camera'] : ['album'],
       camera: 'back',
-      success: (res) => {
+      success: async (res) => {
+        // 拍照：必盖章 + 取坐标供服务端自动填天气；相册：弹窗可选盖章（眼镜照片自带水印，默认不盖）
+        let wantStamp = isCamera
+        let geo = isCamera ? await this.fetchCaptureGeo() : null
+        if (!isCamera) {
+          const choice = await new Promise<{ confirm: boolean; cancel?: boolean }>((resolve) =>
+            wx.showModal({
+              title: '添加工程水印卡',
+              content: '为相册照片添加项目名/时间/天气等水印？眼镜相机拍摄的照片自带水印，无需重复添加。',
+              confirmText: '添加',
+              cancelText: '不添加',
+            }).then(() => resolve({ confirm: true })).catch(() => resolve({ confirm: false })))
+          if (choice.confirm) {
+            wantStamp = true
+            geo = await this.fetchCaptureGeo()
+          }
+        }
         const picked: Attachment[] = (res.tempFiles || []).map((f, i) => ({
           id: `img-${Date.now()}-${i}`,
           kind: 'image',
@@ -5176,11 +5228,116 @@ Page(themed({
           name: isCamera ? `拍照 ${i + 1}` : `图片 ${i + 1}`,
           size: (f as unknown as { size?: number }).size,
           cameraCapture: isCamera,
+          ...(wantStamp && !isCamera ? { wantStamp: true } : {}),
+          ...(geo ? { geo } : {}),
         }))
+        // 单张盖章：先弹水印预览确认（拍照必走；相册多张逐张预览体验差，直接上传）
+        if (wantStamp && picked.length === 1) {
+          await this.startWatermarkPreview(picked[0])
+          return
+        }
         this.appendAttachments(picked)
       },
       fail: () => { /* 用户取消 */ },
     })
+  },
+
+  /** 拍照/单张盖章：先预填水印字段，再上传压缩图到 /watermark/apply（preview=1）拿盖章效果图 */
+  async startWatermarkPreview(att: Attachment) {
+    const geo = att.geo ?? null
+    const pre = await this.prefillWmFields()
+    this.setData({ wmPreview: { imagePath: '', originPath: att.path, geo, cameraCapture: att.cameraCapture === true, name: att.name, unitWork: pre.unitWork, section: pre.section, content: pre.content } })
+    this.regenerateWmPreview()
+  },
+
+  /** 水印字段预填：上次用值（按项目存 storage）优先；没有则取最近一条工作记录的施工区域/施工内容（单位工程记录里不落库，留空手填） */
+  async prefillWmFields(): Promise<{ unitWork: string; section: string; content: string }> {
+    const pid = this.data.currentProjectId
+    const key = pid ? `wm_fields_${pid}` : 'wm_fields'
+    try {
+      const saved = wx.getStorageSync(key) as { unitWork?: string; section?: string; content?: string } | ''
+      if (saved && typeof saved === 'object') {
+        return { unitWork: saved.unitWork || '', section: saved.section || '', content: saved.content || '' }
+      }
+    } catch (e) { /* storage 异常不阻塞 */ }
+    try {
+      const result = await request<{ records: { section?: string; work_content?: string }[] }>('/work-record/list')
+      const latest = (result.records || [])[0]
+      if (latest) return { unitWork: '', section: latest.section || '', content: latest.work_content || '' }
+    } catch (err) {
+      console.warn('[wmPreview] 最近记录预填失败：', err)
+    }
+    return { unitWork: '', section: '', content: '' }
+  },
+
+  /** 用当前弹窗字段重新生成盖章效果图（输入变化 debounce 后调用；与正式盖章同一渲染源） */
+  async regenerateWmPreview() {
+    const p = this.data.wmPreview
+    if (!p) return
+    this.setData({ 'wmPreview.imagePath': '' })
+    try {
+      // 预览用压缩图减少等待；确认后正式上传原图盖章
+      const compressed = await new Promise<string>((resolve) =>
+        wx.compressImage({ src: p.originPath, quality: 60, success: (r) => resolve(r.tempFilePath), fail: () => resolve(p.originPath) }))
+      const result = await uploadWatermarkPreview<{ watermarked_url: string }>(compressed, {
+        preview: 1,
+        ...(this.data.currentProjectId ? { project_id: this.data.currentProjectId } : {}),
+        ...(p.geo ? { lat: p.geo.lat, lon: p.geo.lon } : {}),
+        ...(p.unitWork ? { unit_work: p.unitWork } : {}),
+        ...(p.section ? { section: p.section } : {}),
+        ...(p.content ? { content: p.content } : {}),
+      })
+      // 弹窗可能已被取消或重开，确认还是当前这张再回填
+      const cur = this.data.wmPreview
+      if (cur && cur.originPath === p.originPath) {
+        this.setData({ 'wmPreview.imagePath': absoluteMediaUrl(result.watermarked_url) })
+      }
+    } catch (err) {
+      console.error('[wmPreview] 水印预览生成失败，降级直接上传：', err)
+      this.setData({ wmPreview: null })
+      this.appendAttachments([{ id: `img-${Date.now()}`, kind: 'image', path: p.originPath, name: p.name, cameraCapture: p.cameraCapture, wantStamp: true, ...(p.geo ? { geo: p.geo } : {}) }])
+      wx.showToast({ title: '预览生成失败，已直接上传', icon: 'none' })
+    }
+  },
+
+  /** 弹窗内编辑水印字段（单位工程/施工区域/施工内容），debounce 800ms 后刷新预览图 */
+  onWmFieldInput(e: WechatMiniprogram.Input) {
+    const key = (e.currentTarget.dataset.key || '') as 'unitWork' | 'section' | 'content'
+    if (!key) return
+    this.setData({ [`wmPreview.${key}`]: e.detail.value })
+    if (wmFieldTimer) clearTimeout(wmFieldTimer)
+    wmFieldTimer = setTimeout(() => { this.regenerateWmPreview() }, 800)
+  },
+
+  /** 预览确认：原图 + 盖章标记 + 坐标 + 水印字段进正式上传链路；字段按项目记住，下次直接带出 */
+  confirmWmPreview() {
+    const p = this.data.wmPreview
+    if (!p) return
+    const fields = { unitWork: (p.unitWork || '').trim(), section: (p.section || '').trim(), content: (p.content || '').trim() }
+    const pid = this.data.currentProjectId
+    try { wx.setStorageSync(pid ? `wm_fields_${pid}` : 'wm_fields', fields) } catch (e) { /* storage 异常不阻塞 */ }
+    this.setData({ wmPreview: null })
+    this.appendAttachments([{
+      id: `img-${Date.now()}`,
+      kind: 'image',
+      path: p.originPath,
+      name: p.name,
+      cameraCapture: p.cameraCapture,
+      wantStamp: true,
+      ...(p.geo ? { geo: p.geo } : {}),
+      ...(fields.unitWork || fields.section || fields.content ? { wmFields: fields } : {}),
+    }])
+  },
+
+  /** 预览取消：丢弃照片（不进聊天） */
+  cancelWmPreview() {
+    this.setData({ wmPreview: null })
+  },
+
+  /** 点预览大图看细节 */
+  previewWmImage() {
+    const url = this.data.wmPreview?.imagePath
+    if (url) wx.previewImage({ urls: [url] })
   },
 
   /** 「文件」：从微信聊天记录中选文档（pdf/doc/docx/xls/xlsx/txt/md） */

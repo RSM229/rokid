@@ -1,4 +1,10 @@
-"""水印服务 - 供工作记录等模块复用"""
+"""水印服务 - 供工作记录等模块复用
+
+2026-12-07 改版：图片水印升级为「今日水印相机」工程卡片版式（蓝头项目名 /
+白底字段行 / 蓝底监理单位），天气源 Open-Meteo（公开接口，无需 key），和风
+保留为有 key 时的备选。卡片渲染为本模块唯一真源，routers/watermark 与
+routers/media（/media/images 拍照盖章钩子）共用。
+"""
 import asyncio
 import io
 import logging
@@ -7,9 +13,15 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 import platform
+import httpx
 from PIL import Image, ImageDraw, ImageFont
 
 logger = logging.getLogger(__name__)
+
+# Open-Meteo 公开接口：无需 key
+_OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+# 水印头 logo（可选）：放 app/assets/wm_logo.png 即自动启用
+_WM_LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "wm_logo.png"
 
 
 def get_font_path(size: int = 24) -> ImageFont.FreeTypeFont:
@@ -62,6 +74,199 @@ def get_font_path(size: int = 24) -> ImageFont.FreeTypeFont:
     )
 
 
+def _wm_ellipsize(draw: ImageDraw.Draw, text: str, font, max_w: int) -> str:
+    """按像素宽度截断文本，超出补「…」。"""
+    if not text:
+        return ""
+    if draw.textlength(text, font=font) <= max_w:
+        return text
+    out = text
+    while out and draw.textlength(out + "…", font=font) > max_w:
+        out = out[:-1]
+    return (out + "…") if out else ""
+
+
+def _wm_label(label: str) -> str:
+    """标签字距：单位工程 → 单 位 工 程。"""
+    return " ".join(list(label))
+
+
+def render_watermark_card(
+    image_bytes: bytes,
+    project_name: str = "",
+    supervisor: str = "",
+    unit_project: str = "",
+    section: str = "",
+    location: str = "",
+    work_content: str = "",
+    weather: str = "",
+    hazard_flag: str = "",
+    supervision_unit: str = "",
+) -> bytes:
+    """在图片上叠加工程水印卡（复刻「今日水印相机」版式）。
+
+    版式：蓝色头部（logo + 项目名）→ 白底字段行（单位工程 / 施工区域 /
+    施工内容 / 监理人员 / 地点 / 拍摄时间 / 天气 / 隐患标识，值缺省的行整行
+    跳过）→ 蓝色底部（监理单位，右下角不放角标）。第三方「今日水印·
+    真实可验·防伪」角标属别家防伪标识，一律不仿冒。
+    """
+    img = Image.open(io.BytesIO(image_bytes))
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    width, height = img.size
+
+    # ── 尺寸体系：以卡片宽为基准等比缩放 ──
+    card_w = max(320, min(int(width * 0.9), 1500))
+    pad = max(12, int(card_w * 0.045))
+    band_h = max(70, int(card_w * 0.13))          # 底部蓝条高
+    cap_h = max(24, int(band_h * 0.34))           # 头部 logo 下的小字行高
+    header_h = band_h + cap_h                     # 头部比底部高一截（logo + 小字）
+    row_h = max(52, int(card_w * 0.095))          # 字段行高
+    font_title = get_font_path(max(20, int(band_h * 0.40)))
+    font_row = get_font_path(max(16, int(row_h * 0.42)))
+    font_brand = get_font_path(max(14, int(band_h * 0.28)))
+    font_cap = get_font_path(max(12, int(band_h * 0.20)))
+
+    BLUE = (17, 84, 158)
+    WHITE = (255, 255, 255)
+    BLACK = (25, 25, 25)
+
+    # ── 组装字段行：值缺省整行跳过 ──
+    now = datetime.now().strftime("%Y.%m.%d %H:%M")
+    rows: list = []  # (label, value, danger)
+    for label, value in (
+        ("单位工程", unit_project),
+        ("施工区域", section),
+        ("施工内容", work_content),
+        ("监理人员", supervisor),
+        ("地点", location),
+        ("拍摄时间", now),
+        ("天气", weather),
+    ):
+        if str(value or "").strip():
+            rows.append((_wm_label(label), str(value).strip(), False))
+    if hazard_flag.strip():
+        rows.append((_wm_label("隐患"), hazard_flag.strip(), True))
+
+    total_h = header_h + row_h * len(rows) + band_h
+    card_x = (width - card_w) // 2
+    card_y = height - total_h - max(16, int(height * 0.025))
+
+    # ── 蓝色头部：logo（有图贴图，无图用白底徽标）+ 项目名；logo 下方一行小字 ──
+    draw.rectangle([card_x, card_y, card_x + card_w, card_y + header_h], fill=BLUE)
+    title = project_name.strip() or "工程现场记录"
+    badge_h = int(band_h * 0.62)
+    badge_y = card_y + (band_h - badge_h) // 2
+    badge_w = int(badge_h * 2.6)
+    if _WM_LOGO_PATH.exists():
+        try:
+            logo = Image.open(_WM_LOGO_PATH).convert("RGBA")
+            logo_w, logo_h = logo.size
+            scale = min(badge_w / logo_w, badge_h / logo_h)
+            logo = logo.resize((max(1, int(logo_w * scale)), max(1, int(logo_h * scale))))
+            draw.rectangle([card_x + pad, badge_y, card_x + pad + badge_w, badge_y + badge_h], fill=WHITE)
+            img.paste(logo, (card_x + pad + (badge_w - logo.size[0]) // 2,
+                             badge_y + (badge_h - logo.size[1]) // 2), logo)
+            draw = ImageDraw.Draw(img)  # paste 后重建 Draw
+        except Exception:
+            draw.text((card_x + pad, badge_y + (badge_h - font_brand.size * 1.15) / 2),
+                      "监理通", fill=BLUE, font=font_brand)
+    else:
+        draw.rectangle([card_x + pad, badge_y, card_x + pad + badge_w, badge_y + badge_h], fill=WHITE)
+        draw.text((card_x + pad + (badge_w - draw.textlength("监理通", font=font_brand)) / 2,
+                   badge_y + (badge_h - font_brand.size * 1.15) / 2),
+                  "监理通", fill=BLUE, font=font_brand)
+    # logo 下的小字（白字，与徽标左对齐，超宽则与徽标同宽截断）
+    cap_y = card_y + band_h + (cap_h - font_cap.size * 1.15) / 2 - font_cap.size * 0.08
+    cap = _wm_ellipsize(draw, "广东建设监理", font_cap, badge_w + pad)
+    draw.text((card_x + pad, cap_y), cap, fill=WHITE, font=font_cap)
+    title_x = card_x + pad + badge_w + pad * 0.8
+    draw.text(
+        (title_x, card_y + (band_h - font_title.size * 1.2) / 2 - font_title.size * 0.1),
+        _wm_ellipsize(draw, title, font_title, card_w - (title_x - card_x) - pad),
+        fill=WHITE, font=font_title,
+    )
+
+    # ── 白底字段区 ──
+    body_top = card_y + header_h
+    body_bottom = body_top + row_h * len(rows)
+    draw.rectangle([card_x, body_top, card_x + card_w, body_bottom], fill=WHITE)
+
+    label_w = max((draw.textlength(r[0], font=font_row) for r in rows), default=0)
+    value_x = card_x + pad + label_w + pad * 0.7
+    for i, (label, value, danger) in enumerate(rows):
+        y = body_top + i * row_h + (row_h - font_row.size * 1.15) / 2 - font_row.size * 0.08
+        color = (200, 40, 40) if danger else BLACK
+        draw.text((card_x + pad, y), label, fill=BLACK, font=font_row)
+        draw.text((value_x, y), _wm_ellipsize(draw, value, font_row, card_x + card_w - pad - value_x),
+                  fill=color, font=font_row)
+
+    # ── 蓝色底部：监理单位（右下角不放任何角标）──
+    draw.rectangle([card_x, body_bottom, card_x + card_w, card_y + total_h], fill=BLUE)
+    sup = supervision_unit.strip()
+    if sup:
+        sup_label = _wm_label("监理单位") + "："
+        sup_y = body_bottom + (band_h - font_row.size * 1.2) / 2 - font_row.size * 0.08
+        draw.text((card_x + pad, sup_y), sup_label, fill=WHITE, font=font_row)
+        sup_x = card_x + pad + draw.textlength(sup_label, font=font_row)
+        draw.text((sup_x, sup_y),
+                  _wm_ellipsize(draw, sup, font_row, card_w - (sup_x - card_x) - pad * 2),
+                  fill=WHITE, font=font_row)
+
+    output = io.BytesIO()
+    img.save(output, format="JPEG", quality=90)
+    return output.getvalue()
+
+
+async def fetch_weather_auto(lat: float, lon: float) -> str:
+    """当前天气：Open-Meteo 优先（无需 key）；配置了和风 key 再兜底一次。
+
+    返回「多云 30℃」样式；取不到返回空串（水印该行整行跳过）。
+    """
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                _OPEN_METEO_URL,
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "current": "weather_code,temperature_2m",
+                    "timezone": "Asia/Shanghai",
+                },
+            )
+            resp.raise_for_status()
+            cur = resp.json().get("current") or {}
+            from app.services.weather import weather_label
+            text = weather_label(cur.get("weather_code"))
+            temp = cur.get("temperature_2m")
+            parts = [p for p in (
+                text,
+                f"{round(float(temp))}℃" if temp not in (None, "") else "",
+            ) if p]
+            if parts:
+                return " ".join(parts)
+    except Exception as exc:
+        logger.info("Open-Meteo 天气获取失败，尝试和风兜底：%s", type(exc).__name__)
+    # 和风兜底（配置了 key 才尝试）
+    from app.config import settings
+    if not settings.weather_api_key:
+        return ""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                settings.weather_api_url,
+                params={"location": f"{lon},{lat}", "key": settings.weather_api_key},
+            )
+            resp.raise_for_status()
+            now = resp.json().get("now") or {}
+            text = now.get("text", "")
+            temp = now.get("temp", "")
+            return " ".join(p for p in (text, f"{temp}℃" if temp else "") if p)
+    except Exception:
+        return ""
+
+
 async def apply_watermark_to_image(
     image_data: bytes,
     project_name: str = "",
@@ -72,54 +277,21 @@ async def apply_watermark_to_image(
     work_content: str = "",
     weather: str = "",
     hazard_flag: str = "",
+    supervision_unit: str = "",
 ) -> bytes:
-    """为图片添加监理水印（左下角）
-
-    水印内容：工程名称、单位工程（简称）、施工区域、施工内容、拍摄时间、天气
-    """
-    img = Image.open(io.BytesIO(image_data))
-    if img.mode != "RGB":
-        img = img.convert("RGB")
-
-    draw = ImageDraw.Draw(img)
-    width, height = img.size
-
-    font_size = max(16, min(width, height) // 25)
-    font = get_font_path(font_size)
-
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    lines = [
-        f"工程名称：{project_name}" if project_name else "",
-        f"监理人员：{supervisor}" if supervisor else "",
-        f"单位工程：{unit_project}" if unit_project else "",
-        f"施工区域：{section}" if section else "",
-        f"位置：{location}" if location else "",
-        f"施工内容：{work_content}" if work_content else "",
-        f"拍摄时间：{now}",
-        f"天气：{weather}" if weather else "",
-    ]
-    if hazard_flag:
-        lines.append(f"隐患：{hazard_flag}")
-    lines = [l for l in lines if l]
-
-    line_height = font_size + 6
-    padding = 10
-    bg_width = max(draw.textlength(l, font=font) for l in lines) + padding * 2 if lines else 200
-    bg_height = len(lines) * line_height + padding * 2
-
-    # 左下角半透明背景
-    overlay = Image.new("RGBA", (int(bg_width), int(bg_height)), (0, 0, 0, 128))
-    img.paste(overlay, (padding, height - int(bg_height) - padding), overlay)
-
-    # 绘制文字（白色）
-    y = height - int(bg_height) - padding + padding
-    for line in lines:
-        draw.text((padding * 2, y), line, fill=(255, 255, 255), font=font)
-        y += line_height
-
-    output = io.BytesIO()
-    img.save(output, format="JPEG", quality=90)
-    return output.getvalue()
+    """为图片添加工程水印卡（版式见 render_watermark_card）。"""
+    return render_watermark_card(
+        image_bytes=image_data,
+        project_name=project_name,
+        supervisor=supervisor,
+        unit_project=unit_project,
+        section=section,
+        location=location,
+        work_content=work_content,
+        weather=weather,
+        hazard_flag=hazard_flag,
+        supervision_unit=supervision_unit,
+    )
 
 
 # ===== 视频水印 =====
