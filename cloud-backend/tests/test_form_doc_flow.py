@@ -320,7 +320,7 @@ def test_xunshi_template_without_signoff_anchor_gets_signature_at_tail(tmp_path)
 
     production_kb = (
         Path(__file__).resolve().parents[2]
-        / 'rokid_glass' / 'rokid_glass' / '知识库'
+        / '知识库'
     )
     template = production_kb / '省统表word版' / '16巡视记录.docx'
     assert template.exists(), f'缺少生产巡视模板：{template}'
