@@ -99,7 +99,7 @@ class RegisterRequest(BaseModel):
     real_name: str = Field(min_length=1, max_length=64)
     phone: str = Field(min_length=11, max_length=20)  # 必填：手机号注册
     sms_code: str = Field(min_length=4, max_length=8)  # 必填：短信验证码
-    role: str = Field(default="inspector")  # 主岗占位（项目岗位由加入项目决定）
+    role: str = Field(default=UserRole.INSPECTOR.value)  # 主岗占位（项目岗位由加入项目决定）
     company_name: str | None = Field(default=None, max_length=100)
 
 
@@ -1438,7 +1438,7 @@ async def join_project_by_invite(
     project_id = result.get("project_id")
     if not project_id:
         raise HTTPException(status_code=400, detail="该邀请码不是项目邀请码")
-    role = result.get("role") or "inspector"
+    role = result.get("role") or UserRole.INSPECTOR.value
 
     # 排他岗位基数校验（总监每项目 1 名）
     from app.services.project_member_rules import assert_exclusive_ok as _assert_exclusive_ok
@@ -1495,7 +1495,7 @@ JOIN_REQUEST_STATUSES = ("pending", "approved", "rejected")
 class CreateJoinRequestRequest(BaseModel):
     project_id: int
     # 申请时由用户自选期望岗位；公司级角色不能作为项目岗位申请。
-    role: str = Field(default="inspector", max_length=32)
+    role: str = Field(default=UserRole.INSPECTOR.value, max_length=32)
     message: str | None = Field(default=None, max_length=256)
 
 
@@ -1845,7 +1845,7 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
         username=username,
         password_hash=hash_password(req.password),
         real_name=req.real_name.strip(),
-        role=req.role or "inspector",   # 主岗占位（项目岗位由加入项目决定）
+        role=req.role or UserRole.INSPECTOR.value,   # 主岗占位（项目岗位由加入项目决定）
         phone=phone,
         company_name=req.company_name,
         project_id=None,
@@ -2945,15 +2945,15 @@ _ROLE_BY_TEXT.pop("", None)
 _ROLE_BY_TEXT.update({
     "super_admin": "super_admin", "admin": "admin",
     "超级管理员": "super_admin", "管理员": "admin",
-    "总监": "chief_supervisor", "总监理工程师": "chief_supervisor",
-    "总监代表": "deputy_chief", "总代": "deputy_chief",
-    "专监": "special_supervisor", "专业监理": "special_supervisor",
-    "专业监理工程师": "special_supervisor",
-    "监理员": "inspector", "监理": "inspector",
-    "资料": "documenter", "资料员": "documenter",
-    "见证": "witness", "见证员": "witness", "见证取样员": "witness",
-    "安全": "safety_supervisor", "安全员": "safety_supervisor",
-    "安全监理员": "safety_supervisor",
+    "总监": UserRole.CHIEF_SUPERVISOR.value, "总监理工程师": UserRole.CHIEF_SUPERVISOR.value,
+    "总监代表": UserRole.DEPUTY_CHIEF.value, "总代": UserRole.DEPUTY_CHIEF.value,
+    "专监": UserRole.SPECIAL_SUPERVISOR.value, "专业监理": UserRole.SPECIAL_SUPERVISOR.value,
+    "专业监理工程师": UserRole.SPECIAL_SUPERVISOR.value,
+    "监理员": UserRole.INSPECTOR.value, "监理": UserRole.INSPECTOR.value,
+    "资料": UserRole.DOCUMENTER.value, "资料员": UserRole.DOCUMENTER.value,
+    "见证": UserRole.WITNESS.value, "见证员": UserRole.WITNESS.value, "见证取样员": UserRole.WITNESS.value,
+    "安全": UserRole.SAFETY_SUPERVISOR.value, "安全员": UserRole.SAFETY_SUPERVISOR.value,
+    "安全监理员": UserRole.SAFETY_SUPERVISOR.value,
 })
 del _role_item
 

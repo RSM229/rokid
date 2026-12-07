@@ -25,6 +25,10 @@ CHECKS = {
         '"草稿"', '"进行中"', '"已提交"', '"已审批"', '"已驳回"', '"已归档"',
     ),
     "app/routers/visa.py": ('"草稿"', '"待审批"', '"已批准"', '"已驳回"'),
+    "app/routers/auth.py": (
+        '"chief_supervisor"', '"deputy_chief"', '"special_supervisor"',
+        '"inspector"', '"documenter"', '"witness"', '"safety_supervisor"',
+    ),
 }
 
 

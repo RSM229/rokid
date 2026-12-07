@@ -65,6 +65,9 @@ CORE_FILES = (
     "test_agent_hazards.py",
     "test_hazard_rectification_agent.py",
     "test_visa_status.py",
+    "test_auth_tokens.py",
+    "test_permissions.py",
+    "test_files_auth.py",
 )
 
 
