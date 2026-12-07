@@ -4,7 +4,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = path.join(__dirname, '../miniprogram/pages/agent')
-const page = fs.readFileSync(path.join(root, 'index.ts'), 'utf8')
+const page = [
+  fs.readFileSync(path.join(root, 'index.ts'), 'utf8'),
+  fs.readFileSync(path.join(__dirname, '../miniprogram/services/agent-progress.ts'), 'utf8'),
+].join('\n')
 const template = fs.readFileSync(path.join(root, 'index.wxml'), 'utf8')
 const styles = fs.readFileSync(path.join(root, 'index.wxss'), 'utf8')
 
