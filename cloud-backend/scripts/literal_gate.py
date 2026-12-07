@@ -21,6 +21,9 @@ CHECKS = {
     ),
     "app/services/agent_tools_hazards.py": ('"status": "草稿"',),
     "app/services/agent_tools_provform.py": ('"status": "草稿"',),
+    "app/services/szcj_field_converters.py": (
+        '"草稿"', '"进行中"', '"已提交"', '"已审批"', '"已驳回"', '"已归档"',
+    ),
 }
 
 

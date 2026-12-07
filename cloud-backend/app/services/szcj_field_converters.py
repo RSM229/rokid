@@ -16,6 +16,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 
 from app.config import settings
+from app.models.work_record import WorkRecordStatus
 from app.services.szjt_sso_client import derive_user_code
 
 
@@ -90,12 +91,12 @@ def fmt_datetime_ms(value: Any) -> str:
 
 # 1-草稿 2-已提交 3-已锁定（006/007 数值复用，语义见各 mapper 注释）
 STATUS_MAP: dict[str, int] = {
-    "草稿": 1,
-    "进行中": 1,
-    "已提交": 2,
-    "已审批": 2,
-    "已驳回": 2,
-    "已归档": 3,
+    WorkRecordStatus.DRAFT.value: 1,
+    WorkRecordStatus.IN_PROGRESS.value: 1,
+    WorkRecordStatus.SUBMITTED.value: 2,
+    WorkRecordStatus.APPROVED.value: 2,
+    WorkRecordStatus.REJECTED.value: 2,
+    WorkRecordStatus.ARCHIVED.value: 3,
 }
 DEFAULT_STATUS = 1  # 未知状态一律按草稿，不冒充已提交
 
