@@ -1,3 +1,4 @@
+import { CITE_MARK_RE, mentionDisplayName, splitMentionSegments } from './mention'
 import { conversationIdFor, historyStorageKey, sessionIdFromConversationId } from './session'
 import { citeToSuperscript, escapeRe, formatMessageTime, normalizeCiteArtifacts } from './text'
 import { getAgentAudio } from './audio'
@@ -539,59 +540,6 @@ const MENTION_TOKEN_RE = /@\[资料库(?:检索)?\s[^\]]*\]/g
 
 /** AI 回答里的来源角标：后端 agent.py 的提示词要求「用到材料就在句末标 [[编号]]」，
  *  前端原本没有对应渲染，于是 [[1]] 原样露在气泡里。这里切成独立片段渲染成角标。 */
-const CITE_MARK_RE = /\[\[(\d{1,3})\]\]/g
-
-/** 引用 token 的「显示名」：用户要求气泡与输入框里都只显示名字，
- *  去掉 @[ ] 外壳（例：@[资料库 监理日志] → 监理日志）。 */
-export function mentionDisplayName(token: string): string {
-  const inner = token.replace(/^@\[资料库(?:检索)?\s*/, '').replace(/\]$/, '')
-  return inner.trim()
-}
-
-/** 把消息文本切成「普通文字 / 引用」片段，供气泡渲染。
- *  mention 片段只保留显示名（value），原始 token 另存一份供点击定位。
- *
- *  mentions：发送时随消息存下的引用快照。
- *  输入框现在只写「@名字」（没有 @[ ] 外壳），所以必须靠名字反查，
- *  否则用户消息里的引用名只能当普通文字显示（用户反馈"气泡也是纯文本"）。
- *
- *  来源角标 [[n]] 不再切成独立片段，而是在文本里就地换成上标字符（¹）。
- *  原因：角标一旦是独立元素（哪怕 display:inline），只要它两侧的文本带换行，
- *  它就会掉到下一行，出现「角标独占一行 / 角标跑到行首」等一堆排版问题。
- *  换成字符后它与正文同属一个文本节点，物理上不可能被拆行。
- */
-function splitMentionSegments(
-  rawText: string,
-  mentions?: AtMention[],
-): Array<{ kind: 'text' | 'mention'; value: string; token?: string }> {
-  // 先做拆行归一，再把 [[n]] 换成上标字符（就地替换，不产生新节点）
-  const text = normalizeCiteArtifacts(rawText).replace(/\[\[(\d{1,3})\]\]/g, (_m, d) => citeToSuperscript(d))
-  const segments: Array<{ kind: 'text' | 'mention'; value: string; token?: string }> = []
-  const names = (mentions || [])
-    .map(m => m.name)
-    .filter(n => Boolean(n && n.trim()))
-    .sort((a, b) => b.length - a.length)
-  const alternatives = ['@\\[资料库(?:检索)?\\s[^\\]]*\\]']
-  if (names.length) alternatives.push(`@?(?:${names.map(escapeRe).join('|')})`)
-  const re = new RegExp(alternatives.join('|'), 'g')
-  let cursor = 0
-  for (const match of text.matchAll(re)) {
-    const start = match.index ?? 0
-    if (start > cursor) segments.push({ kind: 'text', value: text.slice(cursor, start) })
-    const raw = match[0]
-    if (raw.startsWith('@[')) {
-      segments.push({ kind: 'mention', value: mentionDisplayName(raw), token: raw })
-    } else {
-      // 纯名字（可能带一个 @ 前缀）：去掉 @ 后作为显示名
-      const name = raw.replace(/^@/, '')
-      segments.push({ kind: 'mention', value: name, token: `@[资料库 ${name}]` })
-    }
-    cursor = start + raw.length
-  }
-  if (cursor < text.length) segments.push({ kind: 'text', value: text.slice(cursor) })
-  return segments
-}
-
 /** 给消息补上分段快照；既不含引用也不含来源角标时不写字段（保持老渲染路径）。 */
 function withMentionSegments(msg: Message): Message {
   if (!msg.text) return msg

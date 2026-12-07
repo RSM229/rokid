@@ -7,6 +7,7 @@ const root = path.join(__dirname, '../miniprogram/pages/agent')
 const page = [
   fs.readFileSync(path.join(root, 'index.ts'), 'utf8'),
   fs.readFileSync(path.join(root, 'text.ts'), 'utf8'),
+  fs.readFileSync(path.join(root, 'mention.ts'), 'utf8'),
 ].join('\n')
 const template = fs.readFileSync(path.join(root, 'index.wxml'), 'utf8')
 const styles = fs.readFileSync(path.join(root, 'index.wxss'), 'utf8')
@@ -105,7 +106,7 @@ test('气泡里引用渲染成蓝色名字，来源角标用上标字符', () =>
   // 独立元素在带换行的文本里必然会被挤到下一行。
   assert.match(page, /const SUPERSCRIPT_DIGITS = \['⁰', '¹', '²'/)
   assert.match(page, /function citeToSuperscript\(num: string\): string \{/)
-  assert.match(page, /replace\(\/\\\[\\\[\(\\d\{1,3\}\)\\\]\\\]\/g, \(_m, d\) => citeToSuperscript\(d\)\)/)
+  assert.match(page, /replace\(CITE_MARK_RE, \(_m, d: string\) =>\s*citeToSuperscript\(d\)/)
   // 渲染：引用名蓝色可点
   assert.match(template, /class="bubble-mention" data-token="\{\{seg\.token\}\}"/)
   assert.match(template, /catchtap="onBubbleMentionTap"/)
