@@ -55,6 +55,7 @@ CORE_FILES = (
     "test_agent_photo_card.py",
     "test_agent_tbd_draft.py",
     "test_agent_tools_facade.py",
+    "test_agent_undo.py",
     "test_agent_request_plan.py",
     "test_szcj_push_router.py",
     "test_form_doc_flow.py",
