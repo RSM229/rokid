@@ -1,3 +1,4 @@
+import { createProgressWriter } from './progress-writer'
 import { CITE_MARK_RE, mentionDisplayName, splitMentionSegments } from './mention'
 import { conversationIdFor, historyStorageKey, sessionIdFromConversationId } from './session'
 import { citeToSuperscript, escapeRe, formatMessageTime, normalizeCiteArtifacts } from './text'
@@ -33,6 +34,7 @@ interface AgentProgressTraceResponse {
   status?: string
 }
 
+let progressWriter: ReturnType<typeof createProgressWriter> | null = null
 let progressPollTimer: number | null = null
 let progressIdlePolls = 0
 let progressPollDelayMs = AGENT_PROGRESS_POLL_INTERVAL_MS
@@ -42,23 +44,8 @@ let runtimeAttachmentsAvailable: boolean | null = null
 const ATTACHMENT_LEGACY_FALLBACK = wx.getStorageSync('gdjl_agent_attachment_legacy_fallback') === '1'
 /** 用户主动「新建对话」后，页面重建时不要自动把上一次会话拉回来（2026-11-27 实测）。 */
 let skipRestoreOnce = false
-let progressWriteQueue: Promise<void> = Promise.resolve()
 let sessionSaveTimer: number | null = null
 let pendingSessionEntry: ChatHistory | null = null
-interface PendingProgressWrite {
-  requestId: string
-  payload: {
-    event_id: string
-    stage: string
-    status: AgentProgressEventView['status']
-    title: string
-    detail: Record<string, unknown>
-    terminal: boolean
-  }
-  resolve: () => void
-}
-let pendingProgressWrites: PendingProgressWrite[] = []
-let progressBatchTimer: number | null = null
 let activeProgressRequestId = ''
 let activeProgressMessageIndex = -1
 let activeProgressSequence = 0
@@ -1143,44 +1130,27 @@ Page(themed({
     })
   },
 
-  async flushAgentProgressWrites() {
-    if (progressBatchTimer !== null) {
-      clearTimeout(progressBatchTimer)
-      progressBatchTimer = null
-    }
-    const pending = pendingProgressWrites
-    pendingProgressWrites = []
-    if (!pending.length) return
-    const groups = new Map<string, PendingProgressWrite[]>()
-    for (const item of pending) {
-      const list = groups.get(item.requestId) || []
-      list.push(item)
-      groups.set(item.requestId, list)
-    }
-    const write = progressWriteQueue.catch(() => undefined).then(async () => {
-      for (const [requestId, items] of groups) {
-        try {
+  ensureProgressWriter() {
+    if (progressWriter === null) {
+      progressWriter = createProgressWriter({
+        sendBatch: async (requestId, events) => {
           const response = await request<{ events?: Array<Record<string, unknown>> }>(
             `/agent/requests/${encodeURIComponent(requestId)}/progress/batch`,
-            {
-              method: 'POST',
-              data: { events: items.map(item => item.payload) },
-              timeout: 10000,
-            },
+            { method: 'POST', data: { events }, timeout: 10000 },
           )
-          for (const raw of response.events || []) {
-            const persisted = progressEventView(raw)
-            if (persisted) this.upsertAgentProgressEvent(requestId, persisted)
-          }
-        } catch {
-          // 与单条写入一致：进度持久化失败不影响本轮业务结果。
-        } finally {
-          for (const item of items) item.resolve()
-        }
-      }
-    })
-    progressWriteQueue = write.then(() => undefined, () => undefined)
-    await write.catch(() => undefined)
+          return response.events || []
+        },
+        onPersisted: (requestId, raw) => {
+          const persisted = progressEventView(raw)
+          if (persisted) this.upsertAgentProgressEvent(requestId, persisted)
+        },
+      })
+    }
+    return progressWriter
+  },
+
+  async flushAgentProgressWrites() {
+    await this.ensureProgressWriter().flush()
   },
 
   async reportAgentProgress(
@@ -1198,22 +1168,9 @@ Page(themed({
       event_id: eventId, sequence: 0, status, title, detail, created_at: createdAt,
     })
     if (local) this.upsertAgentProgressEvent(requestId, local)
-    const flushed = new Promise<void>(resolve => {
-      pendingProgressWrites.push({
-        requestId,
-        payload: { event_id: eventId, stage, status, title, detail, terminal },
-        resolve,
-      })
+    await this.ensureProgressWriter().report(requestId, {
+      event_id: eventId, stage, status, title, detail, terminal,
     })
-    if (terminal) {
-      await this.flushAgentProgressWrites()
-    } else if (progressBatchTimer === null) {
-      progressBatchTimer = setTimeout(() => {
-        progressBatchTimer = null
-        void this.flushAgentProgressWrites()
-      }, 60) as unknown as number
-    }
-    await flushed
   },
 
   async pollAgentProgress(requestId: string) {
