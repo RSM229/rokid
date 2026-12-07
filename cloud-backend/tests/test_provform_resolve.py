@@ -142,9 +142,13 @@ class ResolveProvformFormCodeTests(unittest.TestCase):
         错的是任何写死的数字。
         """
         import app.services.agent_tools as m
+        import app.services.agent_tools_provform as provform
         from pathlib import Path
 
-        src = (Path(m.__file__)).read_text(encoding="utf-8")
+        src = "\n".join((
+            Path(m.__file__).read_text(encoding="utf-8"),
+            Path(provform.__file__).read_text(encoding="utf-8"),
+        ))
         code_lines = [ln for ln in src.splitlines() if not ln.strip().startswith("#")]
         hardcoded = [ln.strip() for ln in code_lines if "等 11 类" in ln or "等 10 类" in ln]
         self.assertEqual(
