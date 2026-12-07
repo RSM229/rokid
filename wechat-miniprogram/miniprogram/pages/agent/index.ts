@@ -1,3 +1,4 @@
+import { conversationIdFor, historyStorageKey, sessionIdFromConversationId } from './session'
 import { citeToSuperscript, escapeRe, formatMessageTime, normalizeCiteArtifacts } from './text'
 import { getAgentAudio } from './audio'
 import { request, abortableRequest } from '../../services/request'
@@ -461,10 +462,6 @@ interface RemoteConversationDetail extends RemoteConversationSummary {
   oldest_message_id?: number | null
 }
 
-function conversationIdFor(sessionId: number): string {
-  return sessionId ? `wx-${sessionId}` : ''
-}
-
 /** 服务端 upload_image（/media/images）返回的水印识别结果 */
 interface ServerWatermark {
   available?: boolean
@@ -498,18 +495,6 @@ interface Attachment {
   serverWatermark?: ServerWatermark
   captureTime?: string
   captureTimeSource?: string
-}
-
-const LEGACY_HISTORY_KEY = `gdjl_${config.storageScope}_chat_history`
-
-function historyStorageKey(userId?: number): string {
-  return `${LEGACY_HISTORY_KEY}_${userId || 'anonymous'}`
-}
-
-function sessionIdFromConversationId(conversationId: string): number {
-  const match = /(\d+)$/.exec(conversationId || '')
-  const parsed = match ? Number(match[1]) : 0
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Date.now()
 }
 
 // 🔴 2026-10-26（方案①）：原前端关键词指令表 COMMAND_ROUTES / matchCommand / handleCommand 已删除。
