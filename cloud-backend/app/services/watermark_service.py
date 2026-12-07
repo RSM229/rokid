@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 _OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 # 水印头 logo（可选）：放 app/assets/wm_logo.png 即自动启用
 _WM_LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "wm_logo.png"
+# 完整徽标（GC 图形 + 广东建设监理 + 英文小字，按设计图合成的竖排白底版）：
+# 存在时优先于 wm_logo.png 使用，logo 下方不再另画小字行
+_WM_LOGO_FULL_PATH = Path(__file__).resolve().parents[1] / "assets" / "wm_logo_full.png"
 
 
 def get_font_path(size: int = 24) -> ImageFont.FreeTypeFont:
@@ -105,7 +108,7 @@ def render_watermark_card(
 ) -> bytes:
     """在图片上叠加工程水印卡（复刻「今日水印相机」版式）。
 
-    版式：蓝色头部（logo + 项目名）→ 白底字段行（单位工程 / 施工区域 /
+    版式：蓝色头部（完整徽标「GC 图形+广东建设监理+英文」+ 项目名）→ 白底字段行（单位工程 / 施工区域 /
     施工内容 / 监理人员 / 地点 / 拍摄时间 / 天气 / 隐患标识，值缺省的行整行
     跳过）→ 蓝色底部（监理单位，右下角不放角标）。第三方「今日水印·
     真实可验·防伪」角标属别家防伪标识，一律不仿冒。
@@ -153,37 +156,57 @@ def render_watermark_card(
     card_x = (width - card_w) // 2
     card_y = height - total_h - max(16, int(height * 0.025))
 
-    # ── 蓝色头部：logo（有图贴图，无图用白底徽标）+ 项目名；logo 下方一行小字 ──
+    # ── 蓝色头部：完整徽标（图形+中文+英文一体）+ 项目名 ──
     draw.rectangle([card_x, card_y, card_x + card_w, card_y + header_h], fill=BLUE)
     title = project_name.strip() or "工程现场记录"
-    badge_h = int(band_h * 0.62)
-    badge_y = card_y + (band_h - badge_h) // 2
-    badge_w = int(badge_h * 2.6)
-    if _WM_LOGO_PATH.exists():
+    full_logo = None
+    if _WM_LOGO_FULL_PATH.exists():
         try:
-            logo = Image.open(_WM_LOGO_PATH).convert("RGBA")
-            logo_w, logo_h = logo.size
-            scale = min(badge_w / logo_w, badge_h / logo_h)
-            logo = logo.resize((max(1, int(logo_w * scale)), max(1, int(logo_h * scale))))
-            draw.rectangle([card_x + pad, badge_y, card_x + pad + badge_w, badge_y + badge_h], fill=WHITE)
-            img.paste(logo, (card_x + pad + (badge_w - logo.size[0]) // 2,
-                             badge_y + (badge_h - logo.size[1]) // 2), logo)
-            draw = ImageDraw.Draw(img)  # paste 后重建 Draw
+            full_logo = Image.open(_WM_LOGO_FULL_PATH).convert("RGB")
         except Exception:
-            draw.text((card_x + pad, badge_y + (badge_h - font_brand.size * 1.15) / 2),
-                      "监理通", fill=BLUE, font=font_brand)
-    else:
+            full_logo = None
+    if full_logo is not None:
+        # 完整徽标路径：白底徽标块按原图比例整体缩放，占满头部高度，无小字行
+        badge_h = header_h - max(8, int(band_h * 0.14))
+        badge_y = card_y + (header_h - badge_h) // 2
+        lw, lh = full_logo.size
+        badge_w = max(1, int(badge_h * lw / lh))
+        logo = full_logo.resize((badge_w, badge_h))
         draw.rectangle([card_x + pad, badge_y, card_x + pad + badge_w, badge_y + badge_h], fill=WHITE)
-        draw.text((card_x + pad + (badge_w - draw.textlength("监理通", font=font_brand)) / 2,
-                   badge_y + (badge_h - font_brand.size * 1.15) / 2),
-                  "监理通", fill=BLUE, font=font_brand)
-    # logo 下的小字（白字，与徽标左对齐，超宽则与徽标同宽截断）
-    cap_y = card_y + band_h + (cap_h - font_cap.size * 1.15) / 2 - font_cap.size * 0.08
-    cap = _wm_ellipsize(draw, "广东建设监理", font_cap, badge_w + pad)
-    draw.text((card_x + pad, cap_y), cap, fill=WHITE, font=font_cap)
+        img.paste(logo, (card_x + pad, badge_y))
+        draw = ImageDraw.Draw(img)  # paste 后重建 Draw
+        title_y = card_y + (header_h - font_title.size * 1.2) / 2 - font_title.size * 0.1
+    else:
+        # 兜底路径：仅有图形 logo（或无图），徽标块 + 下方白字小字
+        badge_h = int(band_h * 0.62)
+        badge_y = card_y + (band_h - badge_h) // 2
+        badge_w = int(badge_h * 2.6)
+        if _WM_LOGO_PATH.exists():
+            try:
+                logo = Image.open(_WM_LOGO_PATH).convert("RGBA")
+                logo_w, logo_h = logo.size
+                scale = min(badge_w / logo_w, badge_h / logo_h)
+                logo = logo.resize((max(1, int(logo_w * scale)), max(1, int(logo_h * scale))))
+                draw.rectangle([card_x + pad, badge_y, card_x + pad + badge_w, badge_y + badge_h], fill=WHITE)
+                img.paste(logo, (card_x + pad + (badge_w - logo.size[0]) // 2,
+                                 badge_y + (badge_h - logo.size[1]) // 2), logo)
+                draw = ImageDraw.Draw(img)  # paste 后重建 Draw
+            except Exception:
+                draw.text((card_x + pad, badge_y + (badge_h - font_brand.size * 1.15) / 2),
+                          "监理通", fill=BLUE, font=font_brand)
+        else:
+            draw.rectangle([card_x + pad, badge_y, card_x + pad + badge_w, badge_y + badge_h], fill=WHITE)
+            draw.text((card_x + pad + (badge_w - draw.textlength("监理通", font=font_brand)) / 2,
+                       badge_y + (badge_h - font_brand.size * 1.15) / 2),
+                      "监理通", fill=BLUE, font=font_brand)
+        # logo 下的小字（白字，与徽标左对齐，超宽则与徽标同宽截断）
+        cap_y = card_y + band_h + (cap_h - font_cap.size * 1.15) / 2 - font_cap.size * 0.08
+        cap = _wm_ellipsize(draw, "广东建设监理", font_cap, badge_w + pad)
+        draw.text((card_x + pad, cap_y), cap, fill=WHITE, font=font_cap)
+        title_y = card_y + (band_h - font_title.size * 1.2) / 2 - font_title.size * 0.1
     title_x = card_x + pad + badge_w + pad * 0.8
     draw.text(
-        (title_x, card_y + (band_h - font_title.size * 1.2) / 2 - font_title.size * 0.1),
+        (title_x, title_y),
         _wm_ellipsize(draw, title, font_title, card_w - (title_x - card_x) - pad),
         fill=WHITE, font=font_title,
     )
