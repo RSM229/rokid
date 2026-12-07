@@ -1401,6 +1401,15 @@ Page(themed({
     this.setData({ messageWindowStart: start, scrollAnchor: `msg-${start}` })
   },
 
+  /** 按 conversationId 找本地缓存消息（只用于补未完成 progress，不用本地图片覆盖服务端）。 */
+  localSessionMessages(conversationId: string): Message[] {
+    if (!conversationId) return []
+    const storageKey = historyStorageKey(session.getUser()?.user_id)
+    const list = (wx.getStorageSync(storageKey) || []) as ChatHistory[]
+    const entry = list.find(item => item.conversationId === conversationId)
+    return entry?.messages || []
+  },
+
   /** 登录后恢复当前账号最近一次会话；新对话尚未写入时保持欢迎页。 */
   async restoreLatestConversation(expectedSessionId: number) {
     try {
@@ -1415,7 +1424,7 @@ Page(themed({
       if (this.currentSessionId !== expectedSessionId || this.data.messages.some(message => message.role === 'user')) {
         return
       }
-      this.applyConversationDetail(detail)
+      this.applyConversationDetail(detail, this.localSessionMessages(latest.conversation_id))
     } catch {
       // 网络不可用时保留本地欢迎页，历史入口仍会回退到本地缓存。
     }
@@ -1437,7 +1446,7 @@ Page(themed({
     }
   },
 
-  applyConversationDetail(detail: RemoteConversationDetail) {
+  applyConversationDetail(detail: RemoteConversationDetail, localMessages: Message[] = []) {
     const messages = (detail.messages || [])
       .map(message => this.historyMessageFromRemote(message))
     for (let index = 0; index < (detail.messages || []).length; index += 1) {
@@ -1461,6 +1470,28 @@ Page(themed({
     }
     const visibleMessages = messages.filter(message =>
       Boolean(message.text || message.images?.length || message.cards?.length || message.agentForm))
+    this.stopAgentProgressTimers()
+    // 服务端还没有本轮终态 assistant 消息时，把本地未完成的 progress 占位补回来，
+    // 否则切走再回来会看到「只有用户消息、助手进度消失」，无法继续等/继续问。
+    const localProgress = [...localMessages].reverse().find(message =>
+      message.role === 'assistant' && message.progressRequestId && !message.progressTerminal)
+    if (localProgress?.progressRequestId
+        && !visibleMessages.some(message =>
+          message.progressRequestId === localProgress.progressRequestId)) {
+      visibleMessages.push({
+        role: 'assistant',
+        text: '',
+        cards: [],
+        actions: [],
+        progressRequestId: localProgress.progressRequestId,
+        progressEvents: localProgress.progressEvents || [],
+        progressExpanded: false,
+        progressStartedAt: localProgress.progressStartedAt || Date.now(),
+        progressTerminal: false,
+        progressHeadline: localProgress.progressHeadline || '继续处理中',
+        progressMetrics: progressMetricsText(localProgress),
+      })
+    }
     if (!visibleMessages.length) return
     this.currentSessionId = sessionIdFromConversationId(detail.conversation_id)
     this.setData({
@@ -1735,6 +1766,11 @@ Page(themed({
     this.handleLlmChat(text, userMsg)
   },
 
+  /** 异步响应回来时确认仍在同一会话；切换会话后不能把旧结果写进新会话。 */
+  isActiveConversation(conversationId: string): boolean {
+    return Boolean(conversationId) && conversationIdFor(this.currentSessionId) === conversationId
+  },
+
   /** 附件入口：runtime（可用时）→ 句柄链路（模型自选附件工具）→ legacy（仅兜底）。 */
   async sendAttachments(items: Attachment[], note: string) {
     // 统一入口：runtime 是唯一附件链路；不再回退旧 /agent/chat。
@@ -1746,6 +1782,7 @@ Page(themed({
     const images = items.filter(i => i.kind === 'image')
     const files = items.filter(i => i.kind === 'file')
     const requestId = newOperationId('agent-runtime')
+    const conversationId = conversationIdFor(this.currentSessionId)
     const userMsg: Message = {
       role: 'user',
       text: note || '我上传了附件，请先看看里面有什么。',
@@ -1759,7 +1796,6 @@ Page(themed({
       image_count: images.length, file_count: files.length,
     })
     try {
-      const conversationId = conversationIdFor(this.currentSessionId)
       const ids: number[] = []
       const imageUrls: string[] = []
       for (const item of items) {
@@ -1769,6 +1805,7 @@ Page(themed({
         ids.push(uploaded.id)
         if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
       }
+      if (!this.isActiveConversation(conversationId)) return
       if (imageUrls.length) {
         const index = this.data.messages.length - 1
         if (this.data.messages[index]?.role === 'user') {
@@ -1792,6 +1829,7 @@ Page(themed({
         },
         timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
+      if (!this.isActiveConversation(conversationId)) return
       const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url).map(a => ({ label: a.label, command: navigateCommand(a.url) }))
@@ -1829,6 +1867,7 @@ Page(themed({
       await this.finishAgentProgress(requestId, result.review_plan || result.proposal ? 'waiting' : 'completed',
         result.review_plan ? '已生成待确认整理计划' : '处理完成', {})
     } catch (error) {
+      if (!this.isActiveConversation(conversationId)) return
       const statusCode = (error as { statusCode?: number }).statusCode
       this.addMessage({
         role: 'assistant',
@@ -1838,9 +1877,11 @@ Page(themed({
         timeText: formatMessageTime(),
       })
     } finally {
-      this.setData({ loading: false })
-      this.saveCurrentSession()
-      void this.loadPendingDrafts()
+      if (this.isActiveConversation(conversationId)) {
+        this.setData({ loading: false })
+        this.saveCurrentSession()
+        void this.loadPendingDrafts()
+      }
     }
   },
 
@@ -4331,13 +4372,14 @@ Page(themed({
    */
   async handleLlmChat(text: string, userMsg: Message) {
     const requestId = newOperationId('agent-chat')
+    const conversationId = conversationIdFor(this.currentSessionId)
     const messages = [...this.data.messages, userMsg] as Message[]
     this.setData({
       [`messages[${messages.length - 1}]`]: withMentionSegments(userMsg),
       loading: true,
     } as Record<string, unknown>, () => {
       this.beginAgentProgress(requestId, messages.length - 1, '收到，我先理解你的需求', {
-        text_excerpt: text.slice(0, 700), conversation_id: conversationIdFor(this.currentSessionId),
+        text_excerpt: text.slice(0, 700), conversation_id: conversationId,
       })
     })
 
@@ -4357,7 +4399,7 @@ Page(themed({
         // 只发名字的话历史回看时没有任何引用标记可识别，蓝色名字就退化成 @xxx。
         message: userMsg.text,
         request_id: requestId,
-        conversation_id: conversationIdFor(this.currentSessionId),
+        conversation_id: conversationId,
         history,
         mode: this.data.mode,
         // @ 资料库引用：后端据此把检索限定在选中范围内（文件夹=整棵子树）
@@ -4370,6 +4412,7 @@ Page(themed({
     this.activeChatAbort = abort
     try {
       const result = await promise
+      if (!this.isActiveConversation(conversationId)) return
       this.applyAgentReply(result, this.data.messages)
       await this.finishAgentProgress(
         requestId,
@@ -4380,6 +4423,7 @@ Page(themed({
         { tool: result.tool || '', model: result.model || '', missing_fields: result.need_more || [] },
       )
     } catch (error) {
+      if (!this.isActiveConversation(conversationId)) return
       const errMsg = (error as Error).message || ''
       const aborted = /abort/i.test(errMsg)
       if (aborted && this.chatAborted) {
@@ -4403,8 +4447,10 @@ Page(themed({
     } finally {
       this.chatAborted = false
       this.activeChatAbort = null
-      this.setData({ loading: false })
-      void this.loadPendingDrafts()
+      if (this.isActiveConversation(conversationId)) {
+        this.setData({ loading: false })
+        void this.loadPendingDrafts()
+      }
     }
   },
 
@@ -6378,7 +6424,7 @@ Page(themed({
         const detail = await request<RemoteConversationDetail>(
           `/agent/conversations/${encodeURIComponent(item.conversationId)}?limit=12`,
         )
-        this.applyConversationDetail(detail)
+        this.applyConversationDetail(detail, item.messages)
         return
       } catch {
         if (!item.messages.length) {

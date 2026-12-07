@@ -5,14 +5,21 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 
-function load(relative, globals = {}) {
-  const filename = path.join(__dirname, '../miniprogram', relative)
+function loadFile(filename, globals = {}) {
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText
   const exports = {}
-  vm.runInNewContext(code, { exports, ...globals }, { filename })
+  const requireStub = id => {
+    if (!id.startsWith('.')) throw new Error(`unsupported require: ${id}`)
+    return loadFile(path.resolve(path.dirname(filename), `${id}.ts`), globals)
+  }
+  vm.runInNewContext(code, { exports, require: requireStub, ...globals }, { filename })
   return exports
+}
+
+function load(relative, globals = {}) {
+  return loadFile(path.join(__dirname, '../miniprogram', relative), globals)
 }
 
 test('real WeChat login is default in develop, trial and release', () => {
