@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import get_db
-from app.models.document import Document, DocType
+from app.models.document import DocStatus, Document, DocType
 from app.models.hazard import Hazard
 from app.models.meeting import MeetingMinute
 from app.models.parallel import ParallelInspection
@@ -1147,9 +1147,12 @@ def _doc_record_dict(doc: Document) -> dict[str, Any]:
     """
     content = doc.content or {}
     status_word = {
-        "草稿": "草稿", "待审批": "已提交", "已审批": "已提交",
-        "已归档": "已归档", "已驳回": "已驳回",
-    }.get(str(doc.status or ""), "草稿")
+        DocStatus.DRAFT.value: "草稿",
+        DocStatus.PENDING_APPROVAL.value: "已提交",
+        DocStatus.APPROVED.value: "已提交",
+        DocStatus.ARCHIVED.value: "已归档",
+        DocStatus.REJECTED.value: "已驳回",
+    }.get(str(doc.status or ""), DocStatus.DRAFT.value)
     return {
         "id": doc.id, "status": status_word, "record_date": content.get("date"),
         "section": doc.section, "weather": doc.weather or content.get("weather_morning"),
