@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.models.document import DocStatus
 from app.models.hazard import Hazard, HazardStatus
 from app.services.agent_llm_json import llm_json
 from app.services.agent_tool_base import ToolContext, need_more as _need_more, ok as _ok
@@ -116,9 +117,9 @@ async def _create_hazard_rectification_doc(ctx: ToolContext, args: dict) -> dict
     return _ok(
         f"已从隐患 #{hazard_id} 生成并关联 GDAQ30308 整改通知单 #{doc_id}。文书保持草稿状态，签发/签收信息需按实际业务完成。",
         card={"kind": "document", "id": doc_id, "title": title,
-              "sub": "GDAQ30308 安全隐患整改通知", "status": result.get("doc_status", "草稿")},
+              "sub": "GDAQ30308 安全隐患整改通知", "status": result.get("doc_status", DocStatus.DRAFT.value)},
         cards=[{"kind": "document", "id": doc_id, "title": title,
-                "sub": "GDAQ30308 安全隐患整改通知", "status": result.get("doc_status", "草稿")}],
+                "sub": "GDAQ30308 安全隐患整改通知", "status": result.get("doc_status", DocStatus.DRAFT.value)}],
         actions=[{"type": "navigate", "label": "查看整改通知", "url": "/pages/documents/index"},
                  {"type": "navigate", "label": "查看隐患闭环", "url": f"/pages/hazards/index?id={hazard_id}"}],
         data={"doc_id": doc_id, "hazard_id": hazard_id,
@@ -144,7 +145,7 @@ async def _create_hazard_reply_doc(ctx: ToolContext, args: dict) -> dict:
     )
     return _ok(
         f"已生成并关联隐患 #{hazard_id} 的 GDAQ20309 整改回复单 #{result['doc_id']}；复查尚未发生时不会填入复查人。",
-        card={"kind": "document", "id": result["doc_id"], "title": "安全隐患整改回复单", "status": result.get("doc_status", "草稿")},
+        card={"kind": "document", "id": result["doc_id"], "title": "安全隐患整改回复单", "status": result.get("doc_status", DocStatus.DRAFT.value)},
         data={"doc_id": result["doc_id"], "hazard_id": hazard_id, "form_code": "gdaq_30309_huifu", "hazard_status": result.get("hazard_status")},
     )
 
