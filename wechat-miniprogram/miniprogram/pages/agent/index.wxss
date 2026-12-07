@@ -809,14 +809,14 @@
 .wm-preview-body { min-height: 380rpx; display: flex; align-items: center; justify-content: center; background: #f2f4f7; border-radius: 16rpx; overflow: hidden; }
 .wm-preview-img { width: 100%; display: block; }
 .wm-preview-loading { display: flex; flex-direction: column; align-items: center; gap: 20rpx; padding: 80rpx 0; color: #8a94a6; font-size: 26rpx; }
-.wm-spinner { width: 48rpx; height: 48rpx; border: 6rpx solid #d8dde6; border-top-color: #13795b; border-radius: 50%; animation: wmSpin 0.8s linear infinite; }
+.wm-spinner { width: 48rpx; height: 48rpx; border: 6rpx solid #d8dde6; border-top-color: var(--brand, #33405a); border-radius: 50%; animation: wmSpin 0.8s linear infinite; }
 @keyframes wmSpin { to { transform: rotate(360deg); } }
 .wm-preview-hint { text-align: center; color: #8a94a6; font-size: 24rpx; margin-top: 20rpx; }
 .wm-preview-actions { display: flex; gap: 24rpx; margin-top: 28rpx; }
-.wm-btn { flex: 1; border-radius: 44rpx; font-size: 30rpx; line-height: 84rpx; padding: 0; }
+.wm-btn { flex: 1; border-radius: 44rpx; font-size: 28rpx; line-height: 88rpx; height: 88rpx; padding: 0; }
 .wm-btn::after { border: none; }
 .wm-btn-cancel { background: #f2f4f7; color: #5a6377; }
-.wm-btn-ok { background: #13795b; color: #ffffff; }
+.wm-btn-ok { background: var(--brand, #33405a); color: #ffffff; }
 .wm-btn-ok[disabled] { opacity: 0.5; }
 
 /* 水印预览：可编辑字段（单位工程/施工区域/施工内容） */
