@@ -473,6 +473,10 @@ interface Attachment {
   geo?: { lat: number; lon: number }
   /** 水印卡业务字段（预览弹窗确认时带上）：单位工程 / 施工区域 / 施工内容 */
   wmFields?: { unitWork: string; section: string; content: string }
+  /** 水印卡地点（相机页/预览弹窗地图选址）：随上传传给服务端盖章「地点」行 */
+  wmLocation?: string
+  /** 预览弹窗确认时的盖章效果图 URL：确认后立即用于缩略图/气泡展示，正式盖章成图上传完成前先顶上 */
+  stampPreviewUrl?: string
   /** 准备阶段已上传：服务端媒体 id / 远端 url / 水印识别结果（唯一来源），下游复用，不再二次上传或 OCR */
   mediaId?: number
   remoteUrl?: string
@@ -714,7 +718,7 @@ Page(themed({
      * 确认才上传入库，取消则丢弃。imagePath 为服务端 /watermark/apply
      * preview=1 生成的效果图（与最终成图同一渲染源，所见即所得）。
      */
-    wmPreview: null as null | { imagePath: string; originPath: string; geo: { lat: number; lon: number } | null; cameraCapture: boolean; name: string; unitWork: string; section: string; content: string },
+    wmPreview: null as null | { imagePath: string; originPath: string; geo: { lat: number; lon: number } | null; cameraCapture: boolean; name: string; unitWork: string; section: string; content: string; location: string },
 
     statusBarHeight: 0,
     navBarHeight: 44,
@@ -1800,7 +1804,8 @@ Page(themed({
     const userMsg: Message = {
       role: 'user',
       text: note || '我上传了附件，请先看看里面有什么。',
-      images: images.map(i => i.path),
+      // 盖章图：气泡先显示预览确认时的盖章效果图，正式盖章成图上传完成后再换成最终版
+      images: images.map(i => i.stampPreviewUrl || i.path),
       timeText: formatMessageTime(),
     }
     const messages = [...this.data.messages, userMsg] as Message[]
@@ -1810,19 +1815,26 @@ Page(themed({
       const ids: number[] = []
       const imageUrls: string[] = []
       for (const item of items) {
+        // 盖章图（水印预览确认过 / 拍照）：先走 /media/images 出正式盖章成图
+        // （与预览同一渲染源），聊天展示与证据都用水印版；句柄仍照常上传给 runtime 工具链
+        if (item.kind === 'image' && (item.wantStamp === true || item.cameraCapture === true)) {
+          await this.uploadEvidence(item, 'agent_workbench')
+        }
         const uploaded = await uploadAttachment<{ id: number; filename?: string; url?: string }>(item.path, conversationId)
         ids.push(uploaded.id)
-        if (item.kind === 'image' && uploaded.url) imageUrls.push(uploaded.url)
+        if (item.kind === 'image') {
+          imageUrls.push(item.remoteUrl || uploaded.url || '')
+        }
       }
       if (!this.isActiveConversation(conversationId)) return
-      if (imageUrls.length) {
-        const index = this.data.messages.length - 1
-        if (this.data.messages[index]?.role === 'user') {
-          this.patchAgentMessage(index, current => ({
-            ...current, remoteImages: imageUrls.map(absoluteMediaUrl),
-          }))
-          this.saveCurrentSession()
-        }
+      // 用户消息气泡换成盖章成图（无盖章/盖章失败的图维持本地原图显示）
+      const displayImages = images.map(i => (i.remoteUrl ? absoluteMediaUrl(i.remoteUrl) : i.path))
+      const index = this.data.messages.length - 1
+      if (images.length && this.data.messages[index]?.role === 'user') {
+        this.patchAgentMessage(index, current => ({
+          ...current, images: displayImages, remoteImages: displayImages,
+        }))
+        this.saveCurrentSession()
       }
       this.setData({ loading: true })
       const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
@@ -1905,7 +1917,8 @@ Page(themed({
     const userMsg: Message = {
       role: 'user',
       text: note || '我上传了附件，请先看看里面有什么。',
-      images: images.map(i => i.path),
+      // 盖章图：气泡先显示预览确认时的盖章效果图，正式盖章成图上传完成后再换成最终版
+      images: images.map(i => i.stampPreviewUrl || i.path),
       timeText: formatMessageTime(),
     }
     const messages = [...this.data.messages, userMsg] as Message[]
@@ -3491,6 +3504,7 @@ Page(themed({
           trigger_detection: false,
           add_system_watermark: image.cameraCapture === true || image.wantStamp === true,
           ...(image.geo ? { latitude: image.geo.lat, longitude: image.geo.lon } : {}),
+          ...(image.wmLocation ? { location: image.wmLocation } : {}),
           ...(image.wmFields ? {
             unit_project: image.wmFields.unitWork,
             section: image.wmFields.section,
@@ -5069,41 +5083,42 @@ Page(themed({
       this.guideJoinProject('拍照会生成现场工作记录')
       return
     }
-    const isCamera = source === 'camera'
     this.setData({ showPlusPanel: false })
+    if (source === 'camera') {
+      // 拍照走工程水印相机：取景框内实时看到水印卡，自有快门键（无系统「完成」步骤）
+      this.openWmCamera()
+      return
+    }
     wx.chooseMedia({
-      count: isCamera ? 1 : 9,
+      count: 9,
       mediaType: ['image'],
-      sourceType: isCamera ? ['camera'] : ['album'],
+      sourceType: ['album'],
       camera: 'back',
       success: async (res) => {
-        // 拍照：必盖章 + 取坐标供服务端自动填天气；相册：弹窗可选盖章（眼镜照片自带水印，默认不盖）
-        let wantStamp = isCamera
-        let geo = isCamera ? await this.fetchCaptureGeo() : null
-        if (!isCamera) {
-          const choice = await new Promise<{ confirm: boolean; cancel?: boolean }>((resolve) =>
-            wx.showModal({
-              title: '添加工程水印卡',
-              content: '为相册照片添加项目名/时间/天气等水印？眼镜相机拍摄的照片自带水印，无需重复添加。',
-              confirmText: '添加',
-              cancelText: '不添加',
-            }).then(() => resolve({ confirm: true })).catch(() => resolve({ confirm: false })))
-          if (choice.confirm) {
-            wantStamp = true
-            geo = await this.fetchCaptureGeo()
-          }
+        // 相册：弹窗可选盖章（眼镜照片自带水印，默认不盖）
+        let wantStamp = false
+        let geo: { lat: number; lon: number } | null = null
+        const choice = await new Promise<{ confirm: boolean; cancel?: boolean }>((resolve) =>
+          wx.showModal({
+            title: '添加工程水印卡',
+            content: '为相册照片添加项目名/时间/天气等水印？眼镜相机拍摄的照片自带水印，无需重复添加。',
+            confirmText: '添加',
+            cancelText: '不添加',
+          }).then(() => resolve({ confirm: true })).catch(() => resolve({ confirm: false })))
+        if (choice.confirm) {
+          wantStamp = true
+          geo = await this.fetchCaptureGeo()
         }
         const picked: Attachment[] = (res.tempFiles || []).map((f, i) => ({
           id: `img-${Date.now()}-${i}`,
           kind: 'image',
           path: f.tempFilePath,
-          name: isCamera ? `拍照 ${i + 1}` : `图片 ${i + 1}`,
+          name: `图片 ${i + 1}`,
           size: (f as unknown as { size?: number }).size,
-          cameraCapture: isCamera,
-          ...(wantStamp && !isCamera ? { wantStamp: true } : {}),
+          ...(wantStamp ? { wantStamp: true } : {}),
           ...(geo ? { geo } : {}),
         }))
-        // 单张盖章：先弹水印预览确认（拍照必走；相册多张逐张预览体验差，直接上传）
+        // 单张盖章：先弹水印预览确认（相册多张逐张预览体验差，直接上传）
         if (wantStamp && picked.length === 1) {
           await this.startWatermarkPreview(picked[0])
           return
@@ -5114,32 +5129,84 @@ Page(themed({
     })
   },
 
-  /** 拍照/单张盖章：先预填水印字段，再上传压缩图到 /watermark/apply（preview=1）拿盖章效果图 */
-  async startWatermarkPreview(att: Attachment) {
+  /** 打开工程水印相机；拍完的照片经事件通道回传，直接进水印预览确认弹窗 */
+  openWmCamera() {
+    const user = session.getUser()
+    const current = this.data.projectList.find((p) => p.id === this.data.currentProjectId)
+    wx.navigateTo({
+      url: '/pages/wm-camera/index',
+      events: {
+        wmPhotoTaken: async (data: { tempPath: string; location?: string; weather?: string; section?: string; content?: string }) => {
+          if (!data?.tempPath) return
+          // 拍完直接进附件（不再弹水印预览弹窗）：盖章参数带上，发送时走 /media/images 正式盖章
+          const geo = await this.fetchCaptureGeo()
+          const section = (data.section || '').trim()
+          const content = (data.content || '').trim()
+          this.appendAttachments([{
+            id: `img-${Date.now()}`,
+            kind: 'image',
+            path: data.tempPath,
+            name: '拍照',
+            cameraCapture: true,
+            wantStamp: true,
+            ...(geo ? { geo } : {}),
+            ...(data.location ? { wmLocation: data.location } : {}),
+            ...(section || content ? { wmFields: { unitWork: '', section, content } } : {}),
+          }])
+        },
+      },
+      success: (res) => {
+        res.eventChannel.emit('wmInit', {
+          projectName: this.data.projectName || '',
+          supervisor: user?.real_name || '',
+          supervisionUnit: current?.supervision_unit || '',
+        })
+        // 项目列表没加载到时异步补拉一次监理单位（相机页 wmInit 只合并非空字段，不会覆盖已填内容）
+        if (!current) {
+          request<Array<{ id: number; supervision_unit?: string }>>('/project/list')
+            .then((projects) => {
+              const proj = projects.find((p) => p.id === this.data.currentProjectId)
+              if (proj?.supervision_unit) {
+                res.eventChannel.emit('wmInit', { supervisionUnit: proj.supervision_unit })
+              }
+            })
+            .catch(() => { /* 拉失败水印卡监理单位留空 */ })
+        }
+      },
+    })
+  },
+
+  /** 拍照/单张盖章：水印字段默认留空（相机页填过的带过来），再上传压缩图到 /watermark/apply（preview=1）拿盖章效果图 */
+  async startWatermarkPreview(att: Attachment, init?: { section?: string; content?: string; location?: string }) {
     const geo = att.geo ?? null
-    const pre = await this.prefillWmFields()
-    this.setData({ wmPreview: { imagePath: '', originPath: att.path, geo, cameraCapture: att.cameraCapture === true, name: att.name, unitWork: pre.unitWork, section: pre.section, content: pre.content } })
+    this.setData({
+      wmPreview: {
+        imagePath: '',
+        originPath: att.path,
+        geo,
+        cameraCapture: att.cameraCapture === true,
+        name: att.name,
+        unitWork: '',
+        section: init?.section || '',
+        content: init?.content || '',
+        location: init?.location || att.wmLocation || '',
+      },
+    })
     this.regenerateWmPreview()
   },
 
-  /** 水印字段预填：上次用值（按项目存 storage）优先；没有则取最近一条工作记录的施工区域/施工内容（单位工程记录里不落库，留空手填） */
-  async prefillWmFields(): Promise<{ unitWork: string; section: string; content: string }> {
-    const pid = this.data.currentProjectId
-    const key = pid ? `wm_fields_${pid}` : 'wm_fields'
-    try {
-      const saved = wx.getStorageSync(key) as { unitWork?: string; section?: string; content?: string } | ''
-      if (saved && typeof saved === 'object') {
-        return { unitWork: saved.unitWork || '', section: saved.section || '', content: saved.content || '' }
-      }
-    } catch (e) { /* storage 异常不阻塞 */ }
-    try {
-      const result = await request<{ records: { section?: string; work_content?: string }[] }>('/work-record/list')
-      const latest = (result.records || [])[0]
-      if (latest) return { unitWork: '', section: latest.section || '', content: latest.work_content || '' }
-    } catch (err) {
-      console.warn('[wmPreview] 最近记录预填失败：', err)
-    }
-    return { unitWork: '', section: '', content: '' }
+  /** 预览弹窗「地点」行：地图选址后实时刷新盖章效果图 */
+  onWmLocationChoose() {
+    wx.chooseLocation({
+      success: (res) => {
+        const name = res.name || res.address || ''
+        if (!name) return
+        this.setData({ 'wmPreview.location': name })
+        if (wmFieldTimer) clearTimeout(wmFieldTimer)
+        wmFieldTimer = setTimeout(() => { this.regenerateWmPreview() }, 200)
+      },
+      fail: () => { /* 用户取消或未授权定位 */ },
+    })
   },
 
   /** 用当前弹窗字段重新生成盖章效果图（输入变化 debounce 后调用；与正式盖章同一渲染源） */
@@ -5158,6 +5225,7 @@ Page(themed({
         ...(p.unitWork ? { unit_work: p.unitWork } : {}),
         ...(p.section ? { section: p.section } : {}),
         ...(p.content ? { content: p.content } : {}),
+        ...(p.location ? { location: p.location } : {}),
       })
       // 弹窗可能已被取消或重开，确认还是当前这张再回填
       const cur = this.data.wmPreview
@@ -5181,13 +5249,12 @@ Page(themed({
     wmFieldTimer = setTimeout(() => { this.regenerateWmPreview() }, 800)
   },
 
-  /** 预览确认：原图 + 盖章标记 + 坐标 + 水印字段进正式上传链路；字段按项目记住，下次直接带出 */
+  /** 预览确认：原图 + 盖章标记 + 坐标 + 水印字段 + 地点进正式上传链路（字段不记忆，每次默认留空） */
   confirmWmPreview() {
     const p = this.data.wmPreview
     if (!p) return
     const fields = { unitWork: (p.unitWork || '').trim(), section: (p.section || '').trim(), content: (p.content || '').trim() }
-    const pid = this.data.currentProjectId
-    try { wx.setStorageSync(pid ? `wm_fields_${pid}` : 'wm_fields', fields) } catch (e) { /* storage 异常不阻塞 */ }
+    const location = (p.location || '').trim()
     this.setData({ wmPreview: null })
     this.appendAttachments([{
       id: `img-${Date.now()}`,
@@ -5197,6 +5264,8 @@ Page(themed({
       cameraCapture: p.cameraCapture,
       wantStamp: true,
       ...(p.geo ? { geo: p.geo } : {}),
+      ...(p.imagePath ? { stampPreviewUrl: p.imagePath } : {}),
+      ...(location ? { wmLocation: location } : {}),
       ...(fields.unitWork || fields.section || fields.content ? { wmFields: fields } : {}),
     }])
   },

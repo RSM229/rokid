@@ -1,0 +1,43 @@
+<!-- 工程水印相机：取景框内实时渲染水印卡（复刻盖章版式），自有快门键 -->
+<view class="page">
+  <camera wx:if="{{authOk}}" class="cam" device-position="back" flash="{{flash}}" resolution="high">
+    <!-- 顶部操作条 -->
+    <cover-view class="topbar">
+      <cover-view class="top-btn" bindtap="onCancel">✕</cover-view>
+      <cover-view class="top-btn" bindtap="onFlash">{{flash === 'off' ? '⚡关' : '⚡开'}}</cover-view>
+    </cover-view>
+
+    <!-- 实时水印卡（预览：与正式盖章同一版式） -->
+    <cover-view class="wm-card">
+      <cover-view class="wm-head">
+        <cover-view class="wm-logo-box">
+          <cover-image class="wm-logo" src="/assets/app-logo.png" />
+          <cover-view class="wm-logo-cap">广东建设监理</cover-view>
+        </cover-view>
+        <cover-view class="wm-title">{{projectName || '工程现场记录'}}</cover-view>
+      </cover-view>
+      <cover-view class="wm-row wm-row-tap" bindtap="onEditField" data-key="section"><cover-view class="wm-label">施 工 区 域</cover-view><cover-view class="wm-value {{section ? '' : 'wm-empty'}}">{{section || '点击填写'}}</cover-view></cover-view>
+      <cover-view class="wm-row wm-row-tap" bindtap="onEditField" data-key="content"><cover-view class="wm-label">施 工 内 容</cover-view><cover-view class="wm-value {{content ? '' : 'wm-empty'}}">{{content || '点击填写'}}</cover-view></cover-view>
+      <cover-view class="wm-row wm-row-tap" bindtap="onChooseLocation"><cover-view class="wm-label">地　　　点</cover-view><cover-view class="wm-value wm-tap-value">{{location || '点击选择地点'}}</cover-view></cover-view>
+      <cover-view class="wm-row"><cover-view class="wm-label">天　　　气</cover-view><cover-view class="wm-value">{{weather || '—'}}</cover-view></cover-view>
+      <cover-view class="wm-row"><cover-view class="wm-label">监 理 人 员</cover-view><cover-view class="wm-value">{{supervisor}}</cover-view></cover-view>
+      <cover-view class="wm-row"><cover-view class="wm-label">拍 摄 时 间</cover-view><cover-view class="wm-value">{{shotTime}}</cover-view></cover-view>
+      <cover-view class="wm-foot"><cover-view class="wm-foot-text">监理单位{{supervisionUnit ? '：' + supervisionUnit : ''}}</cover-view></cover-view>
+    </cover-view>
+
+    <!-- 底部快门 -->
+    <cover-view class="bottombar">
+      <cover-view class="shutter" bindtap="onShutter">
+        <cover-view class="shutter-core {{taking ? 'taking' : ''}}"></cover-view>
+      </cover-view>
+    </cover-view>
+  </camera>
+
+  <!-- 相机权限被拒 -->
+  <view wx:else class="denied">
+    <text class="denied-title">需要相机权限</text>
+    <text class="denied-desc">拍照水印功能需要使用相机，请在设置中开启</text>
+    <button class="denied-btn" bindtap="onOpenSetting">去设置</button>
+    <button class="denied-btn ghost" bindtap="onCancel">返回</button>
+  </view>
+</view>
