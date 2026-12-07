@@ -61,6 +61,10 @@ CORE_FILES = (
     "test_form_doc_flow.py",
     "test_record_fields_repair.py",
     "test_agent_write_through.py",
+    "test_provform_prefill.py",
+    "test_agent_hazards.py",
+    "test_hazard_rectification_agent.py",
+    "test_visa_status.py",
 )
 
 
