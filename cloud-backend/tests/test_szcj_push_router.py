@@ -28,6 +28,7 @@ for _name in list(sys.modules):
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.config import settings  # noqa: E402
 from app.db import async_session, init_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.document import Document, DocType  # noqa: E402
@@ -291,7 +292,7 @@ def test_one_pushes_station_record(ctx, monkeypatch):
     assert data["keyPart"] == "3栋2层 混凝土浇筑"
     assert data["startTime"] == "2026-11-19 09:30:00"
     # 照片本地路径 → 公网 URL（PUBLIC_API_BASE_URL 拼接）
-    expected_base = os.getenv("PUBLIC_API_BASE_URL", "http://localhost:8000").rstrip("/")
+    expected_base = str(settings.public_api_base_url).rstrip("/")
     assert data["photoUrls"] == [f"{expected_base}/uploads/a.jpg"]
 
 
@@ -548,7 +549,7 @@ def test_one_pushes_hazard_record(ctx, monkeypatch):
     assert data["hazardType"] == "临边防护"
     assert data["hazardLocation"] == "南侧临边"
     assert data["rectifyStatus"] == "待整改"
-    assert "http://" in (data.get("photoUrls") or "")
+    assert "://" in (data.get("photoUrls") or "")
     assert data["createdTime"] == "2026-12-17 09:00:00"
     for old in ("status", "risk_category", "top1_risk", "evidence"):
         assert old not in data, old
@@ -578,7 +579,7 @@ def test_one_pushes_rectify_notice(ctx, monkeypatch):
     assert data["content"].startswith("4层南侧临边防护栏杆缺失")
     assert "整改完成时限：2026-12-20" in data["content"]
     assert "hazardCode" not in data
-    assert "http://" in (data.get("attachmentUrls") or "")
+    assert "://" in (data.get("attachmentUrls") or "")
 
 
 def test_rectify_notice_rejects_non_rectification_doc(ctx, monkeypatch):
@@ -789,7 +790,7 @@ def test_one_pushes_quality_notice(ctx, monkeypatch):
     assert "2026-12-22" in data["noticeContent"]
     assert data["supervisionOrgName"].endswith("项目监理机构")
     assert data["issueDate"] == "2026-12-18"
-    assert "http://" in (data.get("attachmentUrls") or "")
+    assert "://" in (data.get("attachmentUrls") or "")
     for absent in ("noticeCode", "status", "issueTime",
                    "senderEnterpriseCode", "reciverEnterpriseCode"):
         assert absent not in data, absent
@@ -874,7 +875,7 @@ def test_one_pushes_patrol_inspection(ctx, monkeypatch):
     assert data["workDate"] == "2026-12-17"
     assert data["planExecute"]
     assert data["chiefSupervisor"] == "总监张三"
-    assert "http://" in (data.get("attachmentUrls") or "")
+    assert "://" in (data.get("attachmentUrls") or "")
     assert "inspectionCode" not in data
 
 
