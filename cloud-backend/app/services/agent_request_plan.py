@@ -230,6 +230,47 @@ def spoken_record_content(message: str) -> str:
 
     return content if len(content) >= 2 else ""
 
+# 低层只读/提案/控制工具：需要受控 action 覆盖，但不暴露给模型的动作目录，
+# 避免把 24 个工具名塞进 prompt、诱导模型走 request-plan 而不是直接调用。
+_INTERNAL_ACTION_SPECS: dict[str, tuple[str, str]] = {
+    "approval_decide": ("审批判断", "read"),
+    "approval_get": ("查询审批对象", "read"),
+    "ask_user": ("向用户提问", "control"),
+    "attachment_view_image": ("查看附件图片", "read"),
+    "case_match": ("匹配旁站范本", "read"),
+    "final": ("最终答复", "control"),
+    "knowledge_query": ("查询知识包", "read"),
+    "knowledge_read": ("读取资料全文", "read"),
+    "knowledge_search": ("检索员工资料", "read"),
+    "process_path": ("查询流程路径", "read"),
+    "proposal_create_hazard": ("隐患提案", "proposal"),
+    "proposal_create_work_records": ("工作记录提案", "proposal"),
+    "read_source": ("回查知识包对象", "read"),
+    "read_spill": ("读取裁剪片段", "read"),
+    "record_field_template": ("记录字段模板", "read"),
+    "record_resolve": ("解析记录类型", "read"),
+    "record_type_catalog": ("记录类型目录", "read"),
+    "rule_eval": ("求值知识库规则", "read"),
+    "skill_load": ("加载领域技能", "read"),
+    "skill_read": ("读取技能文档", "read"),
+    "table_query": ("查询表格行", "read"),
+    "template_get": ("取监理统表模板", "read"),
+    "text_search": ("检索知识包文本", "read"),
+    "validate_draft": ("校验记录草稿", "read"),
+}
+_mapped_tools = {str(spec["tool"]) for spec in ACTIONS.values() if spec.get("tool")}
+for _tool, (_label, _kind) in _INTERNAL_ACTION_SPECS.items():
+    if _tool in _mapped_tools:
+        continue
+    ACTIONS[f"internal_{_tool}"] = {
+        "label": _label,
+        "tool": _tool,
+        "kind": _kind,
+        "requires_confirmation": False,
+        "attachment_purpose": None,
+        "expose": False,
+    }
+
 ACTION_BY_TOOL = {
     str(spec["tool"]): action_id
     for action_id, spec in ACTIONS.items()
@@ -455,7 +496,11 @@ def record_choices() -> list[dict[str, str]]:
 
 
 def action_catalog() -> list[dict[str, Any]]:
-    return [{"id": action_id, **spec} for action_id, spec in ACTIONS.items()]
+    return [
+        {"id": action_id, **spec}
+        for action_id, spec in ACTIONS.items()
+        if spec.get("expose", True)
+    ]
 
 
 def field_contract_text() -> str:
