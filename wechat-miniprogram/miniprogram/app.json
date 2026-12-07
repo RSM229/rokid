@@ -40,7 +40,7 @@
   "__usePrivacyCheck__": true,
   "permission": {
     "scope.userLocation": {
-      "desc": "用于为现场影像添加位置水印、为工作记录填写具体位置"
+      "desc": "用于为现场照片添加位置水印、为工作记录填写具体位置"
     }
   },
   "requiredPrivateInfos": [

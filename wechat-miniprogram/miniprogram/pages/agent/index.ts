@@ -464,6 +464,10 @@ interface Attachment {
   ext?: string
   size?: number
   cameraCapture?: boolean
+  /** 相册照片用户选择要盖章（拍照默认 true 语义，走 cameraCapture） */
+  wantStamp?: boolean
+  /** 拍摄坐标（gcj02）：上传时传给服务端，用于水印天气自动获取 */
+  geo?: { lat: number; lon: number }
   /** 准备阶段已上传：服务端媒体 id / 远端 url / 水印识别结果（唯一来源），下游复用，不再二次上传或 OCR */
   mediaId?: number
   remoteUrl?: string
@@ -3561,7 +3565,8 @@ Page(themed({
         const uploaded = await uploadImage<UploadedImageResult>(image.path, {
           source,
           trigger_detection: false,
-          add_system_watermark: image.cameraCapture === true,
+          add_system_watermark: image.cameraCapture === true || image.wantStamp === true,
+          ...(image.geo ? { latitude: image.geo.lat, longitude: image.geo.lon } : {}),
         })
         image.mediaId = uploaded.id
         image.remoteUrl = uploaded.url
@@ -4087,13 +4092,15 @@ Page(themed({
           mediaType: ['image'],
           sourceType: [isCamera ? 'camera' : 'album'],
           camera: 'back',
-          success: picked => {
+          success: async picked => {
+            const geo = isCamera ? await this.fetchCaptureGeo() : null
             const attachments: Attachment[] = (picked.tempFiles || []).map((file, index) => ({
               id: `form-${Date.now()}-${index}-${Math.random()}`,
               kind: 'image', path: file.tempFilePath,
               name: isCamera ? `拍照 ${index + 1}` : `相册图片 ${index + 1}`,
               size: (file as unknown as { size?: number }).size,
               cameraCapture: isCamera,
+              ...(geo ? { geo } : {}),
             }))
             this.updateAgentForm(messageIndex, current => ({
               ...current,
@@ -5110,6 +5117,19 @@ Page(themed({
     this.pickImages(source === 'camera' ? 'camera' : 'album')
   },
 
+  /** 拍摄坐标（gcj02）：用户拒绝授权或失败返回 null，不阻塞拍照主流程。 */
+  async fetchCaptureGeo(): Promise<{ lat: number; lon: number } | null> {
+    try {
+      const allowed = await ensurePrivacy('位置信息用于为现场照片添加拍摄天气水印，')
+      if (!allowed) return null
+      const loc = await new Promise<{ latitude: number; longitude: number }>((resolve, reject) =>
+        wx.getLocation({ type: 'gcj02', success: resolve, fail: reject }))
+      return { lat: loc.latitude, lon: loc.longitude }
+    } catch {
+      return null
+    }
+  },
+
   pickImages(source: 'album' | 'camera') {
     if (!this.data.projectCreated) {
       this.guideJoinProject('拍照会生成现场工作记录')
@@ -5122,7 +5142,23 @@ Page(themed({
       mediaType: ['image'],
       sourceType: isCamera ? ['camera'] : ['album'],
       camera: 'back',
-      success: (res) => {
+      success: async (res) => {
+        // 拍照：必盖章 + 取坐标供服务端自动填天气；相册：弹窗可选盖章（眼镜照片自带水印，默认不盖）
+        let wantStamp = isCamera
+        let geo = isCamera ? await this.fetchCaptureGeo() : null
+        if (!isCamera) {
+          const choice = await new Promise<{ confirm: boolean; cancel?: boolean }>((resolve) =>
+            wx.showModal({
+              title: '添加工程水印卡',
+              content: '为相册照片添加项目名/时间/天气等水印？眼镜相机拍摄的照片自带水印，无需重复添加。',
+              confirmText: '添加',
+              cancelText: '不添加',
+            }).then(() => resolve({ confirm: true })).catch(() => resolve({ confirm: false })))
+          if (choice.confirm) {
+            wantStamp = true
+            geo = await this.fetchCaptureGeo()
+          }
+        }
         const picked: Attachment[] = (res.tempFiles || []).map((f, i) => ({
           id: `img-${Date.now()}-${i}`,
           kind: 'image',
@@ -5130,6 +5166,8 @@ Page(themed({
           name: isCamera ? `拍照 ${i + 1}` : `图片 ${i + 1}`,
           size: (f as unknown as { size?: number }).size,
           cameraCapture: isCamera,
+          ...(wantStamp && !isCamera ? { wantStamp: true } : {}),
+          ...(geo ? { geo } : {}),
         }))
         this.appendAttachments(picked)
       },

@@ -37,7 +37,7 @@ from app.routers.auth import (
 )
 from app.services.ai_client import ai_client
 from app.services import model_gateway
-from app.services.watermark_service import apply_watermark_to_image
+from app.services.watermark_service import apply_watermark_to_image, fetch_weather_auto
 from app.services.watermark_ocr import recognize_watermark
 from app.services.media_validation import assert_valid_audio, assert_valid_image
 from app.services.document_extract import (
@@ -109,6 +109,15 @@ def _safe_ext(filename: str | None, allowed: set[str]) -> str:
     if ext not in allowed:
         raise HTTPException(status_code=400, detail=f"不支持的文件类型：{ext or '未知'}")
     return ext
+
+
+def _to_float(value) -> float | None:
+    """宽松转 float（项目坐标是 String 列，脏值返回 None 不抛错）。"""
+    try:
+        f = float(str(value).strip())
+        return f if f == f else None  # 排除 NaN
+    except (TypeError, ValueError):
+        return None
 
 
 def _extract_exif_capture_time(data: bytes) -> datetime | None:
@@ -240,6 +249,8 @@ async def upload_image(
     unit_project: Optional[str] = Form(None),
     work_content: Optional[str] = Form(None),
     add_system_watermark: bool = Form(False),
+    latitude: Optional[float] = Form(None),
+    longitude: Optional[float] = Form(None),
     trigger_detection: bool = Form(False),
     idempotency_key_form: Optional[str] = Form(None, alias="idempotency_key"),
     idempotency_key_header: Optional[str] = Header(None, alias="Idempotency-Key"),
@@ -297,6 +308,12 @@ async def upload_image(
     original.write_bytes(data)
     processed_bytes = data
     if add_system_watermark:
+        # 拍摄天气：请求未带时按坐标自动获取（前端 GPS 优先，退化用项目坐标；Open-Meteo，无需 key）
+        if not weather:
+            lat = latitude if latitude is not None else _to_float(project.latitude if project else None)
+            lon = longitude if longitude is not None else _to_float(project.longitude if project else None)
+            if lat and lon:
+                weather = await fetch_weather_auto(float(lat), float(lon))
         processed_bytes = await apply_watermark_to_image(
             data,
             project_name=project.name if project else "",
@@ -306,6 +323,7 @@ async def upload_image(
             location=location or "",
             work_content=work_content or "",
             weather=weather or "",
+            supervision_unit=(project.supervision_unit or "") if project else "",
         )
         # OCR the final camera image too, so the system-generated watermark can
         # provide evidence to the review draft just like an uploaded watermark.
