@@ -363,7 +363,7 @@
       <!-- 附件暂存区：多图/多文件先挂这里，可继续补文字，再一次性发送识别 -->
       <view class="attach-strip" wx:if="{{attachments.length}}">
         <view class="attach-item" wx:for="{{attachments}}" wx:key="id">
-          <image wx:if="{{item.kind === 'image'}}" class="attach-thumb" src="{{item.path}}" mode="aspectFill"
+          <image wx:if="{{item.kind === 'image'}}" class="attach-thumb" src="{{item.stampPreviewUrl || item.path}}" mode="aspectFill"
                  data-index="{{index}}" bindtap="previewAttachment" />
           <view wx:else class="attach-file">
             <text class="attach-file-ext">{{item.ext || 'FILE'}}</text>
@@ -533,16 +533,18 @@
     <view class="overlay-mask" bindtap="cancelWmPreview"></view>
     <view class="wm-preview-panel">
       <view class="wm-preview-title">水印卡预览</view>
-      <view class="wm-preview-body">
-        <image wx:if="{{wmPreview.imagePath}}" class="wm-preview-img" src="{{wmPreview.imagePath}}" mode="widthFix" bindtap="previewWmImage"></image>
-        <view wx:else class="wm-preview-loading"><view class="wm-spinner"></view><text>正在生成水印效果图…</text></view>
-      </view>
-      <view class="wm-preview-hint">可修改水印字段，效果图自动刷新；点图放大查看</view>
-      <view class="wm-fields">
-        <view class="wm-field"><text class="wm-field-label">单位工程</text><input class="wm-field-input" value="{{wmPreview.unitWork}}" data-key="unitWork" bindinput="onWmFieldInput" placeholder="可留空" /></view>
-        <view class="wm-field"><text class="wm-field-label">施工区域</text><input class="wm-field-input" value="{{wmPreview.section}}" data-key="section" bindinput="onWmFieldInput" placeholder="可留空" /></view>
-        <view class="wm-field"><text class="wm-field-label">施工内容</text><input class="wm-field-input" value="{{wmPreview.content}}" data-key="content" bindinput="onWmFieldInput" placeholder="可留空" /></view>
-      </view>
+      <scroll-view scroll-y class="wm-preview-scroll">
+        <view class="wm-preview-body">
+          <image wx:if="{{wmPreview.imagePath}}" class="wm-preview-img" src="{{wmPreview.imagePath}}" mode="aspectFit" bindtap="previewWmImage"></image>
+          <view wx:else class="wm-preview-loading"><view class="wm-spinner"></view><text>正在生成水印效果图…</text></view>
+        </view>
+        <view class="wm-fields">
+          <view class="wm-field"><text class="wm-field-label">单位工程</text><input class="wm-field-input" value="{{wmPreview.unitWork}}" data-key="unitWork" bindinput="onWmFieldInput" placeholder="可留空" /></view>
+          <view class="wm-field"><text class="wm-field-label">施工区域</text><input class="wm-field-input" value="{{wmPreview.section}}" data-key="section" bindinput="onWmFieldInput" placeholder="可留空" /></view>
+          <view class="wm-field"><text class="wm-field-label">施工内容</text><input class="wm-field-input" value="{{wmPreview.content}}" data-key="content" bindinput="onWmFieldInput" placeholder="可留空" /></view>
+          <view class="wm-field"><text class="wm-field-label">地点</text><view class="wm-field-input wm-field-loc {{wmPreview.location ? '' : 'wm-field-loc-empty'}}" bindtap="onWmLocationChoose">{{wmPreview.location || '点击地图选址'}}</view></view>
+        </view>
+      </scroll-view>
       <view class="wm-preview-actions">
         <button class="wm-btn wm-btn-cancel" bindtap="cancelWmPreview">取消</button>
         <button class="wm-btn wm-btn-ok" bindtap="confirmWmPreview" disabled="{{!wmPreview.imagePath}}">确认上传</button>

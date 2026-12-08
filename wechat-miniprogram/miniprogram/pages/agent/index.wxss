@@ -804,15 +804,15 @@
 
 /* ===== 水印预览弹窗（拍照确认链路）===== */
 .wm-preview-overlay { align-items: center; }
-.wm-preview-panel { position: relative; width: 92%; max-width: 680rpx; background: #ffffff; border-radius: 24rpx; padding: 32rpx; z-index: 1; box-shadow: 0 12rpx 48rpx rgba(22,38,74,0.18); }
-.wm-preview-title { text-align: center; font-size: 32rpx; font-weight: 700; color: #11131a; margin-bottom: 24rpx; }
-.wm-preview-body { min-height: 380rpx; display: flex; align-items: center; justify-content: center; background: #f2f4f7; border-radius: 16rpx; overflow: hidden; }
-.wm-preview-img { width: 100%; display: block; }
+.wm-preview-panel { position: relative; width: 92%; max-width: 680rpx; max-height: 88vh; display: flex; flex-direction: column; background: #ffffff; border-radius: 24rpx; padding: 32rpx; z-index: 1; box-shadow: 0 12rpx 48rpx rgba(22,38,74,0.18); }
+.wm-preview-title { text-align: center; font-size: 32rpx; font-weight: 700; color: #11131a; margin-bottom: 24rpx; flex-shrink: 0; }
+.wm-preview-scroll { flex: 1; min-height: 0; }
+.wm-preview-body { height: 46vh; display: flex; align-items: center; justify-content: center; background: #f2f4f7; border-radius: 16rpx; overflow: hidden; }
+.wm-preview-img { width: 100%; height: 100%; display: block; }
 .wm-preview-loading { display: flex; flex-direction: column; align-items: center; gap: 20rpx; padding: 80rpx 0; color: #8a94a6; font-size: 26rpx; }
 .wm-spinner { width: 48rpx; height: 48rpx; border: 6rpx solid #d8dde6; border-top-color: var(--brand, #33405a); border-radius: 50%; animation: wmSpin 0.8s linear infinite; }
 @keyframes wmSpin { to { transform: rotate(360deg); } }
-.wm-preview-hint { text-align: center; color: #8a94a6; font-size: 24rpx; margin-top: 20rpx; }
-.wm-preview-actions { display: flex; gap: 24rpx; margin-top: 28rpx; }
+.wm-preview-actions { display: flex; gap: 24rpx; margin-top: 28rpx; flex-shrink: 0; }
 .wm-btn { flex: 1; border-radius: 44rpx; font-size: 28rpx; line-height: 88rpx; height: 88rpx; padding: 0; }
 .wm-btn::after { border: none; }
 .wm-btn-cancel { background: #f2f4f7; color: #5a6377; }
@@ -824,3 +824,5 @@
 .wm-field { display: flex; align-items: center; gap: 16rpx; background: #f7f8fa; border-radius: 12rpx; padding: 0 20rpx; height: 72rpx; }
 .wm-field-label { flex-shrink: 0; width: 128rpx; font-size: 26rpx; color: #5a6377; }
 .wm-field-input { flex: 1; font-size: 28rpx; color: #11131a; height: 72rpx; line-height: 72rpx; }
+.wm-field-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wm-field-loc-empty { color: #8a94a6; font-weight: 400; }
