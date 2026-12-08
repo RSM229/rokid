@@ -62,3 +62,47 @@ tsc=ok
 - 源码锚点：Codex `thread_manager.rs:1440`、DSH `session/index.ts:977`、我们 `agent_runtime.py:355`；
 - 设计：§4D.2/§4D.3/§4D.4；
 - 验收：T1-T4。
+
+## I1：claim/lock/状态机（2026-12-08）
+
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | Codex `thread_manager.rs:1440` start_thread / `:1283` get_thread；DSH `session/index.ts:977` enter（同 id 碰撞）；我们 `agent_session_events.py:88-121` 的 MySQL `GET_LOCK` 先例；`agent_runtime.py:355 start_request` |
+| 设计位置 | §4D.2 状态机、§4D.3 API 幂等语义、§4D.4 迁移、§4D.8 I1 |
+| 本轮切片 | 新增 `agent_run_state.claim_run`：会话级短锁 + 同 request_id 幂等 + running 冲突 + stale 清理；T1-T4 |
+| 不做 | 不接 `/agent/runtime/chat`；不写 active-run API；不改前端；不写 cancel；不执行迁移 |
+| 验收 | T1 并发只一个 claimed；T2 completed 回放；T3 running/waiting/failed 分支；T4 stale -> failed(stale) 后允许新 run |
+| 回退 | 删除 `agent_run_state.py` 与测试；没有业务接线，无行为变化 |
+
+### 实现约束
+
+- 锁 key：`gdjl:runlock:{user_id}:{project_scope}:{conversation_id}`；
+- Redis `SET NX PX 8000`；MySQL `GET_LOCK`；SQLite 进程内 `asyncio.Lock`；
+- 锁只覆盖 claim，不覆盖整个 run；
+- `waiting` 视为可回放终态，不算 active；
+- stale 只标 `failed + error_stage=stale`，不删除 trace。
+
+### 验证
+
+见 `tests/test_agent_run_state.py`。
+
+```
+pytest tests/test_agent_run_state.py
+6 passed
+```
+
+```
+core suite
+files=33 ok=33 failed_files=0
+cases passed=381 failed=0 errors=0
+```
+
+### 偏差
+
+- active trace 查询限定同 endpoint（`/api/agent/runtime/chat`），避免 progress trace 误当运行态；
+- SQLite 进程锁 key 加 loop id，避免测试多事件循环复用旧 `asyncio.Lock`；
+- `_stale_before` 未使用，已删除。
+
+
