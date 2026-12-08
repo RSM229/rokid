@@ -383,9 +383,12 @@
 .img-btn { width: 64rpx; height: 64rpx; border-radius: 50%; background-color: rgba(255,255,255,0.50); background-repeat: no-repeat; background-position: center; background-size: 58%; flex-shrink: 0; }
 .img-btn.ic-img-camera { background-color: var(--brand, #2f3237); -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%201024%201024%22%3E%3Cpath%20fill=%22%231677ff%22%20d=%22M896%20256H128v576h768zm-199.4-64-32-64h-305l-32%2064zM96%20192h160l46.3-92.6A64%2064%200%200%201%20359.6%2064h305a64%2064%200%200%201%2057.1%2035.3l46.5%2092.7H928a32%2032%200%200%201%2032%2032v640a32%2032%200%200%201-32%2032H96a32%2032%200%200%201-32-32V224a32%2032%200%200%201%2032-32m416%20512a160%20160%200%201%200%200-320%20160%20160%200%200%200%200%20320m0%2064a224%20224%200%201%201%200-448%20224%20224%200%200%201%200%20448%22/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%201024%201024%22%3E%3Cpath%20fill=%22%231677ff%22%20d=%22M896%20256H128v576h768zm-199.4-64-32-64h-305l-32%2064zM96%20192h160l46.3-92.6A64%2064%200%200%201%20359.6%2064h305a64%2064%200%200%201%2057.1%2035.3l46.5%2092.7H928a32%2032%200%200%201%2032%2032v640a32%2032%200%200%201-32%2032H96a32%2032%200%200%201-32-32V224a32%2032%200%200%201%2032-32m416%20512a160%20160%200%201%200%200-320%20160%20160%200%200%200%200%20320m0%2064a224%20224%200%201%201%200-448%20224%20224%200%200%201%200%20448%22/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 .img-btn-text { font-size: 28rpx; }
-.input-wrapper { flex: 1; min-height: 148rpx; border-radius: 48rpx; background: #ffffff; display: flex; align-items: center; padding: 0 26rpx; }
+.input-wrapper { flex: 1; min-height: 148rpx; border-radius: 48rpx; background: #ffffff; display: flex; align-items: center; padding: 0 26rpx; position: relative; }
 .input-wrapper.recording { background: linear-gradient(135deg, rgba(185,56,56,0.85) 0%, rgba(212,74,74,0.85) 100%); }
 .recording-hint { display: flex; align-items: center; gap: 12rpx; color: #fff; font-size: 28rpx; font-weight: 600; }
+/* 🔴 2026-12-08 录音浮层：盖在原地保留的 editor/textarea 上面（不再用 wx:if 销毁输入框，
+   否则键盘收起触发页面回落滚动会打断按住动作，见 wxml 同日注释） */
+.recording-hint-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 4; justify-content: center; border-radius: inherit; background: linear-gradient(135deg, rgba(185,56,56,0.85) 0%, rgba(212,74,74,0.85) 100%); }
 .rec-dot { width: 16rpx; height: 16rpx; border-radius: 50%; background: #fff; animation: rec-pulse 0.8s infinite; }
 @keyframes rec-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
 .chat-input { width: 100%; height: 148rpx; font-size: 32rpx; line-height: 148rpx; }

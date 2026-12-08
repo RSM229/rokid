@@ -376,7 +376,12 @@
           <!-- 富文本输入（基础库 ≥2.7.0）：@ 引用渲染成行内彩色胶囊，和普通文字明显区分。
                微信 <textarea> 只能放纯文本，行内样式只有 <editor> 能做到。
                低版本基础库 wx:if 为 false，自动回退到下面的 textarea + 纯文本 token。 -->
-          <editor wx:if="{{useEditor && !recording}}"
+          <!-- 🔴 2026-12-08 录音不再销毁输入框（wx:if 里去掉 !recording）：
+               键盘弹出时 editor 持有焦点，录音一启动就销毁它 → 键盘收起 + adjust-position
+               页面回落滚动 → 触摸被滚动打断产生 touchcancel → onInputTouchCancel 按惯例
+               作废录音，表现为「键盘一弹长按录音就失效」。改为输入框原地保留，
+               录音提示改成盖在输入框上的绝对定位浮层（见 .recording-hint-overlay）。 -->
+          <editor wx:if="{{useEditor}}"
             id="chat-editor"
             class="chat-input chat-editor"
             placeholder="{{attachments.length ? '可补充说明，再点发送' : (noProject ? '问我规范、工艺、天气都行；记录现场工作需先加入项目' : '发消息或按住说话')}}"
@@ -390,7 +395,7 @@
             adjust-position="{{false}}"
             cursor-spacing="{{24}}"
           />
-          <textarea wx:elif="{{!recording}}"
+          <textarea wx:elif="{{!useEditor}}"
             class="chat-input chat-textarea"
             focus="{{draftFocus}}"
             value="{{input}}"
@@ -406,7 +411,7 @@
             adjust-position="{{false}}"
             cursor-spacing="{{24}}"
           />
-          <view wx:else class="recording-hint">
+          <view wx:if="{{recording}}" class="recording-hint recording-hint-overlay">
             <view class="rec-dot"></view>
             <text>录音中…松开发送</text>
           </view>
