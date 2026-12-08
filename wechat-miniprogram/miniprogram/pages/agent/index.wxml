@@ -1,6 +1,10 @@
 <!-- --kb 注入键盘高度（px）：页面底部留白与 @ 面板位移都基于它。
-     微信只把 textarea 自己顶上去，fixed 层不受影响，所以必须显式让这些层跟着抬。 -->
-<view class="page {{keyboardOpen ? 'kb-open' : ''}}" style="padding-top: {{statusBarHeight}}px;; --kb-inset: {{keyboardInset}}px; {{themeStyle}}" bindtap="onPageTap">
+     微信只把 textarea 自己顶上去，fixed 层不受影响，所以必须显式让这些层跟着抬。
+     🔴 2026-12-08 根容器高度用实测 windowHeight，不用 100vh：
+     Android 键盘弹起视口缩小但 100vh 不跟随（vh 按初始视口算），inset≈0 时
+     输入栏正好留在键盘下面（用户真机「一弹键盘就遮住聊天框」）；
+     iOS/模拟器 windowHeight 不变，px 高度与 100vh 等价，无回归。 -->
+<view class="page {{keyboardOpen ? 'kb-open' : ''}}" style="padding-top: {{statusBarHeight}}px; height: {{windowHeight ? windowHeight + 'px' : '100vh'}}; --kb-inset: {{keyboardInset}}px; {{themeStyle}}" bindtap="onPageTap">
   <tab-bar wx:if="{{!keyboardOpen}}" active="agent" bind:doubletap="onTabDoubleTap" />
   <!-- Custom Nav Bar -->
   <!-- 导航栏只覆盖标题那一条（navBarHeight），状态栏区域留空透出页面底色。
