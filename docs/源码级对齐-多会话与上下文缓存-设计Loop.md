@@ -287,16 +287,225 @@ POST /agent/requests/{request_id}/cancel
 
 修正 v1：heartbeat 由 runtime 每步更新；TTL 大于模型最大超时；前端看到 stale 先查一次，不立即判失败。
 
-## 5. 未决问题（进入 D2）
+## 4A. D2：锁、schema、API 与前端生命周期（v2）
 
-1. 会话级锁落在 `AgentConversationMemory` 还是新 `AgentRun` 表？需要 D2 给出 schema/兼容方案。
-2. 取消标志列名/迁移；MySQL expand-contract。
-3. active-run API 返回 progress 上限/分页。
-4. 前端 per-conversation 状态：只做“服务端优先 + 当前页”，还是引入 map？D2 决定。
-5. 页面 `redirectTo` 销毁时，微信是否 abort 请求；需要真机验证。
-6. Phase 1 是否值得做 detached task，还是仅 trace + 同步请求？D2 权衡。
-7. compaction checkpoint 插入位置与 tool pair 平衡。
-8. 缓存前缀 hash 的测试口径（序列化顺序、tools 顺序）。
+### 4A.1 本轮源码复核
+
+新增依据：
+
+- DSH 单写者：`packages/core/session/src/index.ts:977` `enter` 的同 id 碰撞检查；`:1088` `flush`。
+- Codex 运行态注册：`codex-rs/core/src/thread_manager.rs:328` / `:1440`；app-server 附着：`thread_processor.rs:4809`、`thread_state.rs:50`。
+- 本项目的 DB 锁先例：`cloud-backend/app/services/agent_session_events.py:88-121` 已用 MySQL `GET_LOCK` + `RELEASE_LOCK` 跨事务串行化 seq。
+- 本项目已有 Redis：`cloud-backend/app/services/agent_seq.py:39-65`；`config.py:317`。
+
+结论：不必新造锁服务；复用 Redis/MySQL 锁，`AgentRequestTrace` 作为唯一运行态投影。
+
+### 4A.2 D2 反驳
+
+#### O11（Critical）只靠 trace 查询仍有竞态
+
+`SELECT running` 与 `INSERT trace` 之间，两个副本都能通过。
+
+修正 v2：
+
+- 先获取**会话级短锁**，再查/建 trace；
+- 锁只保护“检查 + 创建”，不覆盖整个 run；
+- Redis 可用：`SET gdjl:runlock:{user}:{scope}:{conversation} {request_id} NX PX 8000`；
+- Redis 不可用且 MySQL：复用 `GET_LOCK` 模式，key 用 SHA1；
+- SQLite 测试：进程内 `asyncio.Lock` map（仅测试/单进程）；
+- 锁获取失败：**fail closed**，返回 503/409，不允许并发双跑。
+
+#### O12（Critical）stale 判断与锁顺序
+
+修正 v2：
+
+- 锁内先查 active trace；
+- 若 `updated_at` 超过 `RUN_STALE_SECONDS`（默认 900），标 `failed`，`error_stage='stale'`，追加 `run/stale` 事件，再允许新 run；
+- 不做“先标 stale 再抢锁”，避免双标；
+- heartbeat：runtime 每步/每 progress 更新 `updated_at`；不新增 heartbeat 列。
+
+#### O13（High）active-run 查询没有合适索引
+
+现有 `AgentRequestTrace` 只有 `(user_id, project_id)` 和 `request_id` 唯一索引。
+
+修正 v2：新增索引：
+
+```sql
+CREATE INDEX ix_agent_request_traces_conversation_status
+  ON agent_request_traces (user_id, project_id, conversation_id, status, updated_at);
+```
+
+`project_id` 为 NULL 时查询用 `IS NULL`；索引仍可用前缀列。
+
+#### O14（High）前端页面销毁时传输层可能 abort
+
+微信 `redirectTo` 销毁页面时，不能假设 fetch 一定继续。
+
+修正 v2：
+
+- 设计目标改为“**可观察、可恢复、不误取消**”，不承诺传输层一定续跑；
+- 页面销毁后重进：active-run 查询 trace；
+- 若 trace 因传输中断停在 running，TTL 后 stale；
+- 需要真机测试 `redirectTo` 行为，结果写入设计；
+- 真正“客户端上传后服务端继续执行”只能在服务端已接收请求后成立，上传阶段仍是客户端责任。
+
+#### O15（High）request_id 幂等
+
+`AgentRequestTrace.request_id` 已唯一。
+
+修正 v2：
+
+- 同 request_id 已存在：返回现有 trace，不新建 task；
+- 若已终态：返回终态，不重复执行；
+- 前端重试沿用 request_id 或换新 id，需明确。
+
+#### O16（Medium）取消语义
+
+现有 trace 没有取消标志；`finish_request` 只把 failed 特殊处理，其余 completed。
+
+修正 v2：
+
+- 新增 `cancel_requested BOOLEAN NOT NULL DEFAULT 0`；
+- `POST /agent/requests/{id}/cancel` 置 1；
+- runtime 在每个 step 边界检查；命中则 `finish_request(status='cancelled')`，不再 append assistant；
+- 前端 `stopGeneration` 调 cancel API，再 abort 本地请求；
+- `finish_request` 增加 cancelled 分支，`finished_at` 正常写。
+
+#### O17（Medium）active-run 返回 progress 过大
+
+修正 v2：
+
+- active-run 只返回最近 100 条 progress；
+- 需要更早进度走 `/agent/requests/{id}?after_sequence=`；
+- 返回 `latest_progress_sequence` 供前端增量。
+
+#### O18（Medium）前端只靠本地 progress 不够
+
+修正 v2：
+
+- 打开会话：`detail` 与 `active-run` 并行请求；
+- active-run 存在：构造 progress 占位（request_id 来自服务端），再 poll；
+- 本地 progress 仅作 fallback；
+- `onShow` 重新拉 active-run，不只 `resumeAgentProgress` 本地消息；
+- 保留 `isActiveConversation` 只控制 UI 写入。
+
+#### O19（Medium）多副本下 active-run 查询到 running，但 task 在别的副本
+
+修正 v2：
+
+- Phase 1 明确“观察，不附着执行”；
+- 前端 poll trace/progress，不尝试控制别的副本 task；
+- 取消通过 DB flag，由运行副本轮询；
+- Phase 2 durable worker 才解决跨副本接管。
+
+### 4A.3 v2 状态与锁（定稿候选）
+
+```
+acquire_lock(user, project, conversation)
+  -> active trace?
+       same request_id -> return existing
+       nonterminal     -> 409 {request_id,status}
+       stale           -> mark failed(stale), append run/stale
+  -> create trace(status=running, request_id)
+release_lock
+create detached task; await shield
+```
+
+- 锁 TTL 8s；获取超时 3s；release 用 compare-and-delete（Redis Lua）或 `RELEASE_LOCK`。
+- 任务注册表仅进程内，防 GC；不跨副本。
+- trace 是唯一事实源；task 崩溃后 stale 清理。
+- 终态：`completed/failed/cancelled`；stale 写 `failed + error_stage=stale`。
+
+### 4A.4 API 契约（v2）
+
+```
+GET /agent/conversations/{conversation_id}/active-run
+200 {
+  "active": true|false,
+  "run": null | {
+    "request_id": str,
+    "status": "running|waiting|completed|failed|cancelled",
+    "current_stage": str,
+    "started_at": iso,
+    "updated_at": iso,
+    "stale": bool,
+    "progress_events": [...最多100],
+    "latest_progress_sequence": int
+  }
+}
+```
+
+```
+GET /agent/requests?conversation_id=...&limit=20
+```
+
+`trace_payload` 增加：
+
+```json
+{"conversation_id": "...", "stale": false}
+```
+
+```
+POST /agent/requests/{request_id}/cancel
+-> {"request_id":..., "status":"cancelling|cancelled"}
+```
+
+### 4A.5 迁移（expand-contract）
+
+新增迁移文件：
+
+`cloud-backend/migrations/2026-12-08_agent_run_state.sql`
+
+```sql
+ALTER TABLE agent_request_traces
+  ADD COLUMN cancel_requested TINYINT(1) NOT NULL DEFAULT 0;
+
+CREATE INDEX ix_agent_request_traces_conversation_status
+  ON agent_request_traces
+  (user_id, project_id, conversation_id, status, updated_at);
+```
+
+顺序：
+
+1. 先执行迁移（只加列/索引，向后兼容）；
+2. 再部署读写 `cancel_requested` 的代码；
+3. 回滚只回代码，不回滚列/索引；
+4. SQLite 测试用 `create_all`，模型字段同步。
+
+不新增 `agent_runs` 表；`AgentRequestTrace` 继续作为唯一 trace/run 投影。
+
+### 4A.6 前端生命周期（v2）
+
+- `loadHistoryItem` / `restoreLatestConversation`：
+  - detail + `GET active-run` 并行；
+  - active-run 存在则构造占位（服务端 request_id），`resumeAgentProgress` 改为接受外部 request_id；
+- `onShow`：调 `refreshActiveRun()`，不只看本地 messages；
+- `onHide`：停 poll，**不 cancel**；
+- `onUnload`：不 abort；重进走 active-run；
+- `sendRuntimeAttachments`：删除 `:1829` 的提前 return；上传完始终 POST；
+- `stopGeneration`：先 `POST cancel`，再 abort；
+- `isActiveConversation` 只包 UI 写入（patch/add/finish/loading），不包请求发送；
+- 本地 `localSessionMessages` 继续作 fallback，不作事实源。
+
+### 4A.7 D2 后的未决（进入 D3）
+
+1. Redis 不可用且 MySQL `GET_LOCK` 也失败时，fail closed 的 HTTP 码/重试语义。
+2. `updated_at` 心跳更新频率与 DB 写放大（每步 vs 每 progress batch）。
+3. 同会话 `waiting`（等待用户补充）是否算 active run；本设计暂算 active，阻止第二 run。
+4. active-run 与 detail 的时序：detail 可能先返回旧消息，active-run 后到；前端如何避免闪烁。
+5. 页面销毁时上传阶段丢失的附件是否需要服务端暂存（暂定不做，记录限制）。
+
+## 5. 未决问题（D3 队列）
+
+D2 已解决锁/schema/API/前端生命周期的核心问题；D3 聚焦前缀缓存与压缩：
+
+1. `PromptEnvelope` 的精确序列化顺序与 hash 口径。
+2. runtime snapshot 的存储形态：复用 `context/inject` 还是新事件类型。
+3. 工具 schema 稳定集合的权限过滤时机与执行二次校验。
+4. 去掉 `limit=60` 后，compaction 触发/保留/摘要角色的精确算法。
+5. compaction 与 tool-call/tool-result 配对边界。
+6. `cached_tokens` 基线、采样窗口与回归阈值。
+7. D2 遗留：stale TTL、waiting 是否 active、detail/active-run 时序。
 
 ## 6. 开发 Loop 规则（冻结后执行）
 
@@ -337,11 +546,19 @@ POST /agent/requests/{request_id}/cancel
 | D0-4 | system/tools 稳定，动态上下文尾部 append | Codex/DSH | accepted |
 | D0-5 | compaction summary 用 user checkpoint | Codex/DSH | accepted |
 | D0-6 | 禁止每轮 `limit=60` 滑窗 | DSH deriveMessages / Codex | accepted |
+| D2-1 | 复用 `AgentRequestTrace`，不建 `agent_runs` 表 | 现有字段/索引 | accepted |
+| D2-2 | 会话锁：Redis NX PX，MySQL GET_LOCK fallback，SQLite 进程锁 | agent_seq/agent_session_events 先例 | accepted |
+| D2-3 | 锁只保护 check+create，trace 为事实源 | Codex/DSH 单写者 | accepted |
+| D2-4 | stale TTL 900s，标 failed+error_stage=stale | O12 | accepted |
+| D2-5 | 新增 `cancel_requested` 列 + conversation/status 索引 | O13/O16 | accepted |
+| D2-6 | active-run API 返回最近100条 progress | O17 | accepted |
+| D2-7 | 前端服务端优先，本地 progress 仅 fallback | O18 | accepted |
+| D2-8 | Phase 1 只观察不接管跨副本 task | O19 | accepted |
 
 ## 8. 状态账本
 
-- 当前轮：D0 + D1（v1）
-- 下一轮：D2（锁/schema/前端生命周期）
-- 未决 objection：见 §5
+- 当前轮：D2（v2）
+- 下一轮：D3（PromptEnvelope/compaction/前缀缓存）
+- 未决 objection：见 §5、§4A.7
 - 设计冻结：未完成
 - 开发：未开始
