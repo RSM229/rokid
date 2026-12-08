@@ -161,6 +161,7 @@ def build_type_confirmation(
     stage: str = "created",
     filled_by_type: dict[str, set[str]] | None = None,
     closing: str | None = None,
+    points_map: dict[str, tuple[str, list[str]] | None] | None = None,
 ) -> str:
     """按记录类型聚合，生成「该类内容/要点 + 待填栏目 + 请确认」。
 
@@ -168,6 +169,10 @@ def build_type_confirmation(
     避免本模块再复制一份正式表名。stage=plan 时结尾引导点「确认生成」。
     ``filled_by_type``：建档后各类型实际已写库的 canonical，用于剔除「待填」；
     ``closing``：调用方按本轮实际情况给出结尾话术（已写入 / 仍需确认）。
+    ``points_map``（2026-12-08 ④）：{identified: (proc, points)|None}，
+    由异步调用方经 ``resolve_acceptance_points``（含 LLM rerank 仲裁）
+    预先解析后传入，保证「回执展示的」与「落库的」要点同源；不传则
+    沿用词表+语义兜底的同步路径（同步调用方行为不变）。
     🔴 识别出的施工内容（identified）只作内部依据：用于匹配验收要点、
     落 content_json，不写进标题或正文（2026-11-16 用户「都要」）。
     """
@@ -199,8 +204,14 @@ def build_type_confirmation(
             # 2026-11-17 用户给的样例：标题单独一行，①②③ 再逐行列出
             body = f"巡视内容（GD-B-214）：\n{_circled(items)}" if items else "巡视内容：待补"
         elif rtype == "验收":
-            # 2026-12-08 ②：词表匹配不到时走语义兜底（开关与门槛在 agent_match_config.json）
-            _proc, points = _aat.match_points_with_fallback(identified)
+            # 2026-12-08 ④：调用方经 resolve_acceptance_points（含 LLM rerank）
+            # 预解析的 points_map 优先——回执与落库同一份要点；不传走同步兜底。
+            _over = (points_map or {}).get(identified) if points_map is not None else None
+            if _over is not None:
+                _proc, points = _over
+            else:
+                # 2026-12-08 ②：词表匹配不到时走语义兜底（开关与门槛在 agent_match_config.json）
+                _proc, points = _aat.match_points_with_fallback(identified)
             if points:
                 has_points = True
                 # 要点原文自带 ① ② ③，逐条换行、别再套一层序号。
@@ -269,6 +280,60 @@ def acceptance_points_for(groups: list[Any]) -> dict | None:
         "text": "\n".join(items),
         "confirmed": False,
     }
+
+
+async def resolve_acceptance_points(
+    groups: list[Any],
+) -> tuple[dict | None, dict[str, tuple[str, list[str]] | None]]:
+    """验收组要点解析（2026-12-08 ④ 含 LLM rerank 仲裁）。
+
+    返回 ``(points_dict, points_map)``：
+    - ``points_dict`` 与 :func:`acceptance_points_for` 同形状（落
+      ``content_json.acceptance_points``）；
+    - ``points_map`` 传给 :func:`build_type_confirmation`，回执展示与
+      落库同一份要点。
+
+    路由：词表命中 → 确定性快路径，不进 LLM；词表空手 → rerank 仲裁
+    （picked 换成精选条目 / discarded 返回 None 走「说下工序名」引导 /
+    网关不可用沿用语义兜底结果）。``points_map`` 以本组 identified 为
+    键；同一批多验收组时调用方逐组解析并合并，组合 identified 查不到
+    时回执自动退回同步兜底路径。
+    """
+    identified = _identified(groups)
+    kw_proc, kw_points = _aat.match_points_by_text(identified)
+    if any(str(p).strip() for p in kw_points):
+        items = [str(p).strip() for p in kw_points if str(p).strip()]
+        return ({
+            "procedure": str(kw_proc or ""),
+            "identified": identified,
+            "points": items,
+            "text": "\n".join(items),
+            "confirmed": False,
+        }, {identified: (str(kw_proc or ""), list(kw_points))})
+    base = acceptance_points_for(groups)
+    from app.services.acceptance_rerank import rerank_candidates
+    pick, status = await rerank_candidates(identified)
+    if status == "picked" and pick:
+        items = [str(p).strip() for p in (pick.get("split_points") or [])
+                 if str(p).strip()]
+        if items:
+            return ({
+                "procedure": str(pick.get("item") or ""),
+                "identified": identified,
+                "points": items,
+                "text": "\n".join(items),
+                "confirmed": False,
+            }, {identified: (str(pick.get("item") or ""), items)})
+        # 拆分要点缺失（理论上不该发生）→ 当作 skipped，沿用语义兜底
+        status = "skipped"
+    if status == "discarded":
+        # LLM 主动弃选：不臆造要点，回落「说下工序名」引导
+        return None, {identified: None}
+    # skipped（开关关 / 无候选 / 网关异常）：沿用语义兜底，行为与 ② 一致
+    if base is None:
+        return None, {identified: None}
+    return (base, {identified: (str(base.get("procedure") or ""),
+                                list(base.get("points") or []))})
 
 
 # 历史草案曾把匹配到的规范工序名写在要点前（「工序名：① …」）。

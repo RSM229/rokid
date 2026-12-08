@@ -1518,6 +1518,10 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
 
     created: list[tuple[str, WorkRecord, list[str]]] = []
 
+    # 2026-12-08 ④：验收组逐组经 rerank 仲裁解析要点，identified→(proc,points)|None
+    # 的映射传给 build_type_confirmation，回执与落库同源（rerank 后不漂移）。
+    _pts_maps: dict[str, tuple[str, list[str]] | None] = {}
+
 
 
     _mk = (ctx.message or "").strip()
@@ -1547,7 +1551,9 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
         acc_type = ""
         if rtype == ACCEPTANCE:
             try:
-                acc_points = split_record_confirm.acceptance_points_for([g])
+                acc_points, _pts_map_g = await split_record_confirm.resolve_acceptance_points([g])
+                if _pts_map_g:
+                    _pts_maps.update(_pts_map_g)
             except Exception:
                 logger.debug("acceptance points for split record failed", exc_info=True)
 
@@ -1732,6 +1738,7 @@ async def _create_split_records(ctx: "ToolContext", groups: list) -> dict:
             groups, display=_split_record_display_name,
             created_ids=ids_by_type, stage="created",
             filled_by_type=filled_by_type,
+            points_map=_pts_maps,
             closing=(
                 "以上按类型带出，请确认是否符合现场情况；不符合直接说要改哪项，"
                 "要补的栏位一并告诉我。都符合就回「写入正式记录」。"
