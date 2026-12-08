@@ -335,11 +335,9 @@ ITEMS: list[tuple[str, str, str, str, str, str]] = [
 ]
 
 #: 泛词黑名单：查询串本身是这类词时不做要点全文匹配，防「验收」等字全表命中
-_NOISE_TEXTS: frozenset[str] = frozenset((
-    "验收", "检验", "检查", "巡查", "巡视", "旁站", "复工", "交底", "复查", "复核",
-    "施工", "工程", "隐蔽", "关键", "工序", "部位", "过程", "回填", "记录", "报告",
-    "情况", "现场", "材料", "设备", "质量", "安全", "整改", "通知", "单", "表",
-))
+#: 2026-12-08：词表外置到 app/data/agent_match_config.json（经 match_config 加载），
+#: 改黑名单不再需要改本生成器；生成器与生成文件保持同一条 import。
+from app.services.match_config import NOISE_TEXTS as _NOISE_TEXTS
 
 
 def search(text, limit: int = 5, prefer_kind: str | None = None):
