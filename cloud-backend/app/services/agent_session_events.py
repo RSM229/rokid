@@ -247,6 +247,80 @@ COMPACT_CHAR_THRESHOLD = settings.agent_runtime_compact_chars
 COMPACT_SUMMARY_CHARS = settings.agent_runtime_compact_summary_chars
 
 
+def derive_messages_rich(
+    events: list[AgentSessionEvent], limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Rich append-only history: user/assistant text, tool_call/tool_result, context/inject.
+
+    Old events without tool_call_id are paired by seq order. No surface[-limit:]
+    truncation is applied unless the caller explicitly passes limit.
+    """
+    shadowed: set[int] = set()
+    for event in events:
+        if event.type == "session/compact":
+            shadowed.update(int(item) for item in (event.data_json.get("shadowed_seqs") or []))
+    messages: list[dict[str, Any]] = []
+    pending_tool_ids: list[str] = []
+    for event in events:
+        if event.seq in shadowed:
+            continue
+        data = event.data_json or {}
+        if event.type == "session/compact":
+            summary = str(data.get("summary") or "").strip()
+            if not summary:
+                continue
+            role = "user" if data.get("checkpoint_id") else "assistant"
+            messages.append({"role": role, "content": summary[:12000]})
+            continue
+        if event.type == "user/message":
+            text = str(data.get("text") or "").strip()
+            if text:
+                messages.append({"role": "user", "content": text})
+            continue
+        if event.type == "context/inject":
+            text = str(data.get("text") or "").strip()
+            if text:
+                messages.append({"role": "user", "content": text})
+            continue
+        if event.type == "assistant/message":
+            text = str(data.get("text") or data.get("summary") or "").strip()
+            if text:
+                messages.append({"role": "assistant", "content": text})
+            continue
+        if event.type == "assistant/tool_call":
+            call_id = str(data.get("tool_call_id") or "").strip() or f"call-{event.seq}"
+            pending_tool_ids.append(call_id)
+            messages.append({
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": call_id,
+                    "type": "function",
+                    "function": {
+                        "name": str(data.get("tool") or ""),
+                        "arguments": json.dumps(data.get("args") or {}, ensure_ascii=False),
+                    },
+                }],
+            })
+            continue
+        if event.type == "tool/result":
+            call_id = str(data.get("tool_call_id") or "").strip()
+            if not call_id and pending_tool_ids:
+                call_id = pending_tool_ids.pop(0)
+            if not call_id:
+                call_id = f"call-{event.seq}"
+            result = data.get("result")
+            content = result if isinstance(result, str) else json.dumps(
+                result if result is not None else {}, ensure_ascii=False, default=str,
+            )
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": content[:12000],
+            })
+    return messages[-limit:] if limit is not None else messages
+
+
 def needs_compact(
     events: list[AgentSessionEvent], *,
     event_threshold: int = COMPACT_EVENT_THRESHOLD,

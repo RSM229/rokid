@@ -273,3 +273,55 @@ cases passed=381 failed=0 errors=0
 - 去掉 `limit=60`；
 - compaction checkpoint 改 user（I6）；
 - 源码锚点：DSH `deriveMessages:778`；我们 `agent_session_events.py:25/170/193`。
+
+## I5：rich history（2026-12-08）
+
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | DSH `packages/core/session/src/index.ts:778-798` deriveMessages 增量全量；Codex `compact.rs` ResponseItem 保留 tool call/result；我们 `agent_session_events.py:25/170/193`、runtime 632-643 |
+| 设计位置 | §4D.5 rich history、§4D.7 T12 |
+| 本轮切片 | `derive_messages_rich`；tool_call/tool_result/context/inject；旧事件 fallback；runtime rich flag；tool_call_id 落库 |
+| 不做 | compaction 角色（I6）；SURFACE_TYPES 旧路径改造；flag 默认关闭 |
+| 验收 | 定向 5 passed；core 381 |
+| 回退 | 关闭 `AGENT_RICH_HISTORY`，回 `derive_messages(limit=60)` |
+
+### 改动
+
+- `agent_session_events.py`
+  - `derive_messages_rich`：
+    - `user/message`/`assistant/message`；
+    - `assistant/tool_call` -> assistant + `tool_calls`；
+    - `tool/result` -> `role=tool` + `tool_call_id`；
+    - `context/inject` -> user snapshot；
+    - `session/compact`：有 `checkpoint_id` 为 user，旧摘要为 assistant；
+    - 无 id 旧事件按 seq/pending 配对；
+    - 默认不截断。
+- `agent_runtime_v2.py`
+  - `AGENT_RICH_HISTORY` 下使用 rich derive；
+  - assistant/tool_call、tool/result 写入 `tool_call_id`。
+- `tests/test_agent_session_events_rich.py`：5 条。
+
+### 验证
+
+```
+pytest tests/test_agent_session_events_rich.py
+5 passed
+
+core suite
+files=33 ok=33 failed_files=0
+cases passed=381 failed=0 errors=0
+```
+
+### 偏差/限制
+
+- 没有改 `SURFACE_TYPES`，旧 `derive_messages` 路径保持原样；rich 是独立投影。
+- `context/inject` 会保留所有历史 snapshot；后 snapshot 文本声明 supersedes，符合 DSH 语义。
+- rich flag 默认关闭；旧路径仍 `limit=60`。
+- compaction 仍走旧 surface/摘要，I6 对齐。
+
+### 下一轮 I6
+
+- compaction：user checkpoint、rich messages、tool pair、无滑窗；
+- 源码锚点：DSH `region.ts:512-514`、Codex `compact.rs:745-859`；我们 `agent_runtime_context.py:32`、`agent_session_events.py:170/193`。

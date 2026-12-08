@@ -229,7 +229,11 @@ async def run(
         context_budget = _context_budget_module.default_budget(profile_provider, profile_model)
     except Exception:
         logger.warning("上下文预算配置不可用，本轮跳过预算门控", exc_info=True)
-    history_preview = agent_session_events.derive_messages(prior_events, limit=60)
+    rich_history = bool(getattr(settings, "agent_rich_history_enabled", False))
+    history_preview = (
+        agent_session_events.derive_messages_rich(prior_events)
+        if rich_history else agent_session_events.derive_messages(prior_events, limit=60)
+    )
     projected_tokens = 0
     if context_budget is not None and context_budget.threshold_tokens is not None:
         projected_tokens = context_budget_module.estimate_messages_tokens(
@@ -244,7 +248,10 @@ async def run(
         limiter=limiter, model_profile=model_profile, progress=progress,
         compacted=compacted, compaction_count=compaction_count,
     )
-    history = agent_session_events.derive_messages(prior_events, limit=60)
+    history = (
+        agent_session_events.derive_messages_rich(prior_events)
+        if rich_history else agent_session_events.derive_messages(prior_events, limit=60)
+    )
     turn = await agent_session_events.current_turn(
         db, user_id=int(user.id), project_id=project_id, conversation_id=conversation_id,
     )
@@ -683,16 +690,18 @@ async def run(
             for call, result in zip(tool_calls, results):
                 function = call.get("function") or {}
                 tool_name = str(function.get("name") or "")
+                tool_call_id = str(call.get("id") or "").strip()[:80]
                 await agent_session_events.append_event(
                     db, user_id=int(user.id), project_id=project_id,
                     conversation_id=conversation_id, type_="assistant/tool_call",
-                    data={"tool": tool_name, "args": _parse_args(function.get("arguments"))},
+                    data={"tool": tool_name, "tool_call_id": tool_call_id,
+                          "args": _parse_args(function.get("arguments"))},
                     turn=turn, source_kind="agent",
                 )
                 await agent_session_events.append_event(
                     db, user_id=int(user.id), project_id=project_id,
                     conversation_id=conversation_id, type_="tool/result",
-                    data={"tool": tool_name, "result": result},
+                    data={"tool": tool_name, "tool_call_id": tool_call_id, "result": result},
                     turn=turn, source_kind="tool", surface_op="append",
                 )
                 if result.get("review_plan") or result.get("proposal") or result.get("ask_user") \
