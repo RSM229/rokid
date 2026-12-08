@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import json
 import logging
@@ -23,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db import async_session
 from app.models.user import Project, User
-from app.services import agent_attachment_service, agent_session_events, agent_tools, model_gateway, model_limiter
+from app.services import agent_attachment_service, agent_run_state, agent_session_events, agent_tools, model_gateway, model_limiter
 from app.services.agent_runtime_context import maybe_compact_context
 from app.services.agent_runtime_finish import (
     _filter_citations,

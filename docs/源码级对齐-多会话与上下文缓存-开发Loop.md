@@ -374,3 +374,54 @@ cases passed=381 failed=0 errors=0
 - 回归：core/full/front；
 - 灰度开关演练、DoD；
 - 真机 T19 未能自动执行，记录手工清单。
+
+## I7：回归/DoD（2026-12-08）
+
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | 全部 D0-D5 / I0-I6 锚点复读 |
+| 设计位置 | §4D.7 T20、§4D.9 灰度、§4D.10 风险 |
+| 本轮切片 | full/core/front 回归；公开端点/nameerror 修复；DoD 证据 |
+| 不做 | 生产迁移执行；生产部署；真机 T19 |
+| 验收 | full 0 failed；core 381；front 239 |
+| 回退 | 关四个开关；回代码 |
+
+### 回归中发现并修复
+
+1. `tests/test_public_endpoints.py` 失败：`GET /api/watermark/weather` 新增后无鉴权。
+   - 水印相机页登录后调用；
+   - 已加 `Depends(get_current_user)`，避免匿名刷外部天气额度。
+2. `test_nameerror_regression` 失败：
+   - `agent_runtime_v2.py` 使用 `hashlib` / `agent_run_state` 但顶层未 import；
+   - 已补顶层 import。
+
+### 最终证据
+
+```
+full isolated
+files=173 ok=170 skipped_files=3 failed_files=0
+cases passed=1368 failed=0 errors=0
+
+core
+files=33 ok=33 failed_files=0
+cases passed=381 failed=0 errors=0
+
+frontend
+tsc=ok
+# tests 239
+# pass 239
+# fail 0
+```
+
+### 偏差/限制
+
+- 生产迁移未执行；部署前必须先跑 `2026-12-08_agent_run_state.sql`。
+- 四个开关默认关闭，未做生产灰度。
+- 真机 T19（settings 切换、redirectTo 销毁、跨设备）仍需手工验收。
+- Phase 1 仍不承诺进程崩溃续跑；工具副作用非 exactly-once。
+
+### 结论
+
+源码级对齐开发 Loop I0-I7 完成；代码、测试、设计/开发/DoD 文档已推送。
