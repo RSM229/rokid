@@ -1687,6 +1687,121 @@ FILLERS.update({
 })
 
 
+def fill_gdaq_30309(doc: DocxDocument, data: dict) -> None:
+    """GDAQ30309 安全隐患整改通知回复（施工单位项目部报监理）。
+
+    模板按用户样例（安全隐患整改通知2023.2.8（219）与回复.pdf 第3页）重建：
+    回复正文大格 / 专业监理工程师审查意见 / 总监理工程师审核意见，三行一列。
+    正文锚点措辞与模板占位一一对应，改模板措辞必须同步改这里。
+    审查/审核意见与复查日期只在数据已存在时回填，不替未发生的复查编造内容。
+    """
+    pn = str(data.get("project_name") or "")
+    dn = str(data.get("doc_number") or "")
+    _replace_text(doc.paragraphs, _HEADER_ALT_PROJECT, f"{_HEADER_ALT_PROJECT}{pn}")
+    if dn:
+        # 模板编号行预印「GDAQ30309-」前缀：doc_number 已含完整编号则整行重写，否则拼在前缀后
+        for para in doc.paragraphs:
+            t = (para.text or "").strip()
+            if not t.startswith(_HEADER_NO):
+                continue
+            rest = t[len(_HEADER_NO):].strip()
+            if rest and dn.upper().startswith(rest.upper()):
+                body_text = _HEADER_NO + dn
+            elif rest:
+                body_text = _HEADER_NO + rest + dn
+            else:
+                body_text = _HEADER_NO + dn
+            if para.runs:
+                para.runs[0].text = body_text
+                for r in para.runs[1:]:
+                    r.text = ""
+            break
+    if not doc.tables:
+        return
+    body = doc.tables[0].cell(0, 0)
+
+    # 致（项目监理机构）：整行重写「致：（项目监理机构）」为内联收件单位
+    to_unit = str(data.get("to_unit") or data.get("supervision_org") or "").strip()
+    if to_unit:
+        done = False
+        for para in body.paragraphs:
+            t = (para.text or "").strip()
+            if t.startswith("致："):
+                if para.runs:
+                    para.runs[0].text = f"致：{to_unit}"
+                    for r in para.runs[1:]:
+                        r.text = ""
+                done = True
+                break
+        if not done:
+            _append_after_label(body, "致：", to_unit)
+
+    # 接通知编号 / 下发日期两句（占位措辞与模板一致）
+    notice_no = str(data.get("notice_number") or "").strip()
+    notice_date_cn = _fmt_ymd_cn(data.get("notice_date"))
+    has_notice_date = bool(str(data.get("notice_date") or "").strip())
+    if notice_no:
+        _replace_text(body.paragraphs, "我方接到编号为《安全隐患整改通知》后",
+                      f"我方接到编号为 {notice_no} 的安全隐患整改通知后")
+        _replace_text(body.paragraphs, "根据贵司下发《安全隐患整改通知》的内容",
+                      f"根据贵司下发《安全隐患整改通知—{notice_no}》的内容")
+    if has_notice_date and notice_date_cn:
+        _replace_text(body.paragraphs, "根据贵司下发", f"根据贵司 {notice_date_cn} 下发")
+
+    # 整改情况：逐条紧跟标签段插入（默认一句话由 hazard_rectification 生成）
+    rectify = str(data.get("rectify_desc") or "").strip()
+    if rectify:
+        _append_after_label(body, "整改情况：", rectify)
+
+    # 施工单位落款
+    unit = str(data.get("construction_unit") or "").strip()
+    if unit:
+        _fill_signature_inline(body, "施工单位（项目章）：", unit)
+    manager = str(data.get("contractor_manager") or "").strip()
+    if manager:
+        _fill_signature_inline(body, "项目负责人（签名）：", manager)
+    reply_date = data.get("reply_date") or data.get("date") or ""
+    if reply_date:
+        for para in body.paragraphs:
+            if _is_date_placeholder_para(para):
+                _fill_date_runs(para, reply_date)
+                break
+
+    # 专业监理工程师审查意见（未复查则留白手写）
+    review = doc.tables[0].cell(1, 0)
+    opinion = str(data.get("supervision_opinion") or "").strip()
+    if not opinion:
+        conclusion = str(data.get("recheck_conclusion") or "").strip()
+        if conclusion:
+            opinion = f"复查结论：{conclusion}"
+    if opinion:
+        _append_after_label(review, "专业监理工程师审查意见：", opinion)
+    engineer = str(data.get("supervision_engineer") or "").strip()
+    if engineer:
+        _fill_signature_inline(review, "专业监理工程师（签名）：", engineer)
+    review_date = data.get("review_date") or data.get("recheck_date") or ""
+    if review_date:
+        for para in review.paragraphs:
+            if _is_date_placeholder_para(para):
+                _fill_date_runs(para, review_date)
+                break
+
+    # 总监理工程师审核意见
+    audit = doc.tables[0].cell(2, 0)
+    org = str(data.get("supervision_org") or "").strip()
+    if org:
+        _fill_signature_inline(audit, "项目监理机构（盖章）：", org)
+    audit_date = data.get("recheck_date") or ""
+    if audit_date:
+        for para in audit.paragraphs:
+            if _is_date_placeholder_para(para):
+                _fill_date_runs(para, audit_date)
+                break
+
+
+FILLERS.update({"gdaq_30309_huifu": fill_gdaq_30309})
+
+
 #: 通用 fallback 的标签→字段映射（用于未专门编写填充器的模板）
 GENERIC_FIELD_MAP = {
     "工程名称": "project_name",
@@ -1936,10 +2051,6 @@ def render_form(form_code: str, data: dict, output_dir: Path | None = None) -> P
     if spec is None:
         raise ValueError(f"未知表式：{form_code}")
     if not spec.template:
-        if form_code == "gdaq_30309_huifu":
-            raise ValueError(
-                "GDAQ30309 官方可编辑模板尚未取得授权文件；为避免把自制版误认为官方原表，暂不生成该表。"
-            )
         # 无模板的表式：降级输出简单 docx（标题 + 字段表）
         return _render_plain_docx(spec, data, output_dir)
 
