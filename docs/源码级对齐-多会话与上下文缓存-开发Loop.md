@@ -167,3 +167,53 @@ cases passed=381 failed=0 errors=0
 - 源码锚点：DSH `agent.ts:314`；我们 `index.ts:1033/1051/1829`；
 - 设计：§4D.3；
 - 验收：T15-T18。
+
+## I3：前端 active-run/切会话/取消（2026-12-08）
+
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | DSH `agent.ts:314` turn 服务端执行；DSH `agent.ts:188` cancel；我们 `index.ts:1033 onHide`、`:1051 onUnload`、附件发送守卫 |
+| 设计位置 | §4D.3 active-run/取消、§4D.7 T15-T18 |
+| 本轮切片 | active-run 类型/刷新、detail 合并、onShow 重新拉、附件始终 POST、stopGeneration 先 cancel、源码契约测试 |
+| 不做 | 真机 e2e；stream；上传阶段断网恢复；跨设备手工验证 |
+| 验收 | tsc + frontend 239；core 未变 |
+| 回退 | 删除前端改动；服务端 flag 仍未开启 |
+
+### 改动
+
+- `index.ts`
+  - `ActiveRunResponse`；
+  - `refreshActiveRun(conversationId)`：GET active-run，running 时建/补齐 progress 占位并 poll；
+  - `applyConversationDetail` / `loadHistoryItem` / `onShow` 接 active-run；
+  - `sendRuntimeAttachments`：删除请求前提前 return，请求始终发出，UI 写入才受 `isActiveConversation` 控制；
+  - `stopGeneration` 改 async：先 `POST cancel`，再本地 abort；
+  - `cancelAgentRequest` helper。
+- `tests/agent-active-run.test.cjs`：源码契约 3 条。
+
+### 验证
+
+```
+npx tsc --noEmit
+通过
+
+npm test
+# tests 239
+# pass 239
+# fail 0
+```
+
+### 偏差/限制
+
+- 前端契约测试是源码级，不是真机/页面级；
+- active-run 只在 `remoteConversationId` 存在时 onShow 刷新；
+- 上传阶段用户点停止时还没有 trace，cancel 可能无处可发；上传完成后请求仍会发出；
+- 未验证 `redirectTo` 销毁时传输层行为（T19）。
+
+### 下一轮 I4
+
+- PromptEnvelope：静态 system、runtime snapshot、稳定 tools；
+- 源码锚点：DSH `runtime-context.ts:76`、Codex `PromptCacheKey:345`、我们 `agent_runtime_prompt.py:20/56`、`agent_runtime_v2.py:289-324`；
+- 设计 §4D.5；
+- 验收 T9-T11。

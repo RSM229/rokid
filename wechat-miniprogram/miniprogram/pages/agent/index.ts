@@ -440,6 +440,20 @@ interface RemoteConversationDetail extends RemoteConversationSummary {
   oldest_message_id?: number | null
 }
 
+interface ActiveRunResponse {
+  active: boolean
+  run: null | {
+    request_id: string
+    status: string
+    current_stage: string
+    started_at?: string | null
+    updated_at?: string | null
+    stale?: boolean
+    progress_events?: Array<Record<string, unknown>>
+    latest_progress_sequence?: number
+  }
+}
+
 /** 服务端 upload_image（/media/images）返回的水印识别结果 */
 interface ServerWatermark {
   available?: boolean
@@ -979,6 +993,9 @@ Page(themed({
     this.loadPendingDrafts()
     void this.loadTodoPendingCount()
     void this.resumeAgentProgress()
+    if (this.data.mode === 'chat' && this.data.remoteConversationId) {
+      void this.refreshActiveRun(this.data.remoteConversationId)
+    }
     this.refreshHeroGreeting()
   },
 
@@ -1276,6 +1293,69 @@ Page(themed({
     this.saveCurrentSession()
   },
 
+  /** 服务端 active-run 是切换会话/页面重进后的权威来源；本地 progress 只做 fallback。 */
+  async refreshActiveRun(conversationId?: string) {
+    const cid = conversationId || this.data.remoteConversationId || conversationIdFor(this.currentSessionId)
+    if (!cid) return
+    try {
+      const res = await request<ActiveRunResponse>(
+        `/agent/conversations/${encodeURIComponent(cid)}/active-run`,
+        { timeout: 10000 },
+      )
+      // 请求返回时用户可能又切走了；不要写进新会话。
+      if (conversationIdFor(this.currentSessionId) !== cid) return
+      const run = res.run
+      if (!res.active || !run?.request_id || run.status !== 'running') return
+      const progressEvents = (run.progress_events || [])
+        .map(progressEventView)
+        .filter((item): item is AgentProgressEventView => item !== null)
+      const startedAt = Date.parse(String(run.started_at || '')) || Date.now()
+      const existingIndex = this.data.messages.findIndex(
+        message => message.progressRequestId === run.request_id,
+      )
+      const placeholder: Message = {
+        role: 'assistant',
+        text: '',
+        timeText: formatMessageTime(),
+        progressRequestId: run.request_id,
+        progressEvents,
+        progressExpanded: false,
+        progressStartedAt: startedAt,
+        progressTerminal: false,
+        progressHeadline: run.current_stage || '处理中',
+      }
+      placeholder.progressMetrics = progressMetricsText(placeholder)
+      if (existingIndex >= 0) {
+        this.patchAgentMessage(existingIndex, current => ({
+          ...current,
+          progressRequestId: run.request_id,
+          progressEvents,
+          progressTerminal: false,
+          progressStartedAt: startedAt,
+          progressHeadline: run.current_stage || current.progressHeadline || '处理中',
+          progressMetrics: progressMetricsText({ ...current, progressEvents, progressTerminal: false }),
+        }))
+      } else {
+        this.addMessage(placeholder)
+      }
+      this.setData({ loading: true, activeProgressRequestId: run.request_id })
+      this.startAgentProgressPolling(run.request_id)
+    } catch {
+      // active-run 查询失败不阻塞 conversation detail；本地 fallback 仍可用。
+    }
+  },
+
+  async cancelAgentRequest(requestId: string) {
+    if (!requestId) return
+    try {
+      await request(`/agent/requests/${encodeURIComponent(requestId)}/cancel`, {
+        method: 'POST', timeout: 8000,
+      })
+    } catch {
+      // 停止生成本地仍然 abort；服务端取消失败不阻塞 UI。
+    }
+  },
+
   /**
    * 恢复未完成的进度轮询。
    *
@@ -1526,6 +1606,7 @@ Page(themed({
     void this.loadPendingDrafts()
     void this.restorePendingReviewPlan(detail.conversation_id)
     void this.resumeAgentProgress()
+    void this.refreshActiveRun(detail.conversation_id)
   },
 
   async restorePendingReviewPlan(conversationId: string) {
@@ -1826,17 +1907,19 @@ Page(themed({
           imageUrls.push(item.remoteUrl || uploaded.url || '')
         }
       }
-      if (!this.isActiveConversation(conversationId)) return
-      // 用户消息气泡换成盖章成图（无盖章/盖章失败的图维持本地原图显示）
-      const displayImages = images.map(i => (i.remoteUrl ? absoluteMediaUrl(i.remoteUrl) : i.path))
-      const index = this.data.messages.length - 1
-      if (images.length && this.data.messages[index]?.role === 'user') {
-        this.patchAgentMessage(index, current => ({
-          ...current, images: displayImages, remoteImages: displayImages,
-        }))
-        this.saveCurrentSession()
+      // 请求必须始终发出：切走只跳过 UI 写入，不能把这一轮丢掉。
+      if (this.isActiveConversation(conversationId)) {
+        // 用户消息气泡换成盖章成图（无盖章/盖章失败的图维持本地原图显示）
+        const displayImages = images.map(i => (i.remoteUrl ? absoluteMediaUrl(i.remoteUrl) : i.path))
+        const index = this.data.messages.length - 1
+        if (images.length && this.data.messages[index]?.role === 'user') {
+          this.patchAgentMessage(index, current => ({
+            ...current, images: displayImages, remoteImages: displayImages,
+          }))
+          this.saveCurrentSession()
+        }
+        this.setData({ loading: true, activeProgressRequestId: requestId })
       }
-      this.setData({ loading: true })
       const result = await request<AgentChatResponse>(AGENT_RUNTIME_CHAT_ENDPOINT, {
         method: 'POST',
         data: {
@@ -1851,6 +1934,10 @@ Page(themed({
         timeout: AGENT_RUNTIME_TIMEOUT_MS,
       })
       if (!this.isActiveConversation(conversationId)) return
+      if ((result as { kind?: string }).kind === 'cancelled') {
+        this.setData({ loading: false, activeProgressRequestId: '' })
+        return
+      }
       const cards: AgentCard[] = result.cards || (result.card ? [result.card] : [])
       const actions: { label: string; command: string }[] = (result.actions || [])
         .filter(a => a.url).map(a => ({ label: a.label, command: navigateCommand(a.url) }))
@@ -1897,7 +1984,7 @@ Page(themed({
       })
     } finally {
       if (this.isActiveConversation(conversationId)) {
-        this.setData({ loading: false })
+        this.setData({ loading: false, activeProgressRequestId: '' })
         this.saveCurrentSession()
         void this.loadPendingDrafts()
       }
@@ -4388,10 +4475,13 @@ Page(themed({
     this.setData({ input: msg.text, canSend: true }, () => { void this.send() })
   },
 
-  /** 停止生成（2026-11-19）：中止在飞的 /agent/chat 请求 */
-  stopGeneration() {
+  /** 停止生成：先让服务端置 cancel，再中止本地请求。 */
+  async stopGeneration() {
     if (!this.data.loading) return
     this.chatAborted = true
+    const requestId = this.data.activeProgressRequestId
+    if (requestId) await this.cancelAgentRequest(requestId)
+    this.setData({ loading: false, activeProgressRequestId: '' })
     if (this.activeChatAbort) {
       this.activeChatAbort()
     }
@@ -6532,6 +6622,7 @@ Page(themed({
     })
     void this.loadPendingDrafts()
     void this.resumeAgentProgress()
+    if (item.conversationId) void this.refreshActiveRun(item.conversationId)
   },
 
   async deleteHistoryItem(event: WechatMiniprogram.TouchEvent) {
