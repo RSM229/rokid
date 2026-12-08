@@ -208,7 +208,7 @@ test('面板不再常驻：高度收缩并与输入框留出间距，降低误�
   // 溢出上沿盖住底部完成条和输入框（实测遮挡过）
   assert.match(styles, /\.at-panel \{[^}]*height: 52vh/)
   assert.match(styles, /\.at-panel \{[^}]*overflow: hidden/)
-  assert.match(styles, /\.at-panel \{[^}]*bottom: calc\(360rpx \+ var\(--kb, 0px\) \+ env\(safe-area-inset-bottom\)\)/)
+  assert.match(styles, /\.at-panel \{[^}]*bottom: calc\(360rpx \+ var\(--kb-inset, 0px\) \+ env\(safe-area-inset-bottom\)\)/)
   // scroll-view 靠 height:0 + flex:1 取到「剩余空间的具体高度」才会滚动
   assert.match(styles, /\.at-list \{ height: 0; flex: 1; min-height: 0; \}/)
   // 固定区不参与压缩，空间全让给列表
@@ -265,27 +265,37 @@ test('完成按钮是胶囊而非整条填满，且保留大点击区', () => {
   assert.match(styles, /\.at-done-bar \{[^}]*height: 96rpx/)
   assert.match(styles, /\.at-done-bar\.active \{[^}]*box-shadow/)
 })
-test('键盘弹起不遮挡输入区：监听高度 + 布局跟着抬 + 防二次顶起', () => {
-  // 页面是 height:100vh 的固定布局，微信的 adjust-position 只顶输入框，
-  // @ 面板是 fixed 相对视口定位，不受影响 → 键盘一弹就盖住，必须自己算。
-  assert.match(page, /keyboardHeight: 0,/)
+test('键盘避让：inset 扣除视口收缩，input 只抬差值', () => {
+  // 历史教训：整页 padding 会把输入卡顶到导航栏；只加 raw margin 会在 Android
+  // 视口已缩小时双重补偿。现在用 computeKeyboardInset(raw, base, current)。
+  assert.match(page, /computeKeyboardInset/)
+  assert.match(page, /keyboardRaw: 0,/)
+  assert.match(page, /keyboardOpen: false,/)
+  assert.match(page, /keyboardInset: 0,/)
   assert.match(page, /wx\.onKeyboardHeightChange\(this\.keyboardHandler\)/)
-  // 页面销毁要注销，否则回调打到已销毁实例
+  assert.match(page, /onWindowResize/)
   assert.match(page, /wx\.offKeyboardHeightChange\(this\.keyboardHandler\)/)
-  // 键盘高度以 CSS 变量注入页面根，供 .page 与 .at-panel 共用
-  assert.match(template, /--kb: \{\{keyboardHeight\}\}px;/)
-  // 整页不能吃 --kb：整页加 padding 会把消息区压缩、输入卡被顶到导航栏下方（真机踩过）。
-  // 只让输入条自己 margin-bottom 抬起 —— 对齐 jl 的做法。
-  assert.match(styles, /\.page \{[^}]*padding: 0 0 calc\(126rpx \+ env\(safe-area-inset-bottom\)\)/)
-  assert.doesNotMatch(styles, /\.page \{[^}]*var\(--kb/)
-  assert.doesNotMatch(styles, /\.input-bar \{[^}]*margin-bottom: var\(--kb/)
-  assert.match(styles, /\.at-panel \{[^}]*bottom: calc\(360rpx \+ var\(--kb, 0px\) \+ env\(safe-area-inset-bottom\)\)/)
-  // 键盘很高时面板不能顶出屏幕
-  assert.match(styles, /\.at-panel \{[^}]*max-height: calc\(100vh - 360rpx - var\(--kb, 0px\) - 100rpx\)/)
-  // 关掉微信自动顶起，避免和我们算的 --kb 叠加；cursor-spacing 保证光标不被压住
-  assert.match(template, /adjust-position="\{\{true\}\}"/)
-  assert.match(template, /cursor-spacing="\{\{20\}\}"/)
+  assert.match(page, /onWindowResize\(/)
+  assert.match(page, /onInputBlur\(\) \{/)
+  // 页面根只注入 inset；tabbar 键盘期隐藏；input-bar 只抬差值
+  assert.match(template, /--kb-inset: \{\{keyboardInset\}\}px;/)
+  assert.match(template, /class="page \{\{keyboardOpen \? 'kb-open' : ''\}\}"/)
+  assert.match(template, /<tab-bar wx:if="\{\{!keyboardOpen\}\}"/)
+  assert.match(template, /class="input-bar" style="margin-bottom: \{\{keyboardInset\}\}px;"/)
+  assert.match(template, /bindblur="onInputBlur"/)
+  // 页面锁滚动，键盘期去掉 tabbar 留白
+  assert.match(styles, /\.page \{[^}]*box-sizing: border-box/)
+  assert.match(styles, /\.page \{[^}]*overflow: hidden/)
+  assert.match(styles, /\.page\.kb-open \{ padding-bottom: 0; \}/)
+  assert.match(styles, /\.input-bar \{[^}]*transition: margin-bottom/)
+  // @ 面板和输入栏共用同一个避让量
+  assert.match(styles, /\.at-panel \{[^}]*bottom: calc\(360rpx \+ var\(--kb-inset, 0px\)/)
+  assert.match(styles, /\.at-panel \{[^}]*max-height: calc\(100vh - 360rpx - var\(--kb-inset, 0px\)/)
+  // 关闭 native 整页顶起；cursor-spacing 保证光标不被压住
+  assert.match(template, /adjust-position="\{\{false\}\}"/)
+  assert.match(template, /cursor-spacing="\{\{24\}\}"/)
 })
+
 test('打 @ 唤起：editor 末尾换行与全角 ＠ 也要能触发', () => {
   // 真机坑 1：<editor> 的 detail.text 末尾常带换行，正则用 $ 锚定会失配
   assert.match(page, /replace\(\/\[\\s\\u00a0\\u200b\]\+\$\/, ''\)/)

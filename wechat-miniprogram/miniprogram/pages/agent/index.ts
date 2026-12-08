@@ -1,6 +1,7 @@
 import { createProgressPoller, type ProgressTraceResponse } from './progress-poller'
 import { createProgressWriter } from './progress-writer'
 import { CITE_MARK_RE, mentionDisplayName, splitMentionSegments } from './mention'
+import { computeKeyboardInset } from './keyboard'
 import { conversationIdFor, historyStorageKey, sessionIdFromConversationId } from './session'
 import { citeToSuperscript, escapeRe, formatMessageTime, normalizeCiteArtifacts } from './text'
 import { getAgentAudio } from './audio'
@@ -620,8 +621,10 @@ Page(themed({
   /** @ 面板本地联想缓存：key → 条目。打字时先本地查表立刻出结果，不等网络。 */
   /** @ 面板本地联想缓存：key → 条目。Map 不是可深拷贝的值，不能在 data 里初始化（小程序会告警），改为 onLoad 里赋值 */
   atLocalIndex: null as Map<string, AtKbItem> | null,
-  /** 键盘高度监听的句柄，onUnload 里要注销，避免页面销毁后回调仍打到旧实例 */
+  /** 键盘高度监听的句柄；onHide/onUnload 注销，避免回调打到旧实例 */
   keyboardHandler: null as ((res: { height: number }) => void) | null,
+  /** 窗口尺寸监听（Android 键盘可能触发 window resize） */
+  keyboardResizeHandler: null as ((res: { size: { windowHeight: number } }) => void) | null,
   inlinePlanSaveQueues: {} as Record<string, Promise<void>>,
   /** 页面正在卸载（切 tab / 切后台 / 关闭）：此时在飞的请求会被微信中止，
    *  属预期，catch 里据此不打刺眼「调用失败」。 */
@@ -745,6 +748,13 @@ Page(themed({
      * 面板和输入区盖住。必须拿到键盘高度，把底部偏移改成动态值。
      */
     keyboardHeight: 0,
+    /** 键盘避让状态：raw=系统事件高度；inset=扣除视口收缩后实际抬升量。 */
+    keyboardRaw: 0,
+    keyboardOpen: false,
+    keyboardInset: 0,
+    baseWindowHeight: 0,
+    windowHeight: 0,
+    keyboardBound: false,
 
     pendingImage: '',
     hazardMode: false,
@@ -913,14 +923,14 @@ Page(themed({
     // 代价是输入框里无法给引用名单独上色（气泡里仍然蓝色可点，不受影响）。
     // supportsEditor() 保留，后续组件能力稳定了再评估。
     this.setData({ useEditor: false })
-    // 键盘高度：优先用输入组件的 bindkeyboardheightchange（对齐 jl 的做法）。
-    // 全局 onKeyboardHeightChange 在真机上会和 100vh 视口变化叠加计数，
-    // 导致输入卡被推到屏幕上方；组件级事件只报「这个输入框被键盘顶起多少」，
-    // 语义更准。这里保留全局监听作为兜底（某些基础库只触发全局事件）。
-    this.keyboardHandler = (res: { height: number }) => {
-      this.applyKeyboardHeight(res.height)
-    }
-    wx.onKeyboardHeightChange(this.keyboardHandler)
+    // 键盘避让：系统级事件保证键盘真正收起时发 0；窗口 resize 用来识别
+    // Android 视口是否已经缩小，避免 jl-style margin 双重补偿。
+    try {
+      const info = wx.getSystemInfoSync()
+      const winH = Math.max(0, Math.round(Number(info.windowHeight) || 0))
+      this.setData({ windowHeight: winH, baseWindowHeight: winH })
+    } catch { /* 测量失败时键盘打开按 raw 处理 */ }
+    this.bindKeyboardListeners()
 
     const user = session.getUser()
     const savedModel = String(wx.getStorageSync(`gdjl_${config.storageScope}_agent_model`) || DEFAULT_MODEL_ID)
@@ -972,6 +982,9 @@ Page(themed({
       wx.redirectTo({ url: '/pages/login/index' })
       return
     }
+    // 页面切回来：键盘监听在 onHide 已解绑；先归零再重绑，避免残留高度。
+    this.resetKeyboardState()
+    this.bindKeyboardListeners()
     // 🔴 重新同步项目状态：用户可能刚去「加入项目」页填了邀请码回来，
     // 此时 session 里的 project_id 已由 joinProjectByInvite 写回，
     // 不在这里刷新的话界面还停在「无项目」态、Hero 动作也不会变。
@@ -1051,6 +1064,8 @@ Page(themed({
     if (perfEnabled()) {
       console.info('[agent-perf]', agentPerfSnapshot())
     }
+    this.unbindKeyboardListeners()
+    this.resetKeyboardState()
     this.stopAgentProgressTimers()
     if (this.voiceAutoTimer !== null) {
       clearTimeout(this.voiceAutoTimer)
@@ -1067,11 +1082,8 @@ Page(themed({
 
   onUnload() {
     this.pageUnloading = true
-    // 注销键盘监听：否则页面销毁后回调仍会执行 setData
-    if (this.keyboardHandler) {
-      wx.offKeyboardHeightChange(this.keyboardHandler)
-      this.keyboardHandler = null
-    }
+    this.unbindKeyboardListeners()
+    this.resetKeyboardState()
     this.stopAgentProgressTimers()
     this.flushCurrentSession(true)
     getAgentAudio(this).stop(false)
@@ -7208,33 +7220,113 @@ Page(themed({
     this.detectAtTrigger(input)
   },
 
-  /**
-   * 统一的键盘高度处理：组件级 bindkeyboardheightchange 与全局监听都走这里。
-   *
-   * keyboardHeight 会被注入成 CSS 变量 --kb，只有两个消费方：
-   *   1) （已停用）曾用于 .input-bar 的 margin-bottom —— 实测会和缩小后的可视区叠加，已移除
-   *   2) .at-panel 的 bottom —— fixed 层要自己让位，否则会被键盘盖住
-   */
-  applyKeyboardHeight(raw: number) {
-    const height = Math.max(0, Math.round(raw || 0))
-    if (height === this.data.keyboardHeight) return
-    this.setData({ keyboardHeight: height })
-    // 键盘收起时把聊天区滚回底部（否则会停在被顶起时留下的位置）
-    if (height === 0) setTimeout(() => this.scrollChatToBottom(), 60)
+  bindKeyboardListeners() {
+    if (this.data.keyboardBound) return
+    try {
+      const info = wx.getSystemInfoSync()
+      const winH = Math.max(0, Math.round(Number(info.windowHeight) || 0))
+      const patch: Record<string, number> = { windowHeight: winH }
+      if (!this.data.keyboardOpen) patch.baseWindowHeight = winH
+      this.setData(patch)
+    } catch { /* 测量失败按 raw 处理 */ }
+    this.keyboardHandler = (res: { height: number }) => {
+      this.applyKeyboardHeight(res.height)
+    }
+    try {
+      wx.onKeyboardHeightChange(this.keyboardHandler)
+    } catch { /* 老基础库 */ }
+    // Android 键盘可能先 resize 再发键盘事件；用它识别“视口已经缩了多少”。
+    const wxAny = wx as unknown as {
+      onWindowResize?: (cb: (res: { size: { windowHeight: number } }) => void) => void
+      offWindowResize?: (cb: (res: { size: { windowHeight: number } }) => void) => void
+    }
+    if (typeof wxAny.onWindowResize === 'function') {
+      this.keyboardResizeHandler = res => this.onWindowResize(res)
+      try { wxAny.onWindowResize(this.keyboardResizeHandler) } catch { /* 老基础库 */ }
+    }
+    this.setData({ keyboardBound: true })
   },
 
-  /** textarea 组件的键盘高度事件（比全局监听更准，jl 用这个） */
+  unbindKeyboardListeners() {
+    if (!this.data.keyboardBound) return
+    if (this.keyboardHandler) {
+      try { wx.offKeyboardHeightChange(this.keyboardHandler) } catch { /* 老基础库 */ }
+      this.keyboardHandler = null
+    }
+    const wxAny = wx as unknown as {
+      offWindowResize?: (cb: (res: { size: { windowHeight: number } }) => void) => void
+    }
+    if (this.keyboardResizeHandler && typeof wxAny.offWindowResize === 'function') {
+      try { wxAny.offWindowResize(this.keyboardResizeHandler) } catch { /* 老基础库 */ }
+    }
+    this.keyboardResizeHandler = null
+    this.setData({ keyboardBound: false })
+  },
+
+  resetKeyboardState() {
+    if (!this.data.keyboardOpen && this.data.keyboardInset === 0 && this.data.keyboardRaw === 0) return
+    this.setData({
+      keyboardRaw: 0, keyboardHeight: 0, keyboardOpen: false, keyboardInset: 0,
+    })
+  },
+
+  onWindowResize(res: { size: { windowHeight: number } }) {
+    const winH = Math.max(0, Math.round(Number(res?.size?.windowHeight) || 0))
+    if (!winH) return
+    const base = this.data.baseWindowHeight
+    const patch: Record<string, number> = { windowHeight: winH }
+    // 键盘未弹起时，只有“变大”才更新基准；键盘先 resize 变小不能把基准改小。
+    if (!this.data.keyboardOpen && (!base || winH >= base)) {
+      patch.baseWindowHeight = winH
+    }
+    this.setData(patch)
+    if (this.data.keyboardOpen) this.applyKeyboardHeight(this.data.keyboardRaw)
+  },
+
+  /**
+   * 单一键盘避让量：只补“视口收缩之后仍被键盘盖住的那一段”。
+   * iOS/模拟器视口不缩 → inset=raw；Android 视口缩 raw → inset=0。
+   */
+  applyKeyboardHeight(raw: number) {
+    const height = Math.max(0, Math.round(Number(raw) || 0))
+    const open = height > 0
+    const base = this.data.baseWindowHeight || this.data.windowHeight || 0
+    const current = this.data.windowHeight || base
+    const inset = open ? computeKeyboardInset(height, base, current) : 0
+    if (height === this.data.keyboardRaw
+        && open === this.data.keyboardOpen
+        && inset === this.data.keyboardInset) {
+      return
+    }
+    this.setData({
+      keyboardRaw: height, keyboardHeight: height,
+      keyboardOpen: open, keyboardInset: inset,
+    })
+    if (perfEnabled()) {
+      console.info('[kb]', { raw: height, base, current, inset, open })
+    }
+    // 键盘打开/收起后都让聊天区回到最新底部（布局在下一帧才稳定）。
+    setTimeout(() => this.scrollChatToBottom(), open ? 80 : 60)
+  },
+
+  /** textarea 组件的键盘高度事件（系统事件兜底） */
   onTextareaKeyboard(event: { detail: { height?: number } }) {
     this.applyKeyboardHeight(event.detail?.height || 0)
   },
 
-  /** editor 组件的键盘高度事件 */
+  /** editor 组件的键盘高度事件（当前页面已固定 textarea，保留兼容） */
   onEditorKeyboard(event: { detail: { height?: number } }) {
     this.applyKeyboardHeight(event.detail?.height || 0)
   },
 
+  /** 失焦 = 键盘一定收起；heightchange 不一定发 0。 */
+  onInputBlur() {
+    this.applyKeyboardHeight(0)
+    this.setData({ inputFocused: false })
+  },
 
   onEditorBlur() {
+    this.applyKeyboardHeight(0)
     this.setData({ inputFocused: false })
   },
 

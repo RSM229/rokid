@@ -1,7 +1,7 @@
 <!-- --kb 注入键盘高度（px）：页面底部留白与 @ 面板位移都基于它。
      微信只把 textarea 自己顶上去，fixed 层不受影响，所以必须显式让这些层跟着抬。 -->
-<view class="page" style="padding-top: {{statusBarHeight}}px;; --kb: {{keyboardHeight}}px; {{themeStyle}}" bindtap="onPageTap">
-  <tab-bar active="agent" bind:doubletap="onTabDoubleTap" />
+<view class="page {{keyboardOpen ? 'kb-open' : ''}}" style="padding-top: {{statusBarHeight}}px;; --kb-inset: {{keyboardInset}}px; {{themeStyle}}" bindtap="onPageTap">
+  <tab-bar wx:if="{{!keyboardOpen}}" active="agent" bind:doubletap="onTabDoubleTap" />
   <!-- Custom Nav Bar -->
   <!-- 导航栏只覆盖标题那一条（navBarHeight），状态栏区域留空透出页面底色。
        原来 height 写成 statusBarHeight + navBarHeight，等于把状态栏也铺成白底 ——
@@ -352,7 +352,7 @@
   </view>
 
   <!-- Input Card（上：输入框 + 常驻发送；下：左 + / 模型下拉，右 麦克风） -->
-  <view class="input-bar">
+  <view class="input-bar" style="margin-bottom: {{keyboardInset}}px;">
     <view class="input-card">
       <!-- 附件暂存区：多图/多文件先挂这里，可继续补文字，再一次性发送识别 -->
       <view class="attach-strip" wx:if="{{attachments.length}}">
@@ -387,8 +387,8 @@
             bindblur="onEditorBlur"
             bindkeyboardheightchange="onEditorKeyboard"
             show-confirm-bar="{{false}}"
-            adjust-position="{{true}}"
-            cursor-spacing="{{20}}"
+            adjust-position="{{false}}"
+            cursor-spacing="{{24}}"
           />
           <textarea wx:elif="{{!recording}}"
             class="chat-input chat-textarea"
@@ -397,12 +397,14 @@
             placeholder="{{attachments.length ? '可补充说明，再点发送' : (noProject ? '问我规范、工艺、天气都行；记录现场工作需先加入项目' : '发消息或按住说话')}}"
             placeholder-class="input-placeholder"
             bindinput="onInput"
+            bindfocus="onEditorFocus"
+            bindblur="onInputBlur"
             bindkeyboardheightchange="onTextareaKeyboard"
             maxlength="-1"
             auto-height
             show-confirm-bar="{{false}}"
-            adjust-position="{{true}}"
-            cursor-spacing="{{20}}"
+            adjust-position="{{false}}"
+            cursor-spacing="{{24}}"
           />
           <view wx:else class="recording-hint">
             <view class="rec-dot"></view>
