@@ -243,7 +243,9 @@ def pull_points(division: str, keyproc: str) -> dict:
 # 2026-12-08：词表外置到 app/data/agent_match_config.json（经 match_config 加载），
 # 确定性匹配语义不变：不调模型、不臆造要点。
 from app.services.match_config import POINT_KEYWORDS as _POINT_KEYWORDS, \
-    POINT_PREFER_DIVISIONS as _POINT_PREFER_DIVISION
+    POINT_PREFER_DIVISIONS as _POINT_PREFER_DIVISION, \
+    ALIAS_TO_CANONICAL as _ALIAS_TO_CANONICAL
+from app.services import acceptance_hierarchy as _hier
 
 
 def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
@@ -254,10 +256,20 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
     """
     t = str(text or "")
     kws = [k for k in _POINT_KEYWORDS if k in t]
+    # 2026-12-08 ⑤ 同义词典：现场说「砼养护」「钻桩」这类别名时，
+    # 把别名对应的规范词补进命中词表（砼→混凝土、钻桩→灌注桩…），
+    # 规范词必须是词表成员才补，不引入词表外的词。
+    if _ALIAS_TO_CANONICAL:
+        for alias, canonical in _ALIAS_TO_CANONICAL.items():
+            if alias in t and canonical in _POINT_KEYWORDS and canonical not in kws:
+                kws.append(canonical)
     if not kws:
         return "", []
     best: Optional[dict] = None
     best_score = 0
+    # 2026-12-08 ⑦ 层级消歧：查询文本提到分支词（沉管/桥梁/路基…）时，
+    # 命中该分支的单位+分部的条目加分，同名工序不再靠索引顺序任取。
+    _ctx_tokens = _hier.division_segments(t)
     for e in _INDEX:
         name = e["关键工序_关键部位"]
         hits = sum(1 for k in kws if k in name)
@@ -265,6 +277,10 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
             continue
         score = hits * 10 + (3 if any(
             p in str(e["分部工程"]) for p in _POINT_PREFER_DIVISION) else 0)
+        if _ctx_tokens:
+            branch = str(e.get("单位工程") or "") + "|" + str(e.get("分部工程") or "")
+            if any(tok in branch for tok in _ctx_tokens):
+                score += 5
         if score > best_score:
             best, best_score = e, score
     if not best:
@@ -272,6 +288,38 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
     return (
         str(best["关键工序_关键部位"]),
         [str(p) for p in best["验收要点_原文"][:max(1, limit)]],
+    )
+
+
+def match_points_with_fallback(text: str, limit: int = 3) -> tuple[str, list[str]]:
+    """关键词路径 + 语义兜底的组合入口（2026-12-08 ② 向量化）。
+
+    先走 ``match_points_by_text``（确定性词表，行为与旧版完全一致）；词表
+    路径空手时，再走 ``acceptance_semantic.semantic_search``（bge 向量，
+    门槛/开关配置在 agent_match_config.json ``semantic_fallback``），语义
+    命中则取该条目的规范要点。模型不可用 / 超门槛无候选时仍返回 ``("", [])``，
+    由调用方沿用「说下工序名」的引导，不臆造要点。
+    """
+    proc, points = match_points_by_text(text, limit)
+    if points:
+        return proc, points
+    try:
+        from app.services.acceptance_semantic import semantic_search
+    except Exception:  # noqa: BLE001 — 兜底层任何异常都不能影响主链路
+        return "", []
+    try:
+        hits = semantic_search(text, limit=1)
+    except Exception:  # noqa: BLE001
+        return "", []
+    if not hits:
+        return "", []
+    top = hits[0]
+    entry = find_entry(str(top.get("div") or ""), str(top.get("item") or ""))
+    if not entry or not entry.get("验收要点_原文"):
+        return "", []
+    return (
+        str(entry["关键工序_关键部位"]),
+        [str(p) for p in entry["验收要点_原文"][:max(1, limit)]],
     )
 
 

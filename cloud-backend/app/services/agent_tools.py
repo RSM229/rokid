@@ -154,6 +154,7 @@ from app.services.agent_context import (
     merge_user_facts,
 )
 from app.services import acceptance_checklists
+from app.services import acceptance_hierarchy  # ⑦ 层级树消歧（2026-12-08）
 from app.services.period_report_service import doc_type_for
 from app.services.record_fields import project_fields
 from app.services.time_normalization import parse_local_datetime
@@ -856,9 +857,13 @@ def _acceptance_type_field() -> dict | None:
 def _acceptance_candidates(query: str, limit: int = 4,
                            prefer_kind: str | None = None) -> list[dict]:
 
+    # 2026-12-08 ⑦ 层级消歧：查询带分支词（桥梁/顶管/路基…）时先裁剪到对应
+    # 分支；无上下文或裁不动时 narrow_hits 原样返回，行为与旧版一致。
+    hits = acceptance_checklists.search(query or "", limit=100,
+                                        prefer_kind=prefer_kind)
+    hits, _ctx = acceptance_hierarchy.narrow_hits(query or "", hits)
     if prefer_kind:
-        return acceptance_checklists.search(query or "", limit=limit, prefer_kind=prefer_kind)
-    hits = acceptance_checklists.search(query or "", limit=100)
+        return hits[:limit]
     if not hits:
         return []
     tail = limit // 2
@@ -929,7 +934,7 @@ def _acceptance_resolve(value: Any, cands: list[dict] | None = None) -> dict | N
             return cand or None
         return None
 
-    direct = acceptance_checklists.strong_match(v)
+    direct = acceptance_hierarchy.strong_match_hier(v)
     if direct:
         return direct
     hits = acceptance_checklists.search(v, limit=5)
@@ -2084,7 +2089,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
             acc_query = _acceptance_query(section, content,
                                           str(args.get("location") or ""), ctx.message or "")
             prefer = _acceptance_prefer_kind(ctx)
-            strong = acceptance_checklists.strong_match(acc_query, prefer_kind=prefer) if acc_query else None
+            strong = acceptance_hierarchy.strong_match_hier(acc_query, prefer_kind=prefer) if acc_query else None
             if strong:
                 entry = _aat_find_entry(str(strong.get("div") or ""),
                                         str(strong.get("item") or ""))
@@ -2106,7 +2111,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
                 else:
                     args = _set_field_value(args, acc_field, str(strong["points"]))
             else:
-                direct = acceptance_checklists.strong_match(ctx.message or "", prefer_kind=prefer)
+                direct = acceptance_hierarchy.strong_match_hier(ctx.message or "", prefer_kind=prefer)
                 if direct:
                     entry = _aat_find_entry(str(direct.get("div") or ""),
                                             str(direct.get("item") or ""))
@@ -2179,11 +2184,41 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
             reply = agent_reply_variants.acceptance_procedure_ask(_ask_turn)
+            # 2026-12-08 ⑩ 点选交互：候选工序以 chips 下发（前端点击即把
+            # chip 原文发回 /agent/chat，strong_match_hier 能按分支令牌直接
+            # 接住）。回复正文不列候选值——prompt 规矩不变，chips 是服务端
+            # 下发的界面元素，与纯文字问答不冲突。
+            from app.services import acceptance_ask_together as _aat_chips
+            _acc_query2 = _acceptance_query(section, content,
+                                            str(args.get("location") or ""),
+                                            ctx.message or "")
+            _cands: list[dict] = []
+            _chips: list[str] = []
+            if _acc_query2.strip():
+                _cands = _acceptance_candidates(_acc_query2, limit=4,
+                                                prefer_kind=_acceptance_prefer_kind(ctx))
+                _chips = [
+                    f"[{c.get('kind') or ''}]{c.get('item') or ''}"
+                    f"（{c.get('div') or ''}）"
+                    for c in _cands
+                ]
+            if not _chips:
+                # 用户没提工序：按验收类型推常见工序兜底（原死代码激活；
+                # suggest_procedures 返回现成 chip 文本，无 dict 候选）
+                _acc_type_val = str(
+                    _field_value(args, acc_type_field) or "") if acc_type_field else ""
+                _chips = _aat_chips.suggest_procedures(
+                    _acc_type_val, _acceptance_prefer_kind(ctx) or "", limit=4)
+            if _chips and _cands:
+                args = _acceptance_hide_candidates(args, _cands)
+                orig_args = _acceptance_hide_candidates(orig_args, _cands)
         else:
 
             reply = agent_reply_variants.missing_field_ask(
                 current, _ask_turn, required=bool(missing[0].get("required")))
         result = _need_more(labels, reply)
+        if record_type == ACCEPTANCE and not matched_entry and _chips:
+            result["chips"] = _chips
         if matched_entry:
 
 

@@ -193,3 +193,6 @@ t_llm.py
 
 # 本地完整设计文档
 /docs/*完整设计.md
+
+# 本地嵌入模型（95MB，与生产同源复制，禁止入库；生产路径 /home/baize/rokid_glass/cloud-backend/models/）
+cloud-backend/models/
