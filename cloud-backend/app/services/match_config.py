@@ -60,3 +60,11 @@ PANGZHAN_EXCLUSION_KEYWORDS_CFG: tuple[str, ...] = tuple(
     str(w) for w in _CFG["pangzhan_exclusion_keywords"])
 HAZARD_KEYWORDS_CFG: tuple[str, ...] = tuple(
     str(w) for w in _CFG["hazard_keywords"])
+
+# --- 要点匹配的语义检索兜底（可选键；缺省值兜底，老配置文件不受影响） ---
+_sf = _CFG.get("semantic_fallback") or {}
+SEMANTIC_FALLBACK: dict[str, Any] = {
+    "enabled": bool(_sf.get("enabled", True)),
+    "min_score": float(_sf.get("min_score", 0.62)),
+    "max_results": int(_sf.get("max_results", 3)),
+}

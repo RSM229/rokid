@@ -199,7 +199,8 @@ def build_type_confirmation(
             # 2026-11-17 用户给的样例：标题单独一行，①②③ 再逐行列出
             body = f"巡视内容（GD-B-214）：\n{_circled(items)}" if items else "巡视内容：待补"
         elif rtype == "验收":
-            _proc, points = _aat.match_points_by_text(identified)
+            # 2026-12-08 ②：词表匹配不到时走语义兜底（开关与门槛在 agent_match_config.json）
+            _proc, points = _aat.match_points_with_fallback(identified)
             if points:
                 has_points = True
                 # 要点原文自带 ① ② ③，逐条换行、别再套一层序号。
@@ -250,11 +251,12 @@ def acceptance_points_for(groups: list[Any]) -> dict | None:
     """验收分组 → 结构化要点草案，供建档写入 ``content_json.acceptance_points``。
 
     与 ``build_type_confirmation`` 的验收分支同源（同一个 ``_identified`` +
-    ``match_points_by_text``），保证「对话里给用户看的」与「落库的」是同一套要点。
+    ``match_points_with_fallback``），保证「对话里给用户看的」与「落库的」是
+    同一套要点；词表匹配不到时由语义检索兜底（bge 向量，门槛见配置）。
     匹配不到返回 None，不臆造要点。
     """
     identified = _identified(groups)
-    proc, points = _aat.match_points_by_text(identified)
+    proc, points = _aat.match_points_with_fallback(identified)
     items = [str(p).strip() for p in points if str(p).strip()]
     if not items:
         return None

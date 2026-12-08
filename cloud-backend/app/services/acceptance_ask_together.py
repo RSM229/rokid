@@ -275,6 +275,38 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
     )
 
 
+def match_points_with_fallback(text: str, limit: int = 3) -> tuple[str, list[str]]:
+    """关键词路径 + 语义兜底的组合入口（2026-12-08 ② 向量化）。
+
+    先走 ``match_points_by_text``（确定性词表，行为与旧版完全一致）；词表
+    路径空手时，再走 ``acceptance_semantic.semantic_search``（bge 向量，
+    门槛/开关配置在 agent_match_config.json ``semantic_fallback``），语义
+    命中则取该条目的规范要点。模型不可用 / 超门槛无候选时仍返回 ``("", [])``，
+    由调用方沿用「说下工序名」的引导，不臆造要点。
+    """
+    proc, points = match_points_by_text(text, limit)
+    if points:
+        return proc, points
+    try:
+        from app.services.acceptance_semantic import semantic_search
+    except Exception:  # noqa: BLE001 — 兜底层任何异常都不能影响主链路
+        return "", []
+    try:
+        hits = semantic_search(text, limit=1)
+    except Exception:  # noqa: BLE001
+        return "", []
+    if not hits:
+        return "", []
+    top = hits[0]
+    entry = find_entry(str(top.get("div") or ""), str(top.get("item") or ""))
+    if not entry or not entry.get("验收要点_原文"):
+        return "", []
+    return (
+        str(entry["关键工序_关键部位"]),
+        [str(p) for p in entry["验收要点_原文"][:max(1, limit)]],
+    )
+
+
 # ---------------------------------------------------------------------------
 # ③ 一起询问块拼装
 # ---------------------------------------------------------------------------
