@@ -99,6 +99,14 @@ AGENT_RUN_LOCK_TIMEOUT_S=3
 
 再部署代码。原因：模型已引用 `cancel_requested`，旧表 SELECT 会失败。
 
+生产执行情况（2026-12-08）：
+
+- 表已有 `cancel_requested`；
+- 已补索引 `ix_agent_request_traces_conversation_status`；
+- 迁移文件已改为幂等版本并重跑验证；
+- `AGENT_RUN_RECOVERY=true`，其余三项仍为 false；
+- 详见 `docs/源码级对齐-生产部署记录-2026-12-08.md`。
+
 回滚：
 
 - 关闭四个开关；
