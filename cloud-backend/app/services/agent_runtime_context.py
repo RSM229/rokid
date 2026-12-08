@@ -78,6 +78,10 @@ async def maybe_compact_context(
             )
             compact_before = token_before
             compact_after = token_after
+            checkpoint_role = (
+                "user" if getattr(settings, "agent_user_checkpoint_enabled", False)
+                else "assistant"
+            )
             shadowed = await agent_session_events.compact_session(
                 db, user_id=int(user.id), project_id=project_id,
                 conversation_id=conversation_id, summary=checkpoint.text,
@@ -86,6 +90,7 @@ async def maybe_compact_context(
                 retained_seqs=retained_seqs, token_before=token_before,
                 token_after=token_after, model=model or "",
                 usage=checkpoint.usage, context_window=budget.context_window,
+                checkpoint_role=checkpoint_role,
             )
             if checkpoint.source == "fallback":
                 logger.warning("上下文压缩使用 fallback 摘要: %s", checkpoint.error)
@@ -98,6 +103,10 @@ async def maybe_compact_context(
                 shadow_from=1, checkpoint_id=checkpoint_id,
                 summary_source="fallback", trigger="pressure",
                 retained_seqs=[], model=model or "",
+                checkpoint_role=(
+                    "user" if getattr(settings, "agent_user_checkpoint_enabled", False)
+                    else "assistant"
+                ),
             )
         if shadowed:
             compacted = True

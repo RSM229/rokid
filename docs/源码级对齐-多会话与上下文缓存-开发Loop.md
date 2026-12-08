@@ -325,3 +325,52 @@ cases passed=381 failed=0 errors=0
 
 - compaction：user checkpoint、rich messages、tool pair、无滑窗；
 - 源码锚点：DSH `region.ts:512-514`、Codex `compact.rs:745-859`；我们 `agent_runtime_context.py:32`、`agent_session_events.py:170/193`。
+
+## I6：compaction user checkpoint / tool-call shadow（2026-12-08）
+
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | DSH `region.ts:512-514` user checkpoint + surface replace；Codex `compact.rs:745-859` retained + summary；我们 `agent_runtime_context.py:32`、`agent_session_events.py:170/193/400-462` |
+| 设计位置 | §4D.6、§4D.7 T13/T14 |
+| 本轮切片 | checkpoint role 参数、summary 投影读 role、assistant/tool_call 一并 shadow、runtime flag 接线 |
+| 不做 | 完整 rich range 选择；异步压缩；Phase 2 |
+| 验收 | 定向 14 passed；core 381 |
+| 回退 | 关闭 `AGENT_USER_CHECKPOINT`，summary 仍 assistant；代码可回退 |
+
+### 改动
+
+- `agent_session_events.compact_session(... checkpoint_role="assistant")`
+  - 写 `data["role"]`；
+  - shadow 条件增加 `assistant/tool_call`，避免压缩后留下孤立 tool call。
+- `derive_surface`：
+  - summary 的 role 读 `data["role"]`，旧数据无 role 回退 assistant。
+- `derive_messages_rich`：
+  - compact 的 role 优先读 `data["role"]`，旧 checkpoint 回退按 checkpoint_id。
+- `agent_runtime_context`：
+  - `AGENT_USER_CHECKPOINT` 开启时 `checkpoint_role="user"`，fallback 同样。
+
+### 验证
+
+```
+pytest tests/test_agent_session_events.py tests/test_agent_session_events_rich.py
+14 passed
+
+core suite
+files=33 ok=33 failed_files=0
+cases passed=381 failed=0 errors=0
+```
+
+### 偏差/限制
+
+- 仍未按 rich messages 精确选择 range；retained 仍来自 surface 尾部。
+- 压缩摘要输入仍是 surface 文本，不含 tool result 全文；tool call 只保证被 shadow，不保证配对保留。
+- 同步压缩；异步 Phase 2 未做。
+- `AGENT_USER_CHECKPOINT` 默认关闭。
+
+### 下一轮 I7
+
+- 回归：core/full/front；
+- 灰度开关演练、DoD；
+- 真机 T19 未能自动执行，记录手工清单。

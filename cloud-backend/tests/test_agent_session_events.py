@@ -251,5 +251,41 @@ class SessionEventTest(unittest.TestCase):
         self._run(inner)
 
 
+    def test_compaction_user_checkpoint_shadows_tool_call(self):
+        async def inner(db):
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="U",
+                type_="user/message", data={"text": "查记录"},
+                turn=1, source_kind="user", surface_op="append",
+            )
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="U",
+                type_="assistant/tool_call",
+                data={"tool": "query_work_records", "tool_call_id": "call-1", "args": {}},
+                turn=1, source_kind="agent",
+            )
+            await se.append_event(
+                db, user_id=5, project_id=16, conversation_id="U",
+                type_="tool/result",
+                data={"tool": "query_work_records", "tool_call_id": "call-1", "result": {}},
+                turn=1, source_kind="tool", surface_op="append",
+            )
+            await se.compact_session(
+                db, user_id=5, project_id=16, conversation_id="U",
+                summary="## 会话目标\n- 查记录", checkpoint_id="cmp-user",
+                checkpoint_role="user", retained_seqs=[],
+            )
+            events = await se.load_events(
+                db, user_id=5, project_id=16, conversation_id="U",
+            )
+            compact = [event for event in events if event.type == "session/compact"][-1]
+            self.assertEqual(compact.data_json["role"], "user")
+            self.assertIn(2, compact.data_json["shadowed_seqs"])  # assistant/tool_call
+            surface = se.derive_surface(events, limit=10)
+            item = next(item for item in surface if item["source"] == "compact")
+            self.assertEqual(item["role"], "user")
+        self._run(inner)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -171,7 +171,8 @@ def derive_surface(events: list[AgentSessionEvent], limit: int = 12) -> list[dic
             summary = str((event.data_json or {}).get("summary") or "").strip()
             if summary:
                 surface.append({
-                    "seq": event.seq, "turn": event.turn, "role": "assistant",
+                    "seq": event.seq, "turn": event.turn,
+                    "role": str((event.data_json or {}).get("role") or "assistant"),
                     "text": summary[:12000], "source": "compact",
                     "source_event_seqs": event.source_event_seqs or [],
                 })
@@ -269,7 +270,7 @@ def derive_messages_rich(
             summary = str(data.get("summary") or "").strip()
             if not summary:
                 continue
-            role = "user" if data.get("checkpoint_id") else "assistant"
+            role = str(data.get("role") or ("user" if data.get("checkpoint_id") else "assistant"))
             messages.append({"role": role, "content": summary[:12000]})
             continue
         if event.type == "user/message":
@@ -406,6 +407,7 @@ async def compact_session(
     model: str = "",
     usage: dict[str, Any] | None = None,
     context_window: int | None = None,
+    checkpoint_role: str = "assistant",
 ) -> int:
     """写压缩事件：遮蔽旧 surface，保留原始日志；同一 checkpoint 幂等。"""
     summary_text = str(summary or "").strip()
@@ -433,7 +435,10 @@ async def compact_session(
         event.seq for event in events
         if event.seq >= shadow_from
         and event.seq not in retained
-        and (event.type in SURFACE_TYPES or event.type == "context/inject")
+        and (
+            event.type in SURFACE_TYPES
+            or event.type in {"context/inject", "assistant/tool_call"}
+        )
     ]
     shadowed = sorted(set(shadowed))
     if not shadowed:
@@ -447,6 +452,7 @@ async def compact_session(
             "retained_seqs": sorted(retained),
             "checkpoint_id": checkpoint_id,
             "summary_source": summary_source,
+            "role": "user" if checkpoint_role == "user" else "assistant",
             "trigger": trigger,
             "token_before": token_before,
             "token_after": token_after,
