@@ -4,23 +4,23 @@
 
 /* 顶部操作条 */
 .topbar { position: absolute; top: 88rpx; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 32rpx; }
-.top-title { color: #ffffff; font-size: 30rpx; font-weight: 600; text-shadow: 0 2rpx 8rpx rgba(0,0,0,0.6); }
-.top-btn { color: #ffffff; font-size: 40rpx; width: 72rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: rgba(0,0,0,0.35); border-radius: 50%; text-shadow: 0 2rpx 8rpx rgba(0,0,0,0.6); }
+.top-title { color: #ffffff; font-size: 28rpx; font-weight: 600; text-shadow: 0 2rpx 8rpx rgba(0,0,0,0.6); }
+.top-btn { color: #ffffff; font-size: 40rpx; width: 64rpx; height: 64rpx; line-height: 64rpx; text-align: center; background: rgba(0,0,0,0.35); border-radius: 50%; text-shadow: 0 2rpx 8rpx rgba(0,0,0,0.6); }
 
 /* 实时水印卡：缩小版固定左下角（正式盖章版式等比缩小） */
 .wm-card { position: absolute; left: 20rpx; bottom: 240rpx; width: 600rpx; }
 .wm-head { background: #11549e; display: flex; flex-direction: row; align-items: center; padding: 12rpx 16rpx; }
 .wm-logo-box { background: #ffffff; border-radius: 6rpx; padding: 6rpx 10rpx; display: flex; flex-direction: column; align-items: center; margin-right: 14rpx; }
 .wm-logo { width: 52rpx; height: 52rpx; }
-.wm-logo-cap { color: #11549e; font-size: 14rpx; margin-top: 2rpx; }
+.wm-logo-cap { color: #11549e; font-size: 20rpx; margin-top: 2rpx; }
 .wm-title { color: #ffffff; font-size: 24rpx; font-weight: 700; flex: 1; }
 .wm-row { background: #ffffff; display: flex; flex-direction: row; padding: 8rpx 16rpx; border-top: 1rpx solid #e3e7ee; }
-.wm-label { color: #191919; font-size: 19rpx; width: 152rpx; flex-shrink: 0; }
-.wm-value { color: #191919; font-size: 19rpx; flex: 1; }
+.wm-label { color: #191919; font-size: 20rpx; width: 152rpx; flex-shrink: 0; }
+.wm-value { color: #191919; font-size: 20rpx; flex: 1; }
 .wm-empty { color: #9aa4b5; }
 .wm-tap-value { color: #11549e; font-weight: 600; }
 .wm-foot { background: #11549e; padding: 10rpx 16rpx; }
-.wm-foot-text { color: #ffffff; font-size: 19rpx; }
+.wm-foot-text { color: #ffffff; font-size: 20rpx; }
 
 /* 底部快门 */
 .bottombar { position: absolute; left: 0; right: 0; bottom: 48rpx; display: flex; justify-content: center; }
@@ -30,7 +30,7 @@
 
 /* 权限被拒 */
 .denied { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24rpx; background: #10131a; }
-.denied-title { color: #ffffff; font-size: 34rpx; font-weight: 700; }
+.denied-title { color: #ffffff; font-size: 32rpx; font-weight: 700; }
 .denied-desc { color: #8a94a6; font-size: 26rpx; }
 .denied-btn { margin-top: 16rpx; width: 320rpx; background: #33405a; color: #ffffff; border-radius: 44rpx; font-size: 28rpx; }
 .denied-btn.ghost { background: #1d2432; color: #8a94a6; }
