@@ -495,17 +495,188 @@ CREATE INDEX ix_agent_request_traces_conversation_status
 4. active-run 与 detail 的时序：detail 可能先返回旧消息，active-run 后到；前端如何避免闪烁。
 5. 页面销毁时上传阶段丢失的附件是否需要服务端暂存（暂定不做，记录限制）。
 
-## 5. 未决问题（D3 队列）
+## 4B. D3：PromptEnvelope、工具历史、压缩与缓存（v3）
 
-D2 已解决锁/schema/API/前端生命周期的核心问题；D3 聚焦前缀缓存与压缩：
+### 4B.1 新增源码复核
 
-1. `PromptEnvelope` 的精确序列化顺序与 hash 口径。
-2. runtime snapshot 的存储形态：复用 `context/inject` 还是新事件类型。
-3. 工具 schema 稳定集合的权限过滤时机与执行二次校验。
-4. 去掉 `limit=60` 后，compaction 触发/保留/摘要角色的精确算法。
-5. compaction 与 tool-call/tool-result 配对边界。
-6. `cached_tokens` 基线、采样窗口与回归阈值。
-7. D2 遗留：stale TTL、waiting 是否 active、detail/active-run 时序。
+- Codex 历史是 `ResponseItem` 序列，tool call/result 与普通消息同一历史；压缩 `compact.rs:745-859` 选择 retained items 后再放 summary；`compact_rs` 的 `ResponseItem` 不是纯文本。
+- DSH `Session.deriveMessages()`（`session/index.ts:778-798`）按 surface 节点派生完整消息；compaction `region.ts:512-514` 用 user checkpoint + `surfaceOp replace`；`runtime-context.ts:76-92` 只在变化时 append user 快照。
+- 我们 `agent_session_events.py:25` 的 `SURFACE_TYPES` 只有 `user/message`、`assistant/message`、`tool/result`；`assistant/tool_call` 不在 surface；`derive_surface` 的 `text = data.get("text") or data.get("summary")`，`tool/result` 的 data 只有 `result`，因此**跨轮历史实际丢掉了 tool call/result**。
+- 我们 `agent_runtime_v2.py:632-643` 已经写了 `assistant/tool_call` 和 `tool/result` 事件，但投影层没有还原。
+- 我们 `prune_tool_results`（`agent_context_budget.py:158-210`）会在每步/超限时改写 role=tool 的旧消息；这会改变已发送前缀的字节。
+
+### 4B.2 D3 反驳
+
+#### O20（Critical）跨轮 tool 历史丢失，compaction 的 pair 语义失效
+
+现象：
+
+- `assistant/tool_call` 不是 `SURFACE_TYPES`，不进入 history；
+- `tool/result` 虽在 `SURFACE_TYPES`，但 `data` 没有 `text`，`derive_surface` 直接跳过；
+- `derive_history` 只输出 user/assistant 文本。
+
+后果：
+
+- 下一轮模型看不到上一轮工具调用/结果；
+- `select_compaction_range` 虽然考虑了 role=tool，但实际 history 里没有 tool，配对逻辑空转；
+- Codex/DSH 的 tool evidence 连续性没有对齐。
+
+修正 v3：
+
+1. `SURFACE_TYPES` 增加 `assistant/tool_call`、`context/inject`；
+2. 新增 `derive_messages_rich()`，按 OpenAI 消息形状还原：
+   - `assistant/tool_call` → `{role:"assistant", content:"", tool_calls:[{id,name,arguments}]}`
+   - `tool/result` → `{role:"tool", tool_call_id, content}`
+   - `user/message` / `assistant/message` → 文本消息
+3. `tool_call_id` 写入事件（当前事件没有 id）；旧事件无 id 时用 `seq` 生成稳定 id，保证回放一致；
+4. `derive_history` 保留文本兼容，runtime 改用 rich derive；
+5. compaction 基于 rich messages，tool pair 边界由 `tool_call_id` 保证。
+
+#### O21（Critical）工具结果在每步被改写，前缀不稳定
+
+`prune_tool_results` 对 role=tool 的消息做截断；在同一轮内新 tool result 被裁剪是必要的，但**旧消息被后续步骤再次裁剪**会改变已发前缀。
+
+修正 v3：
+
+- 工具结果在**首次落库/首次进入 messages 时**裁剪一次，保存 `content + spill_id`；
+- 后续 step 不再改写已落库的 tool content；
+- `prune_tool_results` 只用于“本轮新增、尚未落库”的结果，或 overflow 一次性重建；
+- 落库事件带 `pruned=true/spill_id`，回放直接使用裁剪后的稳定文本。
+
+#### O22（High）compaction summary 角色/位置错
+
+当前 `derive_surface` 把 compact summary 当 **assistant**（`agent_session_events.py:170-177`），且 compact event 位于事件末尾。
+
+修正 v3：
+
+- summary 作为 **user checkpoint**，文本前缀 `【会话压缩 checkpoint】`；
+- `session/compact` 记录 `shadowed_seqs`、`retained_seqs`、`checkpoint_id`；
+- 投影时 summary 位于被替换区间的位置（不是 assistant 回复）；
+- 原始事件保留，不物理删除。
+
+#### O23（High）`limit=60` 滑窗
+
+`agent_runtime_v2.py:242` + `agent_session_events.py:193`。
+
+修正 v3：
+
+- rich derive 全量返回；
+- 不再 `surface[-limit:]`；
+- 大小由 compaction 的 token 阈值控制；
+- 仅在极端情况下保留“硬上限 + 先 compaction 再截断”的兜底，并记录 `truncated`。
+
+#### O24（High）工具 schema 仍随消息变化
+
+`_available_schemas` 按 `has_attachments`/`query_only`/`simple_chat` 改变 tools；tools 是请求前缀的一部分。
+
+修正 v3：
+
+- 会话 epoch 内 tools 固定：按用户权限过滤一次，包含附件工具；
+- `query_only` 不再删 schema；通过 prompt/工具执行校验限制；
+- `simple_chat` 不切换 system/tools；greeting 快速回复走不进入会话历史的旁路，或统一 prompt；
+- `request/header` 记录 `tools_hash`，同会话变化即视为 epoch 变化（应避免）。
+
+#### O25（High）system 仍有日期/动态块
+
+`agent_runtime_prompt.py:20/56` 的 `{today}`；`agent_runtime_v2.py:289-324` 的 research/structured 拼接。
+
+修正 v3：
+
+- `STATIC_SYSTEM_PROMPT` 不含日期、项目、材料、检索结果；
+- 日期/环境/资料/预填/附件块 → runtime snapshot；
+- system 只保留稳定规则与工具使用规则；
+- system hash 在一个会话内恒定（跨天也不变）。
+
+#### O26（Medium）compaction 同步阻塞
+
+`agent_runtime_context.py:32` 在 turn 前等待摘要模型。
+
+修正 v3：
+
+- Phase 1：只在 token 阈值触发；设置超时；失败走确定性 fallback；
+- Phase 2：异步预压缩，按 `history_version` 采纳（Codex `AsyncCompactionState` 模式）；
+- 不改变“压缩是一次前缀重建”的事实。
+
+#### O27（Medium）token 估算口径
+
+我们用 `chars_per_token=2.0` 估算；Codex 用 approx token，DSH 用 provider token meter。
+
+修正 v3：
+
+- 预算只作触发/保留估算，最终以 provider usage 校准；
+- `cached_tokens` 按 step 记录；
+- 压缩后记录 `token_before/token_after`（已有）；
+- 测试用固定估算，不依赖真实 tokenizer。
+
+### 4B.3 v3 PromptEnvelope（定稿候选）
+
+```
+messages = [
+  {"role":"system","content": STATIC_SYSTEM_PROMPT},
+  ...rich_history,                    # user/assistant/tool_call/tool_result
+  {"role":"user","content": current_user_text},
+  {"role":"user","content": runtime_snapshot_text}  # 仅变化时；DSH 顺序
+]
+tools = STABLE_TOOL_SCHEMAS            # 会话 epoch 内不变
+```
+
+说明：
+
+- DSH 的 `agent.ts:444-458` 是先 append 本轮 decision messages，再 append runtime context；这里对齐该顺序；
+- runtime snapshot 只在 `deepEqual` 变化时 append；
+- 当前用户消息的附件块放在 current_user_text 内（只影响尾部）；
+- 历史不重写；compaction 是唯一允许 replace 的操作。
+
+### 4B.4 v3 compaction
+
+```
+surface = derive_surface(events)        # 全量，不 limit
+if estimate_tokens(surface) >= threshold:
+    range = select_compaction_range(messages, retain_tokens)
+    summary = checkpoint_model(range) or fallback
+    append session/compact:
+       summary, shadowed_seqs, retained_seqs, checkpoint_id
+    rebuild derive (generation)
+```
+
+- checkpoint 作为 **user** 消息；
+- range 必须保持 assistant tool_call 与其 tool_result 配对；
+- `retained_seqs` 保留尾部；
+- compaction 后下一次请求前缀只变一次；之后 append-only；
+- 不在每轮压缩，不在每轮截断。
+
+### 4B.5 缓存验证
+
+新增测试（设计约束）：
+
+1. `prefix_hash(turn1) == prefix_hash(turn2)[:len(turn1)]`，在无 compaction 时；
+2. 有附件/无附件、query/写入切换，`system_hash` 与 `tools_hash` 不变；
+3. runtime snapshot 变化只追加尾部；
+4. compaction 后 summary 为 user，且 `shadowed_seqs` 不丢原始事件；
+5. tool_call/tool_result 回放 id 对齐；
+6. `cached_tokens` 记录存在，采样窗口可查。
+
+### 4B.6 D3 后的未决（进入 D4）
+
+1. rich history 的事件字段/旧数据回放兼容；
+2. tool result 首次裁剪的阈值/spill 语义；
+3. `assistant/tool_call` 与 `assistant/message` 的合并规则；
+4. compaction range 的精确边界（system 头、tool pair、保留尾部）；
+5. runtime snapshot 用 `context/inject` 还是新事件类型；
+6. system/tools hash 的规范化 JSON 口径；
+7. 异步压缩 Phase 2 的 worker/版本校验；
+8. D2 遗留的 stale/waiting/时序。
+
+## 5. 未决问题（D4 队列）
+
+D3 已收敛 PromptEnvelope/工具历史/压缩角色与滑窗；D4 聚焦权限、幂等、安全、回滚：
+
+1. tools 稳定 superset 的权限过滤/执行二次校验。
+2. rich history 的旧事件兼容与迁移。
+3. compaction 与 tool pair 的边界测试。
+4. `cached_tokens` 回归阈值与观测。
+5. Phase 2 async compaction 是否进入本期。
+6. D2 遗留：stale TTL、waiting 是否 active、detail/active-run 时序。
 
 ## 6. 开发 Loop 规则（冻结后执行）
 
@@ -554,11 +725,18 @@ D2 已解决锁/schema/API/前端生命周期的核心问题；D3 聚焦前缀�
 | D2-6 | active-run API 返回最近100条 progress | O17 | accepted |
 | D2-7 | 前端服务端优先，本地 progress 仅 fallback | O18 | accepted |
 | D2-8 | Phase 1 只观察不接管跨副本 task | O19 | accepted |
+| D3-1 | rich history 保留 tool_call/tool_result | O20 | accepted |
+| D3-2 | 工具结果首次裁剪后落库，不再改写 | O21 | accepted |
+| D3-3 | compact checkpoint 用 user 角色 | O22 | accepted |
+| D3-4 | 全量 derive，取消 `limit=60` | O23 | accepted |
+| D3-5 | 会话 epoch 内 tools 固定 | O24 | accepted |
+| D3-6 | system 静态，动态上下文尾部 snapshot | O25 | accepted |
+| D3-7 | Phase 1 同步预压缩，Phase 2 异步 | O26 | accepted |
 
 ## 8. 状态账本
 
-- 当前轮：D2（v2）
-- 下一轮：D3（PromptEnvelope/compaction/前缀缓存）
-- 未决 objection：见 §5、§4A.7
+- 当前轮：D3（v3）
+- 下一轮：D4（权限/幂等/安全/回滚）
+- 未决 objection：见 §4B.6、§5
 - 设计冻结：未完成
 - 开发：未开始
