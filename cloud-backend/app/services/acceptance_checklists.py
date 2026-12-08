@@ -337,7 +337,8 @@ ITEMS: list[tuple[str, str, str, str, str, str]] = [
 #: 泛词黑名单：查询串本身是这类词时不做要点全文匹配，防「验收」等字全表命中
 #: 2026-12-08：词表外置到 app/data/agent_match_config.json（经 match_config 加载），
 #: 改黑名单不再需要改本生成器；生成器与生成文件保持同一条 import。
-from app.services.match_config import NOISE_TEXTS as _NOISE_TEXTS
+from app.services.match_config import NOISE_TEXTS as _NOISE_TEXTS, \
+    canonicalize_text as _canonicalize_text
 
 
 def search(text, limit: int = 5, prefer_kind: str | None = None):
@@ -350,6 +351,8 @@ def search(text, limit: int = 5, prefer_kind: str | None = None):
     q = (text or "").strip()
     if not q:
         return []
+    # 2026-12-08 ⑤ 同义词典：别名→规范词（砼→混凝土等），配置见 agent_match_config.json
+    q = _canonicalize_text(q)
     q_noise = q in _NOISE_TEXTS
     prefer = prefer_kind if prefer_kind in ("房建", "市政") else None
     scored: list[tuple[int, dict]] = []

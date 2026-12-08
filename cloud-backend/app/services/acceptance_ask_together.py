@@ -243,7 +243,8 @@ def pull_points(division: str, keyproc: str) -> dict:
 # 2026-12-08：词表外置到 app/data/agent_match_config.json（经 match_config 加载），
 # 确定性匹配语义不变：不调模型、不臆造要点。
 from app.services.match_config import POINT_KEYWORDS as _POINT_KEYWORDS, \
-    POINT_PREFER_DIVISIONS as _POINT_PREFER_DIVISION
+    POINT_PREFER_DIVISIONS as _POINT_PREFER_DIVISION, \
+    ALIAS_TO_CANONICAL as _ALIAS_TO_CANONICAL
 
 
 def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
@@ -254,6 +255,13 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
     """
     t = str(text or "")
     kws = [k for k in _POINT_KEYWORDS if k in t]
+    # 2026-12-08 ⑤ 同义词典：现场说「砼养护」「钻桩」这类别名时，
+    # 把别名对应的规范词补进命中词表（砼→混凝土、钻桩→灌注桩…），
+    # 规范词必须是词表成员才补，不引入词表外的词。
+    if _ALIAS_TO_CANONICAL:
+        for alias, canonical in _ALIAS_TO_CANONICAL.items():
+            if alias in t and canonical in _POINT_KEYWORDS and canonical not in kws:
+                kws.append(canonical)
     if not kws:
         return "", []
     best: Optional[dict] = None
