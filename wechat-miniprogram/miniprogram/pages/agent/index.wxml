@@ -184,15 +184,9 @@
             </view>
           </view>
 
-          <!-- 纯对话下的轻量生成入口：草稿就绪且无待确认项时出现，复用 confirmInlineReview 建单 -->
+          <!-- 纯对话下的轻量生成入口：草稿就绪且无待确认项时出现，复用 confirmInlineReview 建单。
+               草稿缺项不再出拦截卡（2026-12-08 用户明确不要卡片）：缺什么由助手气泡文字口头提醒，补一句即自动并入。 -->
           <button wx:if="{{item.reviewPlan && item.reviewPlan.status !== 'executed' && item.reviewCanConfirm}}" class="chat-generate-btn" disabled="{{item.reviewBusy}}" loading="{{item.reviewBusy}}" bindtap="confirmInlineReview" data-index="{{mi}}">{{item.reviewBusy ? '正在生成…' : '生成工作记录'}}</button>
-          <!-- 草稿还有待确认项：明确列出缺什么、指引进对话补字（2026-11-18 修复：
-               reviewResult 一直写进 data 但没有任何渲染口，被拦后用户只看到 toast 一闪） -->
-          <view wx:if="{{item.reviewPlan && item.reviewPlan.status !== 'executed' && !item.reviewCanConfirm}}" class="chat-generate-blocked">
-            <text class="chat-generate-blocked-title">尚未生成正式工作记录</text>
-            <text class="chat-generate-blocked-text">还差 {{item.reviewIssues.length}} 项待确认：{{item.reviewIssues[0]}}{{item.reviewIssues.length > 1 ? ' 等' : ''}}</text>
-            <text class="chat-generate-blocked-hint">直接回复补充信息（如日期、部位），我会自动并入草稿</text>
-          </view>
           <text wx:if="{{item.reviewPlan && item.reviewPlan.status === 'executed'}}" class="chat-generate-done">已完成建档，正式记录已创建。</text>
           <view wx:if="{{item.hazardCandidates && item.hazardCandidates.length}}" class="inline-hazard-candidates">
             <view class="inline-hazard-head">

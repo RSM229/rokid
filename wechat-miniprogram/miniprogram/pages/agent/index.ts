@@ -1621,12 +1621,14 @@ Page(themed({
       const issueList = reviewIssues(saved)
       this.addMessage({
         role: 'assistant',
-        // 🔴 2026-11-26 用户「恢复草稿吐一长串缺项不智能」：
-        // 不再把 issueList.join('；') 整串塞进气泡（字段清单只有内部判定用）。
-        // 每条issue会由下方 reviewPlan 卡片的「待确认」区逐项呈现，文字只做自然承接。
+        // 🔴 2026-11-26 用户「恢复草稿吐一长串缺项不智能」：不全量罗列。
+        // 🔴 2026-12-08 用户「不要拦截卡，语言提醒」：缺项改为气泡里一句话口头提醒
+        //（首项+「等」，与原卡片同口径），卡片本身已从 wxml 移除。
         text: executed
           ? `这次整理已生成正式记录${createdCount ? `（${createdCount} 条）` : ''}，可在「工作记录」里查看。`
-          : '接着上次那笔记录继续写，我把已经记好的都留着了。你把卡片里标出来的项补一下就行，不方便也可以先跳过。',
+          : issueList.length
+            ? `接着上次那笔记录继续写，还差 ${issueList.length} 项：${issueList[0]}${issueList.length > 1 ? ' 等' : ''}，补一句就行，不方便也可以先跳过。`
+            : '接着上次那笔记录继续写，我把已经记好的都留着了，核对没问题就可以生成。',
         reviewPlan: saved,
         reviewEvents: this.inlineReviewEvents(saved),
         reviewUnassignedEvidence: this.inlineReviewUnassignedEvidence(saved),
