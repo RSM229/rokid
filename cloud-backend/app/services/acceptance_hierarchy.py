@@ -141,6 +141,12 @@ def strong_match_hier(text: str, prefer_kind: Optional[str] = None) -> Optional[
 
     exact = resolve_by_item_name(text)
     if exact:
+        # 精确通道与原版命中同一条时，直接返回原版结果（分数同源），
+        # 保证「无上下文查询逐字节等于原版」的 ⑦ 契约；精确通道只在
+        # 原版没命中的场景（chips 回传、口语全称）提供真增益。
+        full0 = strong_match(text, prefer_kind=prefer_kind)
+        if full0 and _entry_branch(full0) == _entry_branch(exact):
+            return full0
         return exact
     full = strong_match(text, prefer_kind=prefer_kind)
     hits = [d for d in search_hits(text, prefer_kind=prefer_kind) if d["score"] >= 120]
