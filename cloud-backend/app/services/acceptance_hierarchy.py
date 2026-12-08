@@ -73,6 +73,48 @@ def _entry_branch(entry: dict[str, Any]) -> str:
                     entry.get("div"), entry.get("item")) if x)
 
 
+_KIND_PREFIX_RE = re.compile(r"^\s*[\[\(（]?\s*(房建|市政)\s*[\]\)）]?\s*")
+
+
+@lru_cache(maxsize=1)
+def _item_name_index() -> list[tuple[str, dict[str, Any]]]:
+    from app.services.acceptance_checklists import ITEMS
+
+    # score=200 为精确命中的名义分（下游/测试按强命中 dict 形状消费）
+    return [(item, {"kind": kind, "no": no, "unit": unit, "div": div,
+                    "item": item, "points": points, "score": 200})
+            for kind, no, unit, div, item, points in ITEMS]
+
+
+def resolve_by_item_name(text: str) -> Optional[dict[str, Any]]:
+    """工序名精确通道：查询文本包含**完整工序名**时直接命中。
+
+    2026-12-08 ⑩ 点选：chips 原文（'[房建]工序名（分部）'）回传时，括注
+    里的泛分支词（如「地基与基础」）会撞出同级候选、令打分领先差不足；
+    精确通道按最长工序名子串命中，同名多条再用分支令牌收窄，仍多解返回
+    None（回退原打分链路，不比旧版差）。
+    """
+    t = _KIND_PREFIX_RE.sub("", str(text or "")).strip()
+    if len(t) < 4:
+        return None
+    matches = [(name, meta) for name, meta in _item_name_index()
+               if name and name in t]
+    if not matches:
+        return None
+    best = max(len(name) for name, _ in matches)
+    top = [meta for name, meta in matches if len(name) == best]
+    if len(top) > 1:
+        toks = division_segments(t)
+        if toks:
+            narrowed = [m for m in top
+                        if any(tok in _entry_branch(m) for tok in toks)]
+            if len(narrowed) == 1:
+                top = narrowed
+    if len(top) == 1:
+        return top[0]
+    return None
+
+
 def narrow_hits(text: str, hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
     """把候选裁剪到分支上下文内。返回 (裁剪后候选, 命中令牌)。
 
@@ -97,6 +139,9 @@ def strong_match_hier(text: str, prefer_kind: Optional[str] = None) -> Optional[
     """
     from app.services.acceptance_checklists import strong_match
 
+    exact = resolve_by_item_name(text)
+    if exact:
+        return exact
     full = strong_match(text, prefer_kind=prefer_kind)
     hits = [d for d in search_hits(text, prefer_kind=prefer_kind) if d["score"] >= 120]
     tokens = division_segments(text)

@@ -2184,11 +2184,41 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
 
 
             reply = agent_reply_variants.acceptance_procedure_ask(_ask_turn)
+            # 2026-12-08 ⑩ 点选交互：候选工序以 chips 下发（前端点击即把
+            # chip 原文发回 /agent/chat，strong_match_hier 能按分支令牌直接
+            # 接住）。回复正文不列候选值——prompt 规矩不变，chips 是服务端
+            # 下发的界面元素，与纯文字问答不冲突。
+            from app.services import acceptance_ask_together as _aat_chips
+            _acc_query2 = _acceptance_query(section, content,
+                                            str(args.get("location") or ""),
+                                            ctx.message or "")
+            _cands: list[dict] = []
+            _chips: list[str] = []
+            if _acc_query2.strip():
+                _cands = _acceptance_candidates(_acc_query2, limit=4,
+                                                prefer_kind=_acceptance_prefer_kind(ctx))
+                _chips = [
+                    f"[{c.get('kind') or ''}]{c.get('item') or ''}"
+                    f"（{c.get('div') or ''}）"
+                    for c in _cands
+                ]
+            if not _chips:
+                # 用户没提工序：按验收类型推常见工序兜底（原死代码激活；
+                # suggest_procedures 返回现成 chip 文本，无 dict 候选）
+                _acc_type_val = str(
+                    _field_value(args, acc_type_field) or "") if acc_type_field else ""
+                _chips = _aat_chips.suggest_procedures(
+                    _acc_type_val, _acceptance_prefer_kind(ctx) or "", limit=4)
+            if _chips and _cands:
+                args = _acceptance_hide_candidates(args, _cands)
+                orig_args = _acceptance_hide_candidates(orig_args, _cands)
         else:
 
             reply = agent_reply_variants.missing_field_ask(
                 current, _ask_turn, required=bool(missing[0].get("required")))
         result = _need_more(labels, reply)
+        if record_type == ACCEPTANCE and not matched_entry and _chips:
+            result["chips"] = _chips
         if matched_entry:
 
 
