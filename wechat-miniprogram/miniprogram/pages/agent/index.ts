@@ -1666,14 +1666,15 @@ Page(themed({
             this.voiceAutoTimer = null
             if (this.data.voiceWorkCreating) return
             if (!this.data.voiceSessionTexts.length) return
-            // 还没拍现场照片 → 先问一句「是否需要补齐现场照片」，再生成记录
-            if (this.askWorkPhoto()) return
+            // 松手即发送：不再弹「是否补齐现场照片」卡拦一道（2026-12-08）。
+            // 照片变为可选——没拍也直接生成记录，创建后可按普通聊天补传；
+            // 已拍的照片（voiceWorkPhoto）仍会随创建一起上传。
             void this.autoCreateWorkSession()
           }, 2200) as unknown as number
           // 如果 AI 正在追问（voiceWorkPending），立刻触发再次提取
           if (this.data.voiceWorkPending && !this.data.voiceWorkCreating) {
             this.setData({ voiceWorkPending: false })
-            if (!this.askWorkPhoto()) void this.autoCreateWorkSession()
+            void this.autoCreateWorkSession()
           }
         } else if (this.data.voiceSessionActive) {
           this.setData({ voiceSessionTexts: [...this.data.voiceSessionTexts, transcript.text] })
@@ -5057,7 +5058,7 @@ Page(themed({
     })
     this.addMessage({
       role: 'assistant',
-      text: hint || '请点击下方麦克风说出工作内容，例如「3号楼二层钢筋绑扎，天气晴，一切正常」。',
+      text: hint || '请按住下方麦克风说出工作内容，例如「3号楼二层钢筋绑扎，天气晴，一切正常」，说完松手即自动创建记录。',
     })
   },
 
@@ -5663,7 +5664,7 @@ Page(themed({
       pendingImage: photoPath,
       messages: [...this.data.messages, userMsg],
     })
-    const prompt = '📸 请按住说话描述现场工作，例如"3号楼二层，钢筋绑扎，天气晴，一切正常"，说完后点「完成记录」。'
+    const prompt = '📸 请按住说话描述现场工作，例如"3号楼二层，钢筋绑扎，天气晴，一切正常"，说完松手即自动生成记录。'
     this.addMessage({ role: 'assistant', text: prompt, type: 'text' })
     this.speakText(prompt)
   },
