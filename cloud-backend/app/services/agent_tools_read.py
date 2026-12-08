@@ -414,13 +414,89 @@ def is_form_like_doc(hit: dict) -> bool:
 
 
 
+async def search_acceptance_items(ctx: ToolContext, args: dict) -> dict:
+    """路线A工具：检索本地验收清单候选（证据来源）。"""
+    query = str(
+        args.get("query") or args.get("keyword") or args.get("key_process")
+        or args.get("section") or ctx.message or ""
+    ).strip()
+    material = str(args.get("material") or args.get("observation") or args.get("image_summary") or "").strip()
+    if material:
+        query = (query + " " + material).strip()
+    prefer_kind = str(args.get("prefer_kind") or args.get("project_kind") or "").strip() or None
+    limit = max(1, min(int(args.get("limit") or 5), 10))
+    if not query:
+        return _need_more(["query"], "请提供要匹配的关键工序/验收部位，例如“钢筋安装 验收要点”。")
+    from app.services import agent_acceptance_scope
+
+    result = agent_acceptance_scope.search_acceptance_items(
+        query, project=ctx.project, prefer_kind=prefer_kind, limit=limit,
+    )
+    items = result.get("items") or []
+    if not items:
+        return _ok(
+            f"未在本地验收清单中命中“{query}”的候选。请补充更具体的工序/部位，或使用 query_regulation 查规范依据。",
+            ok=False,
+            data=result,
+        )
+    lines = [f"已匹配到 {len(items)} 个候选工序（仅来自本地验收清单）："]
+    for i, item in enumerate(items, 1):
+        lines.append(f"{i}. [{item.get('kind')}] {item.get('division')} / {item.get('key_process')}")
+        points = item.get("check_points") or []
+        for point in points[:3]:
+            lines.append(f"   - {point}")
+        if len(points) > 3:
+            lines.append(f"   - ...共 {len(points)} 条验收要点")
+    return _ok("\n".join(lines), data=result, evidence=items)
+
+
+async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
+    """路线A工具：LLM基于检索候选理解关键工序与验收范围（无规则兜底猜测）。"""
+    message = str(args.get("message") or args.get("query") or ctx.message or "").strip()
+    material = str(args.get("material") or args.get("observation") or args.get("image_summary") or "").strip()
+    prefer_kind = str(args.get("prefer_kind") or args.get("project_kind") or "").strip() or None
+    if not (message or material):
+        return _need_more(["message"], "请提供用户描述或现场照片观察，我才能识别关键工序。")
+    from app.services import agent_acceptance_scope
+
+    result = await agent_acceptance_scope.resolve_acceptance_scope(
+        message=message, material=material, project=ctx.project, prefer_kind=prefer_kind,
+    )
+    status = str(result.get("status") or "")
+    if status == "matched":
+        selected = result.get("selected") or {}
+        points = selected.get("check_points") or []
+        lines = [
+            "已基于本地验收清单识别关键工序（证据可追溯）：",
+            f"- 工程类型：{selected.get('kind') or result.get('prefer_kind') or '未判定'}",
+            f"- 关键工序/部位：{selected.get('key_process') or ''}",
+            f"- 分部/分项：{selected.get('division') or ''}",
+            f"- 建议验收类型：{selected.get('acceptance_type') or '待确认'}",
+            f"- 置信度：{selected.get('confidence')}",
+            f"- 来源：{selected.get('source_id')}",
+        ]
+        if points:
+            lines.append("- 验收要点：")
+            for point in points[:8]:
+                lines.append(f"  - {point}")
+            if len(points) > 8:
+                lines.append(f"  - ...共 {len(points)} 条（以候选清单为准）")
+        missing = result.get("missing_fields") or []
+        if missing:
+            lines.append("- 还需用户确认：" + "、".join(str(x) for x in missing))
+        ask_user = str(result.get("ask_user") or "").strip()
+        if ask_user:
+            lines.append(f"- 建议追问：{ask_user}")
+        return _ok("\n".join(lines), data=result, evidence=result.get("evidence") or [])
+    if status == "ambiguous":
+        return _ok(str(result.get("ask_user") or "请确认关键工序。"), ok=False, need_more=["key_process_confirmation"], data=result, evidence=[])
+    return _ok(str(result.get("ask_user") or "未命中关键工序，请补充信息。"), ok=False, need_more=["key_process", "acceptance_target"], data=result, evidence=[])
+
+
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:
     keyword = str(args.get("keyword") or args.get("question") or ctx.message or "").strip()
     if not keyword:
         return _need_more(["检索关键词"], "想查哪条规范？例如「模板支撑验收要求」。")
-
-
-
 
     from app.services import knowledge_service
     guide = None

@@ -529,14 +529,6 @@ def _plan_evidence_count(plan: dict) -> int:
 _HAZARD_WORDS = ("隐患", "滑倒风险", "坠落风险", "触电风险", "坍塌风险", "存在安全风险", "有安全风险")
 _RECORD_TYPE_WORDS = ("巡视", "旁站", "验收", "见证", "平行检验", "安拆检查")
 
-def _hazard_intent(message: str) -> bool:
-
-    text = str(message or "")
-    if any(word in text for word in _RECORD_TYPE_WORDS):
-        return False
-    return any(word in text for word in _HAZARD_WORDS)
-
-
 def _missing_record_type_reply(has_evidence: bool) -> str:
 
     if has_evidence:
@@ -1638,11 +1630,6 @@ async def request_plan(
 
 
 
-        _plan_has_images = attachment_count > 0 or any(
-            str(item.get("kind") or "").strip() == "image" for item in evidence
-        )
-        if agent_request_plan.apply_zero_required_stash(plan, message, _plan_has_images):
-            logger.info("A层零必填：request-plan 改写为直达 chat 落待定")
 
 
 
@@ -1739,62 +1726,6 @@ async def recommend_purpose(
     return legacy
 
 
-async def _apply_pending_type_change(
-    db: AsyncSession, user: User, project_id: int | None, new_type: str,
-) -> dict | None:
-
-    if not project_id or new_type not in {t.value for t in WorkRecordType}:
-        return None
-    conditions = [
-        WorkRecord.project_id == project_id,
-        WorkRecord.record_type == "待定",
-        WorkRecord.status != WorkRecordStatus.ARCHIVED.value,
-    ]
-
-    if not user.has_permission("task_manage"):
-        conditions.append(WorkRecord.creator_id == user.id)
-    res = await db.execute(
-        select(WorkRecord)
-        .where(*conditions)
-        .order_by(WorkRecord.id.desc())
-        .limit(1)
-    )
-    record = res.scalar_one_or_none()
-    if record is None:
-        return None
-    if record.creator_id != user.id and not user.has_permission("task_manage"):
-        return None
-    old_type = record.record_type
-    record.record_type = new_type
-    cj = dict(record.content_json or {})
-    history = list(cj.get("type_history") or [])
-    history.append({
-        "from": old_type, "to": new_type,
-        "by": user.real_name or user.username,
-        "at": datetime.now().isoformat(timespec="seconds"),
-        "source": "agent_chat",
-    })
-    cj["type_history"] = history
-    record.content_json = cj
-    await db.commit()
-    logger.info("待定记录 #%s 类型 %s → %s（对话快捷指令）", record.id, old_type, new_type)
-    return {
-        "ok": True, "record_id": record.id, "record_type": new_type,
-        "reply": (
-            f"已把刚才那条待定记录改成「{new_type}」（记录 #{record.id}）。"
-            "\n类型定了以后，到「工作记录」页点开这条记录，用「按需生成表单」选对应表式即可。"
-            "\n要换别的类型，直接回「改成旁站」这类话就行。"
-        ),
-    }
-
-
-
-_EXISTING_RECORD_HINTS = (
-    "前面创建", "刚创建", "刚才创建", "刚建", "已创建", "已建", "这条记录",
-    "该记录", "上面那条", "前面那条", "上一条记录", "前面建的",
-)
-
-
 def _record_id_from_text(*parts: Any) -> int | None:
 
     found: list[int] = []
@@ -1804,18 +1735,11 @@ def _record_id_from_text(*parts: Any) -> int | None:
     return found[-1] if found else None
 
 
-def _legacy_keyword_routing_enabled() -> bool:
-    return bool(getattr(settings, "agent_legacy_keyword_routing", True))
-
-
 def _refers_to_existing_record(message: str, *contexts: Any) -> bool:
+    # 不做关键词猜测；仅依据显式记录号(#id)判断是否指向已有记录。
     text = str(message or "")
-    if _legacy_keyword_routing_enabled() and any(h in text for h in _EXISTING_RECORD_HINTS):
-        return True
     if _record_id_from_text(text):
         return True
-
-
     return _record_id_from_text(*contexts) is not None
 
 
@@ -1823,14 +1747,6 @@ def _refers_to_existing_record(message: str, *contexts: Any) -> bool:
 
 
 _WRITE_THROUGH_STATE_KEY = "_write_through_fields"
-_LEAVE_BLANK_HINTS = (
-    "先留空", "都留空", "其余留空", "栏位留空", "先不填", "都不填",
-    "不用填", "暂不填", "跳过",
-)
-
-
-
-
 _WRITE_THROUGH_MAX_ATTEMPTS = 2
 
 
@@ -1905,10 +1821,6 @@ def _short_label_fields(form_code: str | None) -> dict[str, dict]:
             if name:
                 out.setdefault(name, field)
     return out
-
-
-def _wants_leave_blank(message: str) -> bool:
-    return any(hint in str(message or "") for hint in _LEAVE_BLANK_HINTS)
 
 
 def _looks_like_field_answer(label: str, message: str) -> bool:
@@ -2132,7 +2044,7 @@ async def _apply_existing_record_write_through(
     missing_labels = [x for x in _write_through_missing_labels(record, cj)
                       if x not in _skipped]
     stamp = datetime.now().isoformat(timespec="seconds")
-    if missing_labels and not _wants_leave_blank(message):
+    if missing_labels:
         cj["agent_write_through"] = {
             "at": stamp, "by": user.real_name or user.username,
             "fields": changed, "source": "agent_chat",
@@ -2202,12 +2114,7 @@ async def _continue_existing_record_write_through(
     ask_again = False
     auto_skipped = ""
 
-    if _wants_leave_blank(message):
-
-        skipped = list(dict.fromkeys(skipped + labels))
-        rest = []
-        attempts = {}
-    elif _is_field_question(message) or not _looks_like_field_answer(current, message):
+    if _is_field_question(message) or not _looks_like_field_answer(current, message):
         ask_again = True
     else:
         refilled = agent_tools.refill_missing_from_message(args, [current], message)
@@ -2601,24 +2508,7 @@ async def _agent_chat_impl(
 
 
 
-    if not structured_submit and not (req.images if isinstance(req.images, list) else None):
-        _change_to = agent_request_plan.parse_pending_type_change(message)
-        if _change_to:
-            _changed = await _apply_pending_type_change(db, user, project_id, _change_to)
-            if _changed:
-                await report_progress(
-                    "tool_validation", "completed", "已把待定记录改成具体类型",
-                    {"tool": "set_work_record_type", "record_id": _changed["record_id"],
-                     "record_type": _change_to},
-                )
-                return {
-                    "kind": "action", "tool": "set_work_record_type",
-                    "model": model_id, "request_plan": incoming_plan,
-                    "reply": _changed["reply"],
-                    "card": None, "cards": [], "actions": [], "need_more": [],
-                    "options": {}, "form": None, "input_components": [],
-                    "recommendations": [], "undo": None,
-                }
+
 
 
 
@@ -2836,8 +2726,7 @@ async def _agent_chat_impl(
         semantic_candidate["record_type"] = semantic_args.get("record_type")
 
 
-    semantic_candidate = agent_request_plan.apply_material_record_type(
-        semantic_candidate, material or "")
+
     semantic_plan = agent_request_plan.normalize_candidate(
         semantic_candidate,
         message=message,
@@ -3187,11 +3076,8 @@ async def _agent_chat_impl(
 
     _ctx_type, _ctx_source = "", ""
 
-
-    _type_already_spoken = agent_request_plan._record_intent_hinted(message)
-    if not _rt_known and (needs_record_type or _type_already_spoken):
-
-
+    # 仅使用模型结构化输出，不做口述关键词判型。
+    if not _rt_known and needs_record_type:
         _model_type = agent_request_plan.canonical_record_type(
             str(semantic_plan.get("record_type") or turn.get("record_type") or "")
         )
@@ -3201,31 +3087,8 @@ async def _agent_chat_impl(
             _rt_known = True
             needs_record_type = False
             logger.info("模型上下文判型命中: %s", _ctx_type)
-        else:
-            _ctx_type, _ctx_source = infer_record_type_from_context(
-                message, earlier_messages, dict(draft.get("args") or {}),
-            )
-            if _ctx_type:
-                args["record_type"] = _ctx_type
-                _rt_known = True
-                needs_record_type = False
-                logger.info("上下文推断记录类型命中: %s (来源=%s)", _ctx_type, _ctx_source)
 
-
-
-
-
-
-
-    _spoken_record = agent_request_plan._record_intent_hinted(message)
-    if _spoken_record and not str(args.get("work_content") or "").strip():
-        _spoken_content = agent_request_plan.spoken_record_content(message)
-        if _spoken_content:
-            args["work_content"] = _spoken_content
-    elif _spoken_record and pending_tool == "create_work_record":
-        _draft_wc = str(((draft.get("args") or {}).get("work_content") or "")).strip()
-        if _draft_wc and not str(args.get("work_content") or "").strip():
-            args["work_content"] = _draft_wc
+    # 不做口述关键词抽取；内容由模型/用户确认后的参数提供。
     _has_evidence = bool(
         (req.images if isinstance(req.images, list) else None)
         or material or prefill
@@ -3335,11 +3198,7 @@ async def _agent_chat_impl(
                 )
 
 
-    logger.info("hazard-check msg=%r intent=%s tool=%r rt=%r", str(message)[:40], _hazard_intent(message), tool, args.get("record_type"))
-    if _legacy_keyword_routing_enabled() and _hazard_intent(message) and tool in ("", "create_work_record", "record_work"):
-        tool = "create_hazard"
-        args = {"description": message.strip()}
-        logger.info("hazard-check routed to create_hazard")
+    logger.info("hazard-check tool=%r rt=%r", tool, args.get("record_type"))
 
     if tool:
         spec = agent_tools.TOOL_BY_NAME[tool]

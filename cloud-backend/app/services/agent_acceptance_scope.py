@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.services import acceptance_checklists, acceptance_hierarchy, agent_llm_json
+from app.services.acceptance_hybrid import hybrid_search
+
+
+def _clean(text: Any, limit: int = 4000) -> str:
+    return str(text or "").strip()[:limit]
+
+
+def search_acceptance_items(
+    query: str,
+    *,
+    project: Any = None,
+    prefer_kind: str | None = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """从本地验收清单检索候选工序/验收要点（证据来源，不做业务猜测）。"""
+    q = _clean(query, 500)
+    if not q:
+        return {"ok": False, "items": [], "reason": "empty_query", "query": ""}
+    kind = prefer_kind if prefer_kind in ("房建", "市政") else None
+    if not kind and project is not None:
+        explicit = str(getattr(project, "eng_type", "") or "").strip()
+        if explicit in ("房建", "市政"):
+            kind = explicit
+    # 混合检索（BM25 + 向量 + 层级加成）优先；任何一层不可用自动降级，
+    # 全部不可用时回退词法路径，保证检索链路永不因模型缺失而空手。
+    hits: list[dict[str, Any]] = []
+    try:
+        hits = hybrid_search(q, limit=max(limit * 4, 20), prefer_kind=kind)
+    except Exception:  # noqa: BLE001 混合层异常不阻断，回退词法路径
+        hits = []
+    if not hits:
+        hits = acceptance_checklists.search(q, limit=max(limit * 4, 20), prefer_kind=kind)
+    hits, branch_hints = acceptance_hierarchy.narrow_hits(q, hits)
+    if not hits:
+        hits = hybrid_search(q, limit=max(limit, 5), prefer_kind=kind) or acceptance_checklists.search(
+            q, limit=max(limit, 5), prefer_kind=kind)
+    items: list[dict[str, Any]] = []
+    for hit in hits[: max(1, limit)]:
+        points = [line.strip() for line in str(hit.get("points") or "").split("\n") if line.strip()]
+        items.append({
+            "source_id": f"acceptance:{hit.get('kind', '')}:{hit.get('no', '')}:{hit.get('item', '')}",
+            "kind": hit.get("kind"),
+            "no": hit.get("no"),
+            "unit": hit.get("unit"),
+            "division": hit.get("div"),
+            "key_process": hit.get("item"),
+            "check_points": points,
+            "check_points_text": str(hit.get("points") or ""),
+        })
+    return {"ok": bool(items), "query": q, "prefer_kind": kind, "branch_hints": branch_hints, "items": items}
+
+
+async def resolve_acceptance_scope(
+    *,
+    message: str,
+    material: str = "",
+    project: Any = None,
+    prefer_kind: str | None = None,
+) -> dict[str, Any]:
+    """路线A：检索候选证据 + LLM 结构化理解，不使用规则兜底猜测。"""
+    query = " ".join(part for part in (_clean(message, 500), _clean(material, 800)) if part).strip()
+    search = search_acceptance_items(query, project=project, prefer_kind=prefer_kind, limit=6)
+    items = search.get("items") or []
+    if not items:
+        return {
+            "ok": False,
+            "status": "no_match",
+            "query": query,
+            "prefer_kind": search.get("prefer_kind"),
+            "candidates": [],
+            "selected": None,
+            "missing_fields": [],
+            "ask_user": "本地验收清单里没有命中可确认的候选工序。请补充关键工序/检验批名称、部位或工程类型，我再按你补充的信息匹配对应验收要点。",
+            "evidence": [],
+        }
+
+    prompt = (
+        "你是工程监理助手。任务：根据用户描述/现场观察，从候选验收条目中判断本次关键工序与验收范围。"
+        "必须遵守：\n"
+        "1) 只能依据给定候选条目和用户/材料中的信息判断，不能编造候选之外的工序、验收要点或规范结论。\n"
+        "2) 没有水印时，不要臆测水印字段；缺失信息通过 missing_fields 和 ask_user 明确指出。\n"
+        "3) 若信息不足以唯一确定，selected_index=null，并给出 ask_user（一次只问最关键的1-3个问题，优先给候选选项）。\n"
+        "4) 只输出 JSON 对象。\n"
+        "JSON字段："
+        "selected_index(1-based整数或null), "
+        "confidence(0到1数字), "
+        "reason(简短依据), "
+        "key_process(字符串), "
+        "acceptance_type(\"隐蔽工程\"|\"检验批\"|\"进场验收\"|\"分项工程验收\"|\"分部工程验收\"|\"单位工程验收\"|\"竣工验收\"|\"预验收\"|\"\"), "
+        "acceptance_target(字符串), "
+        "missing_fields(字符串数组，只能包含:key_process,acceptance_target,acceptance_type,project_scope,time,participants,result,evidence), "
+        "ask_user(字符串), "
+        "user_confirmed_fields(对象,可选)。\n\n"
+        f"用户描述：{_clean(message, 1200)}\n"
+        f"图片/材料观察（可能不完整）：{_clean(material, 1800)}\n"
+        f"项目工程类型(仅当明确给出)：{_clean(search.get('prefer_kind') or '', 20)}\n"
+        f"候选验收条目（唯一证据来源）：{_compact_candidates(items)}"
+    )
+    decision = await agent_llm_json.llm_json(prompt, system="只输出JSON对象。不要编造候选外信息。", temperature=0.1) or {}
+
+    selected_item = _pick_selected_item(decision.get("selected_index"), items)
+    confidence = _float(decision.get("confidence"), 0.0)
+    missing_fields = _normalize_missing(decision.get("missing_fields"))
+    ask_user = _clean(decision.get("ask_user"), 300)
+    reason = _clean(decision.get("reason"), 300)
+    acceptance_type = _clean(decision.get("acceptance_type"), 30)
+    acceptance_target = _clean(decision.get("acceptance_target"), 120)
+    key_process = _clean(decision.get("key_process"), 120)
+
+    selected = None
+    if selected_item:
+        selected = {
+            "kind": selected_item.get("kind"),
+            "division": selected_item.get("division"),
+            "sub_item": selected_item.get("division"),
+            "key_process": key_process or selected_item.get("key_process"),
+            "acceptance_type": acceptance_type,
+            "acceptance_target": acceptance_target,
+            "check_points": selected_item.get("check_points") or [],
+            "check_points_text": selected_item.get("check_points_text") or "",
+            "confidence": round(max(0.0, min(1.0, confidence)), 2),
+            "reason": reason,
+            "source_id": selected_item.get("source_id"),
+            "source_no": selected_item.get("no"),
+        }
+    status = "matched" if selected_item else "ambiguous"
+    return {
+        "ok": True,
+        "status": status,
+        "query": query,
+        "prefer_kind": search.get("prefer_kind"),
+        "selected": selected,
+        "candidates": [_candidate(item) for item in items],
+        "missing_fields": missing_fields,
+        "ask_user": ask_user,
+        "reason": reason,
+        "evidence": [selected_item] if selected_item else [],
+    }
+
+
+def _pick_selected_item(value: Any, items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    idx: int | None = None
+    if isinstance(value, int):
+        idx = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        idx = int(value.strip())
+    if idx is None or idx < 1 or idx > len(items):
+        return None
+    return items[idx - 1]
+
+
+def _candidate(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "source_id": item.get("source_id"),
+        "kind": item.get("kind"),
+        "no": item.get("no"),
+        "division": item.get("division"),
+        "key_process": item.get("key_process"),
+        "check_points": item.get("check_points") or [],
+    }
+
+
+def _compact_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(items, 1):
+        points = item.get("check_points") or []
+        out.append({
+            "index": i,
+            "kind": item.get("kind"),
+            "division": item.get("division"),
+            "key_process": item.get("key_process"),
+            "check_points": points[:8],
+        })
+    return out
+
+
+def _normalize_missing(value: Any) -> list[str]:
+    allowed = {
+        "key_process", "acceptance_target", "acceptance_type",
+        "project_scope", "time", "participants", "result", "evidence",
+    }
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        v = _clean(item, 40)
+        if v in allowed and v not in out:
+            out.append(v)
+    return out
+
+
+def _float(value: Any, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default

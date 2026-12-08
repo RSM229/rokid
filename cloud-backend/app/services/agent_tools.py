@@ -33,6 +33,8 @@ from app.services.agent_tools_hazards import (
 )
 from app.services.agent_tools_read import (
     _query_regulation,
+    search_acceptance_items,
+    resolve_acceptance_scope,
     _kb_approval_decide,
     _kb_approval_get,
     _kb_case_match,
@@ -1894,14 +1896,7 @@ async def _create_work_record(ctx: ToolContext, args: dict) -> dict:
         has_entity = bool(content or section or location or _pending_images)
         if raw_type and (PENDING in raw_type or "不确定" in raw_type):
             record_type = PENDING
-        elif has_entity and (
-            args.get("_auto_tbd")
-            or agent_request_plan.wants_zero_required_stash(
-                ctx.message or "", bool(_pending_images), raw_type or None)
-        ):
-
-
-
+        elif has_entity and args.get("_auto_tbd"):
             record_type = PENDING
         elif has_entity:
 
@@ -3337,6 +3332,23 @@ TOOLS: tuple[ToolSpec, ...] = (
         {"*spill_id": "裁剪返回的 spill_id", "offset": "字符偏移", "limit": "字符数"},
         "work_record", "read", _read_spill,
         ("读取 spill 全文",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "search_acceptance_items",
+        "按关键工序/部位/用户描述检索本地验收清单候选与验收要点（证据来源）。用于先找可选工序，不做规则猜测。",
+        {"*query": "关键工序/部位/现场描述", "material": "图片观察或材料摘要（可选）", "prefer_kind": "房建/市政（可选）", "limit": "返回条数，默认5"},
+        None, "read", search_acceptance_items,
+        ("钢筋安装 验收要点",),
+        concurrency_safe=True,
+    ),
+    ToolSpec(
+        "resolve_acceptance_scope",
+        "路线A：基于用户描述+现场观察+本地验收清单候选，由模型理解并输出关键工序、验收类型、验收要点、缺失信息。"
+        "无水印时不要猜水印字段；信息不足时返回 ask_user 问题。结果仅作为提案依据，不能直接写库。",
+        {"*message": "用户原话/本次任务描述", "material": "图片观察、水印/OCR、文档摘要（可选）", "prefer_kind": "房建/市政（可选）"},
+        None, "read", resolve_acceptance_scope,
+        ("帮我做这段钢筋绑扎的验收记录",),
         concurrency_safe=True,
     ),
     ToolSpec(

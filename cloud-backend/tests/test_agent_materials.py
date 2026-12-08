@@ -14,23 +14,25 @@ from app.services.agent_materials import (
 )
 
 
-def test_plan_probes_picks_sources_by_intent():
-    lookup = plan_probes("这个验收规范怎么要求的？", has_attachments=True, has_pending=False)
-    keys = [probe.key for probe in lookup]
+def test_plan_probes_collects_available_sources_without_keyword_guessing():
+    probes = plan_probes("这个验收规范怎么要求的？", has_attachments=True, has_pending=False)
+    keys = [probe.key for probe in probes]
     assert keys[:2] == ["conversation", "attachments"]
     assert "kb" in keys
+    assert "todos" in keys
+    assert "memories" in keys
+    assert "records" in keys
 
     quick = plan_probes("记一条巡视：3号楼钢筋绑扎", has_attachments=False, has_pending=False)
     quick_keys = [probe.key for probe in quick]
-    assert "kb" not in quick_keys, "纯记录动作不该去搜资料库"
-    assert "records" not in quick_keys
+    # 无关键词猜测：有消息时仍收集资料库/待办/记录等可用上下文，由模型决定是否使用。
+    assert "kb" in quick_keys
+    assert "records" in quick_keys
 
 
-def test_second_round_only_when_lookup_and_hits_are_thin():
+def test_second_round_disabled_no_keyword_heuristic():
     thin = Materials(buckets=[{"key": "kb", "count": 1}])
-    enough = Materials(buckets=[{"key": "kb", "count": 3}])
-    assert needs_second_round("上次那份验收规范怎么写的", thin) is True
-    assert needs_second_round("上次那份验收规范怎么写的", enough) is False
+    assert needs_second_round("上次那份验收规范怎么写的", thin) is False
     assert needs_second_round("记一条巡视", thin) is False
 
 

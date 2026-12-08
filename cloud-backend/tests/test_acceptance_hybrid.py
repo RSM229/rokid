@@ -1,0 +1,91 @@
+# -*- coding: utf-8 -*-
+"""acceptance_hybrid（BM25+向量+层级混合检索）回归。
+
+不连库、不调 LLM；嵌入模型缺失时自动降级（向量路 off、BM25 路 on），
+锁定的是「混合层永远可出结果 + 排序不倒退 + 形状与词法路径一致」。
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.services import acceptance_checklists, acceptance_hybrid
+from app.services.acceptance_hybrid import hybrid_search
+
+
+class TestHybridSearch(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # 构建一次索引（向量层是否可用取决于本机模型文件，两条路都要能跑）
+        acceptance_hybrid._ensure_index()
+
+    def test_index_built_from_items(self):
+        self.assertEqual(len(acceptance_hybrid._index_entries), len(acceptance_checklists.ITEMS))
+        # 至少一路可用（BM25 或向量），否则混合层无意义
+        self.assertTrue(
+            acceptance_hybrid._index_matrix is not None or acceptance_hybrid._bm25 is not None)
+
+    def test_exact_process_name_top1(self):
+        # 词法路径能强命中的查询，混合检索必须把该条排在首位（不倒退）
+        hits = hybrid_search("钢筋笼隐蔽前验收", limit=5)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["item"], "钢筋笼隐蔽前验收")
+
+    def test_colloquial_rephrasing_recallable(self):
+        # 口述改写：词法路径命不中（「刷防水」不含任何完整工序名），
+        # 向量路应把防水涂料类工序拉进候选（不锁定具体条目，只锁可召回）
+        hits = hybrid_search("刷了遍防水胶", limit=5)
+        self.assertTrue(hits)
+        blob = " ".join(str(h.get("item") or "") + str(h.get("div") or "") for h in hits)
+        self.assertIn("防水", blob)
+
+    def test_shape_consistent_with_lexical(self):
+        # 返回形状必须与 acceptance_checklists.search() 一致（kind/no/unit/div/item/points）
+        hits = hybrid_search("灌注桩终孔验收", limit=3)
+        self.assertTrue(hits)
+        for key in ("kind", "no", "unit", "div", "item", "points"):
+            self.assertIn(key, hits[0])
+
+    def test_prefer_kind_disambiguation(self):
+        # 同名/近名条目跨房建/市政时，prefer_kind 应把对应类别的条目排前
+        hits = hybrid_search("钢筋", limit=8, prefer_kind="市政")
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["kind"], "市政")
+
+    def test_empty_query_returns_empty(self):
+        self.assertEqual(hybrid_search("", limit=5), [])
+        self.assertEqual(hybrid_search("   ", limit=5), [])
+
+    def test_all_layers_down_returns_empty_not_raise(self):
+        # 全部层不可用 → 空列表（调用方回退词法路径），绝不抛异常
+        matrix, bm25 = acceptance_hybrid._index_matrix, acceptance_hybrid._bm25
+        entries = acceptance_hybrid._index_entries
+        try:
+            acceptance_hybrid._index_matrix = None
+            acceptance_hybrid._bm25 = None
+            acceptance_hybrid._index_entries = []
+            self.assertEqual(hybrid_search("钢筋", limit=3), [])
+        finally:
+            acceptance_hybrid._index_matrix = matrix
+            acceptance_hybrid._bm25 = bm25
+            acceptance_hybrid._index_entries = entries
+
+    def test_fallback_to_lexical_in_scope_search(self):
+        # agent_acceptance_scope.search_acceptance_items：混合层空手时回退词法路径
+        from app.services import agent_acceptance_scope
+
+        result = agent_acceptance_scope.search_acceptance_items("钢筋笼隐蔽前验收", limit=3)
+        self.assertTrue(result.get("ok"))
+        items = result.get("items") or []
+        self.assertTrue(items)
+        self.assertEqual(items[0].get("key_process"), "钢筋笼隐蔽前验收")
+        # 候选必须带证据字段（check_points/source_id 是路线 A 的证据链）
+        self.assertTrue(items[0].get("check_points"))
+        self.assertTrue(str(items[0].get("source_id") or "").startswith("acceptance:"))
+
+
+if __name__ == "__main__":
+    unittest.main()

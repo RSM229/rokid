@@ -22,30 +22,8 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# 触发「去资料库找」的词：问规范/问文件/回顾上次
-_LOOKUP_HINTS = (
-    "规范", "标准", "条文", "图集", "方案", "图纸", "合同", "资质", "资料",
-    "文件", "文档", "表格", "表式", "上次", "之前", "那分", "那份", "那个文件",
-    "怎么写", "怎么填", "要求", "依据", "查一下", "找一下", "有没有",
-)
-# 触发「看待办」的词
-_TASK_HINTS = ("待办", "任务", "催", "谁处理", "进度", "协作", "指派", "待处理", "没做")
-# 触发「看近期记录/文书」的词
-_RECORD_HINTS = (
-    "记录", "文书", "日志", "日报", "周报", "月报", "最近", "今天", "昨天",
-    "这周", "本月", "上次", "之前",
-)
-
 _CHAIN_LABELS = {"think": "思维链", "tool": "工具调用", "result": "调用结果"}
 _MAX_BLOCK_CHARS = 6000
-# 检索时先去掉的口语/疑问词：整句丢进检索基本命不中文件名（实测「上次那份验收
-# 规范怎么要求的」一条都搜不到，去掉虚词后「验收规范」才有意义）。
-_STOPWORDS = (
-    "上次", "之前", "那个", "那份", "这份", "这个", "怎么", "怎样", "如何",
-    "要求", "规定", "是什么", "有没有", "一下", "帮我", "看看", "请问",
-    "的", "了", "吗", "呢", "啊", "吧",
-)
-
 
 @dataclass
 class Probe:
@@ -65,56 +43,29 @@ class Materials:
         return {str(b.get("key")): int(b.get("count") or 0) for b in self.buckets}
 
 
-def _hit(message: str, hints: Sequence[str]) -> bool:
-    text = message or ""
-    return any(word in text for word in hints)
-
-
-def _looks_like_lookup(message: str) -> bool:
-    text = (message or "").strip()
-    if _hit(text, _LOOKUP_HINTS):
-        return True
-    return text.endswith(("？", "?")) and len(text) >= 8
-
-
-def _broad_query(message: str) -> str:
-    """检索用的关键词：去掉标点与口语疑问词，保留有信息量的短语。"""
-    cleaned = "".join(
-        ch for ch in (message or "")
-        if ch.isalnum() or "\u4e00" <= ch <= "\u9fff"
-    )
-    for word in _STOPWORDS:
-        cleaned = cleaned.replace(word, "")
-    return cleaned[:12] or (message or "")[-8:]
-
-
 def plan_probes(
     message: str,
     *,
     has_attachments: bool,
     has_pending: bool,
 ) -> list[Probe]:
-    """按消息内容挑本轮要看的材料源（顺序即展示顺序）。"""
+    """收集本轮可用材料源（不做关键词意图猜测，由模型决定如何使用）。"""
+    _ = has_pending
     probes: list[Probe] = [Probe("conversation", "最近几轮对话")]
     if has_attachments:
         probes.append(Probe("attachments", "本轮附件（图片/视频/音频/文档）"))
-    if _looks_like_lookup(message):
-        probes.append(Probe("kb", "资料库（项目 + 个人）", _broad_query(message) or message))
-    if _hit(message, _TASK_HINTS):
-        probes.append(Probe("todos", "待办事项"))
+    if str(message or "").strip():
+        probes.append(Probe("kb", "资料库（项目 + 个人）", str(message or "").strip()[:80]))
+    probes.append(Probe("todos", "待办事项"))
     probes.append(Probe("memories", "项目记忆 / 个人记忆"))
-    if _hit(message, _RECORD_HINTS) or has_pending:
-        probes.append(Probe("records", "近期工作记录与文书"))
+    probes.append(Probe("records", "近期工作记录与文书"))
     return probes
 
 
 def needs_second_round(message: str, materials: Materials) -> bool:
-    """第一轮资料库命中太少且这轮确实在查东西 → 换宽泛词再搜一次。"""
-    if not _looks_like_lookup(message):
-        return False
-    if "kb" not in materials.counts:
-        return False
-    return materials.counts.get("kb", 0) < 2
+    """不做关键词/命中数规则触发的二次检索。"""
+    _ = (message, materials)
+    return False
 
 
 async def _emit(
@@ -299,6 +250,7 @@ def _render_block(message: str, materials: Materials) -> str:
     return block[:_MAX_BLOCK_CHARS]
 
 
+
 async def collect(
     db: AsyncSession,
     user,
@@ -314,119 +266,91 @@ async def collect(
     has_pending: bool = False,
     report: Optional[Callable[..., Awaitable[None]]] = None,
 ) -> Materials:
-    """两轮收集：计划 → 并行取材料 → 判断是否补搜 → 返回可注入的材料块。"""
+    """Collect materials before answering. No keyword intent guessing."""
     probes = plan_probes(
         message,
         has_attachments=bool(images) or bool((material or "").strip()),
         has_pending=has_pending,
     )
     materials = Materials()
-    await _emit(
-        report, "think", "1.1",
-        "先盘点这轮能拿到哪些材料：对话、附件、资料库、待办、记忆、近期记录",
-        {"probes": [p.label for p in probes]},
-    )
-    await _emit(report, "tool", "1.1", "并行查看：" + "、".join(p.label for p in probes))
-
     buckets: list[dict[str, Any]] = []
-    for probe in probes:
-        if probe.key == "conversation":
-            # P2：优先从当前会话事件日志派生上下文（带来源、只当前会话）；
-            # 事件表不可用时退回旧的展示历史，避免迁移期断链。
-            session_block = ""
-            try:
-                from app.services import agent_session_events
 
-                session_block = await agent_session_events.context_block(
-                    db, user_id=int(user.id), project_id=project_id,
-                    conversation_id=conversation_id or "",
-                )
-            except Exception:  # noqa: BLE001
-                session_block = ""
+    for index, probe in enumerate(probes, start=1):
+        if db is None and probe.key in {"kb", "todos", "records"}:
+            continue
+        await _emit(report, "think", f"{index}.1", f"先读取「{probe.label}」。", {"probe": probe.key})
+        await _emit(report, "tool", f"{index}.1", probe.label, {"query": probe.query or "（当前上下文）"})
+
+        if probe.key == "conversation":
+            session_block = ""
+            if db is not None:
+                try:
+                    from app.services import agent_session_events
+
+                    session_block = await agent_session_events.context_block(
+                        db, user_id=int(user.id), project_id=project_id,
+                        conversation_id=conversation_id or "",
+                    )
+                except Exception:  # noqa: BLE001
+                    session_block = ""
             if session_block:
-                buckets.append({
+                bucket = {
                     "key": "conversation", "label": "最近对话（当前会话事件）",
                     "count": 1, "items": [session_block],
-                })
+                }
             else:
-                buckets.append(await _collect_conversation(earlier_messages))
+                bucket = await _collect_conversation(earlier_messages)
         elif probe.key == "attachments":
-            buckets.append(await _collect_attachments(images, material))
+            bucket = await _collect_attachments(images, material)
         elif probe.key == "kb":
-            buckets.append(await _collect_kb(db, user.id, project_id, probe.query))
+            bucket = await _collect_kb(db, user.id, project_id, probe.query)
         elif probe.key == "todos":
-            buckets.append(await _collect_todos(db, user.id, project_id))
+            bucket = await _collect_todos(db, user.id, project_id)
         elif probe.key == "memories":
-            buckets.append(_collect_memories(project_memories, personal_memories))
+            bucket = _collect_memories(project_memories, personal_memories)
         elif probe.key == "records":
-            buckets.append(await _collect_records(db, user.id, project_id))
-    # P3：每条注入上下文单独记事件并标来源；不并入 user/message，防止“水印说什么=用户说什么”。
-    try:
-        from app.services import agent_session_events as _session_events
-
-        _source_by_key = {
-            "attachments": "attachment",
-            "kb": "kb",
-            "todos": "todo",
-            "memories": "memory",
-            "records": "recent_records",
-        }
-        for _bucket in buckets:
-            _key = str(_bucket.get("key") or "")
-            if _key not in _source_by_key:
-                continue
-            await _session_events.append_event(
-                db, user_id=int(user.id), project_id=project_id,
-                conversation_id=conversation_id or "", type_="context/inject",
-                data={
-                    "source": _source_by_key[_key],
-                    "bucket": _key,
-                    "text": json.dumps(_bucket, ensure_ascii=False, default=str)[:2000],
-                },
-                source_kind=_source_by_key[_key],
-            )
-    except Exception:  # noqa: BLE001
-        pass
-    materials.rounds = 1
-    await _emit(
-        report, "result", "1.1", "第一轮材料已分类",
-        {b["key"]: b["count"] for b in buckets},
-    )
-
-    if needs_second_round(message, Materials(buckets=buckets)):
-        broad = _broad_query(message)
-        # 第二轮要比第一轮更宽：取前 4 个字（「验收规范」→「验收」），
-        # 否则两轮查的是同一个词，等于白跑。
-        narrow = broad[:4] if len(broad) > 4 else broad
-        await _emit(
-            report, "think", "1.2",
-            "资料库命中偏少，换个更宽的说法再搜一次",
-            {"query": narrow},
-        )
-        await _emit(report, "tool", "1.2", f"检索资料库：{narrow}")
-        extra = await _collect_kb(db, user.id, project_id, narrow, limit=8)
-        first = next((b for b in buckets if b["key"] == "kb"), None)
-        if first is None:
-            buckets.append(extra)
+            bucket = await _collect_records(db, user.id, project_id)
         else:
-            seen = set(first.get("items") or [])
-            merged = list(first.get("items") or [])
-            for item in extra.get("items") or []:
-                if item not in seen and len(merged) < 8:
-                    merged.append(item)
-            first["items"] = merged
-            first["count"] = len(merged)
-        materials.rounds = 2
-        await _emit(
-            report, "result", "1.2", "补充检索完成",
-            {"kb": next((b["count"] for b in buckets if b["key"] == "kb"), 0)},
-        )
+            bucket = {"key": probe.key, "label": probe.label, "count": 0, "items": []}
 
+        buckets.append(bucket)
+        await _emit(report, "result", f"{index}.1", probe.label, {"count": bucket.get("count", 0), "key": bucket.get("key")})
+
+    # Record context injection events; failure must not block chat.
+    if db is not None:
+        try:
+            from app.services import agent_session_events as _session_events
+
+            _source_by_key = {
+                "attachments": "attachment",
+                "kb": "kb",
+                "todos": "todo",
+                "memories": "memory",
+                "records": "recent_records",
+            }
+            for _bucket in buckets:
+                _key = str(_bucket.get("key") or "")
+                if _key not in _source_by_key:
+                    continue
+                await _session_events.append_event(
+                    db, user_id=int(user.id), project_id=project_id,
+                    conversation_id=conversation_id or "", type_="context/inject",
+                    data={
+                        "source": _source_by_key[_key],
+                        "bucket": _key,
+                        "text": json.dumps(_bucket, ensure_ascii=False, default=str)[:2000],
+                    },
+                    source_kind=_source_by_key[_key],
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+    materials.rounds = 1
     materials.buckets = buckets
     materials.block = _render_block(message, materials)
     total = sum(int(b.get("count") or 0) for b in buckets)
     await _emit(
-        report, "think", "1.3",
+        report, "think", "1.9",
         (f"材料收集完成，共 {total} 项，开始理解并分类" if total
          else "没有额外材料可用，按现有对话继续；缺什么会在回答里说明"),
         {"rounds": materials.rounds, "total": total},

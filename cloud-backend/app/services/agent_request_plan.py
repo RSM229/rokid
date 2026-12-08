@@ -170,19 +170,6 @@ INTENT_ACTIONS = {
 
 
 
-_DISPATCH_KEYWORDS = ("派单", "派个单", "派个任务", "派他", "派她",
-                      "让.去", "叫他", "让她", "叫他", "让她去", "让他去")
-
-
-def _dispatch_hinted(message: str) -> bool:
-    text = str(message or "").strip()
-    if not text:
-        return False
-    if any(k in text for k in ("派单", "派个单", "派个任务", "派任务")):
-        return True
-
-    import re as _re
-    return bool(_re.search(r"[让叫]\S{2,4}去", text))
 
 
 
@@ -192,43 +179,6 @@ def _dispatch_hinted(message: str) -> bool:
 
 
 
-_RECORD_INTENT_RE = re.compile(
-    r"(记录|记一[条下点]|登记|留痕).{0,12}(今天|今日|当天|工作|现场|巡视|"
-    r"旁站|验收|见证|工序|监理)|(今天|今日).{0,6}(的工作|做了什么|干了什么)"
-    r"|^(记一[条下点]|记录一下|帮我记)$"
-)
-
-
-def _record_intent_hinted(message: str) -> bool:
-
-    text = str(message or "").strip()
-    if not text or len(text) > 60:
-
-        return False
-    return bool(_RECORD_INTENT_RE.search(text))
-
-
-_SPOKEN_SKELETON = (
-    "我要", "我要帮你", "帮我", "请你", "麻烦你", "麻烦", "给我", "先", "顺便",
-    "拍照", "拍张照", "拍个照", "用照片", "以照片",
-    "记录", "记一条", "记一下", "记个", "登记", "留痕",
-    "现场", "今天", "今日", "当天", "这", "的", "一下", "做个",
-)
-
-
-def spoken_record_content(message: str) -> str:
-
-    text = str(message or "").strip()
-    if not text or len(text) > 60:
-        return ""
-    if not _record_intent_hinted(text):
-        return ""
-    content = text
-    for word in _SPOKEN_SKELETON:
-        content = content.replace(word, "")
-    content = content.strip()
-
-    return content if len(content) >= 2 else ""
 
 # 低层只读/提案/控制工具：需要受控 action 覆盖，但不暴露给模型的动作目录，
 # 避免把 24 个工具名塞进 prompt、诱导模型走 request-plan 而不是直接调用。
@@ -401,84 +351,6 @@ def canonical_record_type(value: Any) -> str | None:
 
 
 
-
-
-_ZERO_REQUIRED_STASH_RE = re.compile(
-    r"(先记着|先记一下|先记下|先存着|先存一下|先放着|先放这|先留着|先收着|"
-    r"你先记|帮我记着|先记成待定|先按待定|"
-    r"回头再(说|整理|分|定|补|弄)|之后再说|以后再说|"
-    r"不用(管|问|分)|先别(问|分|定)|暂时不(确定|定|分类)|先不(确定|分类))"
-)
-_EXPLICIT_TYPE_HINT_RE = re.compile(
-    r"(巡视|巡检|巡查|旁站|验收|隐蔽|见证|平行检验|平行检查|起重|塔吊|"
-    r"隐患|日志|月报|周报|日报|通知单|省统表|文书|归档|资料库|分组|分类整理)"
-)
-
-
-def wants_zero_required_stash(
-    message: str, has_images: bool, record_type: str | None,
-) -> bool:
-
-    if not has_images:
-        return False
-    if canonical_record_type(record_type):
-        return False
-    text = re.sub(r"\s+", "", _text(message))
-    if not text or _EXPLICIT_TYPE_HINT_RE.search(text):
-        return False
-    if canonical_record_type(text):
-        return False
-    return bool(_ZERO_REQUIRED_STASH_RE.search(text))
-
-
-def apply_zero_required_stash(
-    plan: dict[str, Any], message: str, has_images: bool,
-) -> bool:
-
-    if not wants_zero_required_stash(message, has_images, plan.get("record_type")):
-        return False
-    plan["stash_as_pending"] = True
-    plan["actions"] = []
-    plan["clarifications"] = []
-    plan["execution_mode"] = "single_tool"
-    plan["selected_tool"] = "create_work_record"
-    plan["needs_hazard_analysis"] = False
-    plan["intent"] = "create_record"
-    plan["record_type"] = None
-    plan["reason"] = "带现场照片且用户要求先记着：按「待定」直接留痕，不追问记录类型"
-    return True
-
-
-
-
-
-_PENDING_TYPE_TARGETS = ("巡视", "旁站", "验收", "见证")
-_PENDING_TYPE_CHANGE_TOKENS = (
-    "改成", "改为", "换成", "换为", "调成", "调为", "标成", "标为",
-    "设为", "设成", "定为", "定成", "归为", "变成", "改回", "算作", "算成",
-    "调整为", "调整成", "改作", "改做",
-)
-_PENDING_TYPE_CHANGE_STOPWORDS = (
-    "别改", "不要改", "不改了", "不是改", "先别改",
-    "新建", "再建", "另建", "记一条", "再来一条", "生成一条",
-    "添加一条", "补一条", "再记一条", "新建一条",
-    "危大",
-)
-
-
-def parse_pending_type_change(message: str) -> str | None:
-
-    text = re.sub(r"\s+", "", _text(message))
-    if not text:
-        return None
-    if any(w in text for w in _PENDING_TYPE_CHANGE_STOPWORDS):
-        return None
-    if not any(t in text for t in _PENDING_TYPE_CHANGE_TOKENS):
-        return None
-    hits = [t for t in _PENDING_TYPE_TARGETS if t in text]
-    if len(hits) != 1:
-        return None
-    return hits[0]
 
 
 def record_choices() -> list[dict[str, str]]:
@@ -658,52 +530,6 @@ def _unique_clarifications(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 
-_MATERIAL_RECORD_TYPE_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("平行检验", ("平行检验", "平行检查")),
-    ("旁站", ("旁站记录", "旁站监理", "旁站")),
-    ("见证", ("见证取样", "见证记录", "见证人", "见证")),
-    ("验收", ("隐蔽工程验收", "验收公示牌", "验收记录", "分部工程验收",
-             "竣工验收", "包封验收", "验收")),
-    ("巡视", ("巡视记录", "巡视检查", "安全巡视", "巡视")),
-)
-
-
-def record_type_from_material(material: str) -> str:
-
-    text = str(material or "")
-    if not text:
-        return ""
-    for record_type, keywords in _MATERIAL_RECORD_TYPE_HINTS:
-        if any(keyword in text for keyword in keywords):
-            return record_type
-    return ""
-
-
-def apply_material_record_type(candidate: dict[str, Any], material: str) -> dict[str, Any]:
-
-    if not isinstance(candidate, dict) or not material:
-        return candidate
-    if candidate.get("record_type"):
-        return candidate
-    action_ids: set[str] = set()
-    raw_actions = candidate.get("actions")
-    if isinstance(raw_actions, list):
-        for item in raw_actions:
-            action_ids.add(str(item.get("id") if isinstance(item, dict) else item or ""))
-    mapped = INTENT_ACTIONS.get(str(candidate.get("intent") or ""))
-    if mapped:
-        action_ids.add(mapped)
-    if "record_work" not in action_ids:
-        return candidate
-    hinted = record_type_from_material(material)
-    if not hinted:
-        return candidate
-    out = dict(candidate)
-    out["record_type"] = hinted
-    out.setdefault("record_type_confidence", 0.8)
-    return out
-
-
 def normalize_candidate(
     candidate: dict[str, Any] | None,
     *,
@@ -784,12 +610,6 @@ def normalize_candidate(
 
 
 
-    if "dispatch_task" not in action_ids and _dispatch_hinted(message):
-        actions.append({
-            "id": "dispatch_task", "confidence": 0.9,
-            "reason": "口述命中派单句式（确定性兜底）",
-        })
-        action_ids.add("dispatch_task")
 
 
 
@@ -799,25 +619,6 @@ def normalize_candidate(
     write_like_ids = {aid for aid in action_ids
                       if ACTIONS.get(aid, {}).get("kind") in {"write", "destructive", "draft"}
                       and aid != "dispatch_task"}
-    if ("record_work" not in action_ids
-            and not write_like_ids
-            and _record_intent_hinted(message)):
-        actions.append({
-            "id": "record_work", "confidence": 0.85,
-            "reason": "口述命中建记录句式（确定性兜底，防文档附件把意图带偏成 chat）",
-        })
-        action_ids.add("record_work")
-
-
-        if not record_type and not any(
-            c.get("field") == "record_type" for c in clarifications
-        ):
-            clarifications.append(_clarification(
-                "record_type",
-                "这次要整理成哪一类工作记录？",
-                list(RECORD_TYPES),
-                "select",
-            ))
 
     if not actions:
         if attachment_count or evidence_count:
