@@ -223,6 +223,23 @@ class Settings(BaseSettings):
         "AGENT_LEGACY_KEYWORD_ROUTING", "true"
     ).lower() == "true"
 
+    # 源码级对齐开发开关（默认全关，灰度后再打开）；设计见
+    # docs/源码级对齐-多会话与上下文缓存-设计Loop.md §4D.9。
+    agent_run_recovery_enabled: bool = os.getenv(
+        "AGENT_RUN_RECOVERY", "false"
+    ).lower() == "true"
+    agent_prompt_envelope_v2_enabled: bool = os.getenv(
+        "AGENT_PROMPT_ENVELOPE_V2", "false"
+    ).lower() == "true"
+    agent_rich_history_enabled: bool = os.getenv(
+        "AGENT_RICH_HISTORY", "false"
+    ).lower() == "true"
+    agent_user_checkpoint_enabled: bool = os.getenv(
+        "AGENT_USER_CHECKPOINT", "false"
+    ).lower() == "true"
+    agent_run_stale_seconds: int = int(os.getenv("AGENT_RUN_STALE_SECONDS", "900"))
+    agent_run_lock_timeout_s: float = float(os.getenv("AGENT_RUN_LOCK_TIMEOUT_S", "3"))
+
     # 华工文本模型（小程序工作台「千问 / 华工」下拉的第二项）。
     # 未配置时前端选「华工」会自动回退默认文本模型，不会报错。
     huagong_llm_provider: str = os.getenv("HUAGONG_LLM_PROVIDER", "华工")
