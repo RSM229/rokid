@@ -846,15 +846,261 @@ claim_run(user, project, conversation, request_id):
 6. 前端 detail/active-run 时序；
 7. 测试矩阵与 DoD。
 
-## 5. 未决问题（D5 冻结队列）
+## 4D. D5：设计冻结（v5 / Freeze）
 
-D4 已收敛幂等/权限/回滚；D5 只做收敛冻结：
+### 4D.1 冻结声明
 
-1. API/DB/状态机最终签字；
-2. 测试矩阵与灰度/回滚演练；
-3. 开发切片顺序与每轮验收；
-4. 未决 objection 清零或明确接受；
-5. 冻结后不再改设计，除非开发轮触发设计变更。
+本设计自本节起冻结。开发轮只能按本文件实现；若开发中发现源码/约束不一致，
+必须先在该轮写“设计变更记录”，说明触发证据、影响、回退，再改代码。
+
+冻结范围：
+
+- 多会话 active run / claim / cancel / stale；
+- 前端切会话/页面销毁恢复；
+- PromptEnvelope / 稳定 tools / runtime snapshot；
+- rich history / compaction checkpoint；
+- 灰度开关、迁移、测试矩阵、开发切片。
+
+明确不在本期：
+
+- durable worker / 进程重启续跑；
+- exactly-once 工具副作用；
+- 跨副本 task 接管；
+- 上传阶段客户端断网恢复；
+- 自动异步压缩（Phase 2）。
+
+### 4D.2 最终状态机
+
+状态：
+
+```
+running -> waiting | completed | failed | cancelled
+running --stale--> failed(error_stage=stale)
+```
+
+规则：
+
+- `running`：模型/工具正在执行；active；
+- `waiting`：已返回 ask_user/表单，等待用户输入；**非 active**，不阻塞下一条消息；
+- `completed/failed/cancelled`：终态；
+- `stale` 不新增状态，写 `failed + error_stage=stale`；
+- `waiting` 的 trace 仍可查询，但 active-run 返回 `active=false`。
+
+> D5 修正 D2 的“waiting 暂算 active”：本 runtime 在 ask_user 后本轮已结束，
+> 没有后台 task，waiting 不应阻止下一条消息。
+
+### 4D.3 最终 API
+
+#### active-run
+
+```
+GET /agent/conversations/{conversation_id}/active-run
+```
+
+成功 200：
+
+```json
+{
+  "active": true,
+  "run": {
+    "request_id": "req_...",
+    "status": "running",
+    "current_stage": "step_2",
+    "started_at": "2026-12-08T11:00:00",
+    "updated_at": "2026-12-08T11:00:05",
+    "stale": false,
+    "progress_events": [],
+    "latest_progress_sequence": 0
+  }
+}
+```
+
+无 active：
+
+```json
+{"active": false, "run": null}
+```
+
+错误：
+
+- 403：conversation 不属于当前 user/project；
+- 404：conversation 不存在/无权限（不泄露存在性）。
+
+#### cancel
+
+```
+POST /agent/requests/{request_id}/cancel
+```
+
+- 404：非本人/不存在；
+- 200：`{"request_id": "...", "status": "cancelling|cancelled"}`；
+- 只能本人；project 不匹配 403。
+
+#### trace list
+
+```
+GET /agent/requests?conversation_id=...&limit=20
+```
+
+`trace_payload` 增加：
+
+```json
+{"conversation_id":"...", "stale":false}
+```
+
+#### runtime chat 幂等
+
+`POST /agent/runtime/chat`：
+
+- 无 `request_id`：服务端生成，不承诺幂等（兼容旧客户端）；
+- 有 `request_id`：
+  - 同 user 已 completed → 200 + 原 result + `replayed=true`；
+  - running → 409 `{request_id,status}`；
+  - waiting → 200 + 原 result（waiting 已结束本轮）或 409？**定：200 回放**；
+  - failed/cancelled → 409，要求新 id；
+  - 不同 user → 404（不泄露）。
+
+### 4D.4 最终 DB 迁移
+
+文件：`cloud-backend/migrations/2026-12-08_agent_run_state.sql`
+
+```sql
+ALTER TABLE agent_request_traces
+  ADD COLUMN cancel_requested TINYINT(1) NOT NULL DEFAULT 0;
+
+CREATE INDEX ix_agent_request_traces_conversation_status
+  ON agent_request_traces
+  (user_id, project_id, conversation_id, status, updated_at);
+```
+
+不新增表；不改旧列类型；不删数据。
+
+模型同步：
+
+- `AgentRequestTrace.cancel_requested: bool default False`；
+- SQLite `create_all` 自动建；
+- 旧库无列时，读写前迁移；代码不能假设列一定存在（启动检查/迁移步骤）。
+
+### 4D.5 最终 PromptEnvelope
+
+```
+messages = [
+  {"role":"system","content": STATIC_SYSTEM_PROMPT},
+  ...rich_history,
+  {"role":"user","content": current_user_text + attachment_block},
+  {"role":"user","content": runtime_snapshot_text}   # 仅变化时
+]
+tools = STABLE_EPOCH_TOOLS
+```
+
+约束：
+
+- `STATIC_SYSTEM_PROMPT`：无日期/项目/材料/检索/预填；
+- `runtime_snapshot_text`：日期、环境、research、prefill、form_values；
+- `runtime_snapshot_hash` 写入 `context/inject` 事件；相同 hash 不重复 append；
+- `STABLE_EPOCH_TOOLS`：会话开始按权限过滤一次，附件工具包含；执行 `dispatch` 二次鉴权；
+- 不用 `limit=60`；rich history 全量；
+- 只有 compaction 允许 replace 历史。
+
+### 4D.6 最终 compaction
+
+触发：
+
+```
+estimate_messages_tokens(rich_history) >= threshold
+or agent_session_events.needs_compact(...)
+```
+
+步骤：
+
+1. 选范围：system 头之外，保留尾部 `retain_tokens`，tool_call/tool_result 不拆；
+2. 摘要：checkpoint prompt；失败走确定性 fallback；
+3. 写 `session/compact`：`summary`、`shadowed_seqs`、`retained_seqs`、`checkpoint_id`；
+4. 投影：summary 作为 **user** checkpoint；原始事件保留；generation 重建；
+5. 记录 `token_before/token_after`、model、usage；
+6. Phase 1 同步 + 超时；Phase 2 异步不在本期。
+
+### 4D.7 测试矩阵（冻结）
+
+| ID | 层 | 断言 |
+|---|---|---|
+| T1 | backend | claim 同会话并发只成功一个 |
+| T2 | backend | 同 request_id completed 回放，不重跑 |
+| T3 | backend | running 409；waiting 回放；failed/cancelled 409 |
+| T4 | backend | stale 标 failed(stale)，不永久 running |
+| T5 | backend | active-run scope/404/403；waiting active=false |
+| T6 | backend | cancel owner/project；取消后不 append assistant |
+| T7 | backend | runtime 成功/失败都 finish_request(result) |
+| T8 | backend | progress 建 trace 必须校验 conversation scope |
+| T9 | backend | PromptEnvelope：system/tools hash 三轮不变 |
+| T10 | backend | 附件/纯文本、query/write 切换 tools hash 不变 |
+| T11 | backend | runtime snapshot 变化只追加尾部 |
+| T12 | backend | rich history tool_call/tool_result 回放 id 对齐 |
+| T13 | backend | compaction summary 为 user；原始事件保留；tool pair 不拆 |
+| T14 | backend | `cached_tokens` 记录/采样可查 |
+| T15 | frontend | detail+active-run 合并；切会话不丢 run |
+| T16 | frontend | `sendRuntimeAttachments` 不提前 return |
+| T17 | frontend | onShow 拉 active-run；onUnload 不 abort |
+| T18 | frontend | stopGeneration 调 cancel API |
+| T19 | manual | settings 页切换、redirectTo 销毁、重进、跨设备 |
+| T20 | regression | core 33 + full isolated + front 全绿 |
+
+### 4D.8 开发切片（冻结）
+
+| 轮 | 切片 | 源码锚点 | 设计位置 | 验收 |
+|---|---|---|---|---|
+| I0 | 基线/开关/迁移骨架 | 现有 tests | §4D.4/§4D.9 | 记录基线，不改行为 |
+| I1 | claim/lock/状态机 | Codex thread_manager:1440；DSH session:977；我们 agent_runtime:355 | §4D.2/4D.3 | T1-T4 |
+| I2 | trace finish/replay/active-run/cancel | Codex thread_processor:4809；DSH agent-loop:763；我们 finish_request:432 | §4D.3/4D.4 | T2/T3/T5/T6/T7/T8 |
+| I3 | 前端恢复 | DSH AgentLoop/agent.ts:314；我们 index:1033/1051/1829 | §4D.3 | T15-T18 |
+| I4 | PromptEnvelope/稳定 tools | DSH runtime-context:76；Codex PromptCacheKey:345；我们 prompt:20/289 | §4D.5 | T9-T11 |
+| I5 | rich history | DSH deriveMessages:778；我们 session_events:25/170 | §4D.5/4D.6 | T12 |
+| I6 | compaction checkpoint | DSH region:512；Codex compact:745；我们 runtime_context:32 | §4D.6 | T13/T14 |
+| I7 | 回归/灰度/DoD | 全部 | §4D.7/4D.9 | T19/T20 |
+
+每轮必须写对齐表；若实现偏离设计，先改设计变更记录。
+
+### 4D.9 灰度与回退
+
+开关（默认 off）：
+
+```
+AGENT_RUN_RECOVERY
+AGENT_PROMPT_ENVELOPE_V2
+AGENT_RICH_HISTORY
+AGENT_USER_CHECKPOINT
+```
+
+顺序：
+
+1. 迁移；
+2. 部署双路径；
+3. 内部项目灰度；
+4. 观察 409/重试/cached_tokens/stale；
+5. 全量；
+6. 回滚：关开关 → 回代码；列/索引保留。
+
+### 4D.10 接受的风险（不再作为未决）
+
+1. Phase 1 进程崩溃不续跑，只标 stale；
+2. 工具副作用不保证 exactly-once；
+3. 上传阶段页面销毁可能丢请求；
+4. 跨副本只观察，不接管；
+5. 权限撤销后 schema 可能短暂过期，执行层兜底；
+6. 旧事件无 id/text 的兼容为 best-effort；
+7. 真机 `redirectTo` 行为需 I3/T19 验证，若与假设不符，走设计变更。
+
+### 4D.11 冻结签字
+
+- 设计状态：**FROZEN**
+- 未决 objection：0 个必须解决；接受风险见 §4D.10
+- 开发入口：I0
+- 变更规则：开发轮发现冲突 → 设计变更记录 → 更新本文件 → 再改代码
+
+## 5. 设计冻结结论
+
+D5 已完成冻结。后续不再新增设计范围；开发 Loop 从 I0 开始，每轮先对齐
+源码锚点与本文件对应章节，再动代码。
 
 ## 6. 开发 Loop 规则（冻结后执行）
 
@@ -918,11 +1164,15 @@ D4 已收敛幂等/权限/回滚；D5 只做收敛冻结：
 | D4-6 | 四个 env 开关灰度，默认关闭 | O34 | accepted |
 | D4-7 | 取消只在 step 边界生效 | O35 | accepted |
 | D4-8 | result_json 256KB 上限/截断标记 | O36 | accepted |
+| D5-1 | `waiting` 非 active，不阻塞下一轮 | 本 runtime ask_user 后本轮结束 | accepted |
+| D5-2 | 设计冻结，开发只按本文件实现 | 用户要求 | accepted |
+| D5-3 | Phase 1 接受风险清单不阻塞开发 | §4D.10 | accepted |
+| D5-4 | 开发切片 I0-I7，每轮先对齐源码/设计 | 用户要求 | accepted |
 
 ## 8. 状态账本
 
-- 当前轮：D4（v4）
-- 下一轮：D5（冻结/测试矩阵/开发切片）
-- 未决 objection：见 §4C.6、§5
-- 设计冻结：未完成
+- 当前轮：D5（v5，FROZEN）
+- 下一轮：I0（开发预检）
+- 未决 objection：0 个必须解决；接受风险见 §4D.10
+- 设计冻结：**FROZEN**
 - 开发：未开始
