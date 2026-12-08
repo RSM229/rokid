@@ -67,8 +67,13 @@ from app.services.agent_runtime_prompt import (
     _SYSTEM_TEMPLATE,
     _available_schemas,
     _fallback_schema,
+    _static_system_prompt,
     _system_prompt,
     _tool_schema,
+    build_prompt_messages,
+    prefix_hash,
+    runtime_snapshot,
+    stable_available_schemas,
 )
 from app.services.knowledge_compiler.evidence import EvidenceLedger, claim_gate, verify_citation, verify_claims
 
@@ -277,6 +282,7 @@ async def run(
         message=message, conversation_id=conversation_id,
         attachment_ids=list(attachment_ids or []), read_attachment_ids=set(),
     )
+    prompt_v2 = bool(getattr(settings, "agent_prompt_envelope_v2_enabled", False))
     simple_chat = _is_simple_chat(
         message,
         attachment_ids=list(attachment_ids or []),
@@ -286,27 +292,20 @@ async def run(
         form_values=form_values,
         has_history=bool(history),
     )
-    system_parts = [_SIMPLE_SYSTEM_PROMPT] if simple_chat else [_system_prompt()]
-    try:
-        from app.services import agent_skills
-
-        skill_catalog = agent_skills.catalog_for_prompt()
-        if skill_catalog:
-            system_parts.append(skill_catalog)
-    except Exception:
-        logger.warning("skills 目录加载失败", exc_info=True)
+    if prompt_v2:
+        # 同一会话内不切换 simple/full prompt，避免前缀第一次请求后就变。
+        simple_chat = False
+    research_block = ""
     if mentions:
         try:
             from app.services import agent_research
 
             research_block = await agent_research.research(
                 db, user, project_id, message, mentions=mentions,
-            )
-            if research_block:
-                system_parts.append(research_block)
+            ) or ""
         except Exception:
             logger.warning("runtime 资料库 mentions 检索失败", exc_info=True)
-    structured_lines = []
+    structured_lines: list[str] = []
     if material:
         structured_lines.append("【用户素材识别结果（只作事实来源，不得编造）】\n" + str(material)[:6000])
     if prefill:
@@ -315,13 +314,52 @@ async def run(
     if form_values:
         structured_lines.append("【用户已填表单字段（按字段名对应，优先采用）】\n"
                                 + json.dumps(form_values, ensure_ascii=False)[:3000])
-    if structured_lines:
-        system_parts.append("\n\n".join(structured_lines))
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": "\n\n".join(system_parts)},
-    ]
-    messages.extend(history)
-    messages.append({"role": "user", "content": user_content})
+    try:
+        from app.services import agent_skills
+
+        skill_catalog = agent_skills.catalog_for_prompt()
+    except Exception:
+        skill_catalog = ""
+        logger.warning("skills 目录加载失败", exc_info=True)
+    if prompt_v2:
+        system_parts = [_static_system_prompt()]
+        if skill_catalog:
+            system_parts.append(skill_catalog)
+        messages = build_prompt_messages(
+            system_parts=system_parts, history=history, user_content=user_content,
+        )
+        snapshot_text = runtime_snapshot(
+            research=research_block, structured_lines=structured_lines,
+        )
+        snapshot_hash = hashlib.sha256(snapshot_text.encode("utf-8")).hexdigest()
+        previous_hash = next((
+            str((event.data_json or {}).get("snapshot_hash") or "")
+            for event in reversed(prior_events)
+            if event.type == "context/inject"
+        ), "")
+        if snapshot_hash != previous_hash:
+            messages.append({"role": "user", "content": snapshot_text})
+            await agent_session_events.append_event(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, type_="context/inject",
+                data={
+                    "text": snapshot_text,
+                    "snapshot_hash": snapshot_hash,
+                    "source": "runtime",
+                },
+                turn=turn, source_kind="system",
+            )
+    else:
+        system_parts = [_SIMPLE_SYSTEM_PROMPT] if simple_chat else [_system_prompt()]
+        if skill_catalog:
+            system_parts.append(skill_catalog)
+        if research_block:
+            system_parts.append(research_block)
+        if structured_lines:
+            system_parts.append("\n\n".join(structured_lines))
+        messages = [{"role": "system", "content": "\n\n".join(system_parts)}]
+        messages.extend(history)
+        messages.append({"role": "user", "content": user_content})
     started = time.monotonic()
     if simple_chat:
         fast_reply = _simple_reply(message)
@@ -456,19 +494,24 @@ async def run(
                 )
                 inbox.clear()
             query_only = (
-                not simple_chat
-                and not attachment_ids
-                and _is_query_only(message)
+                False if prompt_v2 else (
+                    not simple_chat
+                    and not attachment_ids
+                    and _is_query_only(message)
+                )
             )
             allowed_names = None
             if query_only:
                 allowed_names = set(READ_CONCURRENCY) | {
                     "ask_user", "final", "skill_load", "skill_read", "navigate",
                 }
-            schemas = [] if simple_chat else _available_schemas(
-                user, step=step, has_attachments=bool(attachment_ids),
-                allowed_names=allowed_names,
-            )
+            if prompt_v2:
+                schemas = stable_available_schemas(user)
+            else:
+                schemas = [] if simple_chat else _available_schemas(
+                    user, step=step, has_attachments=bool(attachment_ids),
+                    allowed_names=allowed_names,
+                )
             if mcp_schemas and not simple_chat and not query_only:
                 existing = {item["function"]["name"] for item in schemas}
                 schemas.extend(item for item in mcp_schemas if item["function"]["name"] not in existing)
@@ -476,6 +519,7 @@ async def run(
                 db, user_id=int(user.id), project_id=project_id,
                 conversation_id=conversation_id, type_="request/header",
                 data={"turn": turn, "step": step, "model": model or "",
+                      "prefix_hash": prefix_hash(messages, schemas) if prompt_v2 else "",
                       "tools": [item["function"]["name"] for item in schemas]},
                 turn=turn, source_kind="system",
             )

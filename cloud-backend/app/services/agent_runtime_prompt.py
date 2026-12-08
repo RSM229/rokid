@@ -1,6 +1,8 @@
 """Runtime prompt/schema 纯逻辑（从 agent_runtime_v2 拆出）。"""
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 from typing import Any
 
@@ -55,6 +57,81 @@ _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的�
 
 def _system_prompt() -> str:
     return _SYSTEM_TEMPLATE.replace("{today}", date.today().isoformat())
+_STATIC_SYSTEM_TEMPLATE = _SYSTEM_TEMPLATE.replace("今天是 {today}。", "")
+
+
+def _static_system_prompt() -> str:
+    """Stable session prefix: no date, project, materials, or retrieval results."""
+    return _STATIC_SYSTEM_TEMPLATE
+
+
+def runtime_snapshot(
+    *,
+    research: str = "",
+    structured_lines: list[str] | None = None,
+    today: str | None = None,
+) -> str:
+    """Dynamic runtime context appended after history, never into system."""
+    lines = ["【当前运行上下文】", f"日期：{today or date.today().isoformat()}"]
+    if research.strip():
+        lines.append(research.strip())
+    for line in structured_lines or []:
+        if line.strip():
+            lines.append(line.strip())
+    return "\n\n".join(lines)
+
+
+def stable_available_schemas(user: User) -> list[dict[str, Any]]:
+    """Session-epoch tools: permission-filtered, never per-message attachment/query changes."""
+    names = set(V2_TOOLS)
+    schemas: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for spec in agent_tools.TOOLS:
+        if spec.name not in names:
+            continue
+        if spec.permission and not user.has_permission(spec.permission):
+            continue
+        schemas.append(
+            agent_tools.openai_tool_schema(spec)
+            if hasattr(agent_tools, "openai_tool_schema") else _fallback_schema(spec)
+        )
+        seen.add(spec.name)
+    for schema in _EXTRA_SCHEMAS:
+        name = schema["function"]["name"]
+        if name not in names or name in seen:
+            continue
+        spec = agent_tools.TOOL_BY_NAME.get(name)
+        if spec is not None and spec.permission and not user.has_permission(spec.permission):
+            continue
+        schemas.append(schema)
+    return schemas
+
+
+def build_prompt_messages(
+    *,
+    system_parts: list[str],
+    history: list[dict[str, Any]],
+    user_content: str,
+    snapshot_text: str | None = None,
+) -> list[dict[str, Any]]:
+    """v2 order: system, append-only history, current user, optional runtime snapshot."""
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "\n\n".join(system_parts)},
+    ]
+    messages.extend(history)
+    messages.append({"role": "user", "content": user_content})
+    if snapshot_text:
+        messages.append({"role": "user", "content": snapshot_text})
+    return messages
+
+
+def prefix_hash(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> str:
+    """Canonical hash used by tests to assert append-only prefix stability."""
+    payload = json.dumps(
+        {"messages": messages, "tools": tools},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _tool_schema(name: str, desc: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:

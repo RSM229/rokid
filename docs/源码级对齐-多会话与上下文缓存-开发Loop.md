@@ -217,3 +217,59 @@ npm test
 - 源码锚点：DSH `runtime-context.ts:76`、Codex `PromptCacheKey:345`、我们 `agent_runtime_prompt.py:20/56`、`agent_runtime_v2.py:289-324`；
 - 设计 §4D.5；
 - 验收 T9-T11。
+
+## I4：PromptEnvelope / 稳定 tools（2026-12-08）
+
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | DSH `runtime-context.ts:76-92`（变化才 append user snapshot）；Codex `thread_manager.rs:345` / `client.rs:801`（会话级 cache key）；我们 `agent_runtime_prompt.py:20/56`、`agent_runtime_v2.py:289-324` |
+| 设计位置 | §4D.5 PromptEnvelope、§4D.7 T9-T11 |
+| 本轮切片 | 静态 system、runtime snapshot 纯函数、稳定 tools、消息顺序 builder、prefix hash 记录 |
+| 不做 | rich history（I5）；compaction（I6）；flag 默认关闭 |
+| 验收 | 定向 5 passed；core 381 |
+| 回退 | 关闭 `AGENT_PROMPT_ENVELOPE_V2`，回到旧拼装 |
+
+### 改动
+
+- `agent_runtime_prompt.py`：
+  - `_STATIC_SYSTEM_TEMPLATE`：移除 `今天是 {today}`；
+  - `runtime_snapshot(...)`：日期/research/structured；
+  - `stable_available_schemas(user)`：会话 epoch 内不按附件/query 增删；
+  - `build_prompt_messages(...)`：system -> history -> user -> snapshot；
+  - `prefix_hash(...)`：canonical JSON hash。
+- `agent_runtime_v2.py`：
+  - `prompt_v2` 开关；
+  - 静态 system + skill catalog；
+  - research/prefill/material/form 移到 snapshot；
+  - snapshot 变化才 append，并写 `context/inject` + `snapshot_hash`；
+  - `simple_chat` 在 flag 下禁用；
+  - tools 用 `stable_available_schemas`；
+  - `request/header` 记录 `prefix_hash`。
+- `tests/test_agent_prompt_envelope.py`：5 条纯函数/顺序测试。
+
+### 验证
+
+```
+pytest tests/test_agent_prompt_envelope.py
+5 passed
+
+core suite
+files=33 ok=33 failed_files=0
+cases passed=381 failed=0 errors=0
+```
+
+### 偏差/限制
+
+- skill catalog 仍在 system；若目录变化会使前缀变一次。
+- MCP schemas 仍按发现结果追加，可能变化；后续可纳入 epoch。
+- `context/inject` 尚未进入 `SURFACE_TYPES`；flag 开启时“未变化的 snapshot”不会进入历史（I5 修）。
+- flag 默认关闭，旧路径行为不变。
+
+### 下一轮 I5
+
+- rich history：`assistant/tool_call`、`tool/result`、`context/inject` 进入 surface；
+- 去掉 `limit=60`；
+- compaction checkpoint 改 user（I6）；
+- 源码锚点：DSH `deriveMessages:778`；我们 `agent_session_events.py:25/170/193`。
