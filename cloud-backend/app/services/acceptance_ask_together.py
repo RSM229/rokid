@@ -245,6 +245,7 @@ def pull_points(division: str, keyproc: str) -> dict:
 from app.services.match_config import POINT_KEYWORDS as _POINT_KEYWORDS, \
     POINT_PREFER_DIVISIONS as _POINT_PREFER_DIVISION, \
     ALIAS_TO_CANONICAL as _ALIAS_TO_CANONICAL
+from app.services import acceptance_hierarchy as _hier
 
 
 def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
@@ -266,6 +267,9 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
         return "", []
     best: Optional[dict] = None
     best_score = 0
+    # 2026-12-08 ⑦ 层级消歧：查询文本提到分支词（沉管/桥梁/路基…）时，
+    # 命中该分支的单位+分部的条目加分，同名工序不再靠索引顺序任取。
+    _ctx_tokens = _hier.division_segments(t)
     for e in _INDEX:
         name = e["关键工序_关键部位"]
         hits = sum(1 for k in kws if k in name)
@@ -273,6 +277,10 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
             continue
         score = hits * 10 + (3 if any(
             p in str(e["分部工程"]) for p in _POINT_PREFER_DIVISION) else 0)
+        if _ctx_tokens:
+            branch = str(e.get("单位工程") or "") + "|" + str(e.get("分部工程") or "")
+            if any(tok in branch for tok in _ctx_tokens):
+                score += 5
         if score > best_score:
             best, best_score = e, score
     if not best:
