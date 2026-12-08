@@ -248,11 +248,11 @@ from app.services.match_config import POINT_KEYWORDS as _POINT_KEYWORDS, \
 from app.services import acceptance_hierarchy as _hier
 
 
-def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
-    """按现场识别内容匹配最相关的关键工序，带出该工序的规范验收要点。
+def kw_best_entry(text: str) -> Optional[dict]:
+    """词表路径选条：返回命中的 _INDEX 条目（含 ①②③ 拆分要点），无命中 None。
 
-    返回 ``(工序名, 要点列表)``；匹配不到返回 ``("", [])``。
-    底层仍是 acceptance_checklists.ITEMS 单一数据源（经 _INDEX 拆分好要点）。
+    2026-12-08 ④ 从 match_points_by_text 抽出：rerank 合并池的「词表选条」
+    必须与词表匹配路径同源（同一套关键词/别名/分支加分），防止两处逻辑漂移。
     """
     t = str(text or "")
     kws = [k for k in _POINT_KEYWORDS if k in t]
@@ -264,7 +264,7 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
             if alias in t and canonical in _POINT_KEYWORDS and canonical not in kws:
                 kws.append(canonical)
     if not kws:
-        return "", []
+        return None
     best: Optional[dict] = None
     best_score = 0
     # 2026-12-08 ⑦ 层级消歧：查询文本提到分支词（沉管/桥梁/路基…）时，
@@ -283,6 +283,16 @@ def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
                 score += 5
         if score > best_score:
             best, best_score = e, score
+    return best
+
+
+def match_points_by_text(text: str, limit: int = 3) -> tuple[str, list[str]]:
+    """按现场识别内容匹配最相关的关键工序，带出该工序的规范验收要点。
+
+    返回 ``(工序名, 要点列表)``；匹配不到返回 ``("", [])``。
+    底层仍是 acceptance_checklists.ITEMS 单一数据源（经 _INDEX 拆分好要点）。
+    """
+    best = kw_best_entry(text)
     if not best:
         return "", []
     return (

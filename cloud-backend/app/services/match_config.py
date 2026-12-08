@@ -69,6 +69,14 @@ SEMANTIC_FALLBACK: dict[str, Any] = {
     "max_results": int(_sf.get("max_results", 3)),
 }
 
+# --- ④ LLM rerank 仲裁（可选键；缺省值兜底） ---
+_rk = _CFG.get("rerank") or {}
+RERANK_CFG: dict[str, Any] = {
+    "enabled": bool(_rk.get("enabled", True)),
+    "timeout_seconds": float(_rk.get("timeout_seconds", 12)),
+    "max_candidates": int(_rk.get("max_candidates", 6)),
+}
+
 # --- 同义词典（⑤ 2026-12-08）：键=规范词，值=现场常见别名 ---
 # 展开方向统一是「别名 → 规范词」：要点库/词表里写的是规范词，把用户口述的
 # 别名（砼/钻桩/拉墙筋…）替换成规范词即可命中。长别名优先替换，防短别名
