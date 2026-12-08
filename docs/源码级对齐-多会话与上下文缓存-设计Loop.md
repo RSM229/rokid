@@ -667,16 +667,194 @@ if estimate_tokens(surface) >= threshold:
 7. 异步压缩 Phase 2 的 worker/版本校验；
 8. D2 遗留的 stale/waiting/时序。
 
-## 5. 未决问题（D4 队列）
+## 4C. D4：权限、幂等、安全与回滚（v4）
 
-D3 已收敛 PromptEnvelope/工具历史/压缩角色与滑窗；D4 聚焦权限、幂等、安全、回滚：
+### 4C.1 新增源码复核
 
-1. tools 稳定 superset 的权限过滤/执行二次校验。
-2. rich history 的旧事件兼容与迁移。
-3. compaction 与 tool pair 的边界测试。
-4. `cached_tokens` 回归阈值与观测。
-5. Phase 2 async compaction 是否进入本期。
-6. D2 遗留：stale TTL、waiting 是否 active、detail/active-run 时序。
+- 工具执行权限：`cloud-backend/app/services/agent_tools.py:3412 dispatch`，`:3417` 每次执行都检查 `spec.permission`；schema 过滤只是提前裁剪。
+- turn 幂等收据：`cloud-backend/app/models/agent_draft.py:120 AgentTurnReceipt`，唯一键 `(user_id, conversation_id, client_turn_id, role)`；`agent_conversation_store.py:159-217` 用它做投影幂等。
+- runtime 入口：`cloud-backend/app/routers/agent.py:3719-3773` 只预写 user projection、调用 `agent_runtime_v2.run`、写 assistant projection；**没有** `start_request/finish_request`，也没有 request_id 已终态回放。
+- 请求 trace：`agent_runtime.py:355 start_request`、`:432 finish_request`（会写 `result_json`）、`:246 append_progress_event`（row 不存在时可用 progress 创建 trace）。
+- DSH 的单写者/恢复：`session/index.ts:977`、`agent-loop/index.ts:808-812`；Codex 线程注册/恢复：`thread_manager.rs:1440`、`thread_processor.rs:4809`。
+- 现有失败隔离：trace/progress 写入异常不会回滚业务（`agent_runtime.py:342-352`）。
+
+### 4C.2 D4 反驳
+
+#### O28（Critical）重复 request_id 仍会重跑 runtime
+
+现象：
+
+- `AgentTurnReceipt` 只保证“投影只写一次”；
+- runtime 本身仍会重新调用模型、重新执行工具；
+- 同一 request_id 重试可能重复写业务数据。
+
+修正 v4：
+
+1. `/agent/runtime/chat` 进入时先 `claim_run`：
+   - 已存在同 user+request_id 且终态：返回 `result_json`，不重跑；
+   - 已存在且 running：409 + `{request_id,status}`；
+   - 不存在：创建/claim。
+2. runtime 结束必须 `finish_request(result=完整 result)`，让 `result_json` 可回放。
+3. `result_json` 缺失的旧 trace 视为不可回放，走 409/new id，不重跑旧 id。
+4. Phase 1 明确：崩溃在工具执行后、终态前的重试仍可能重复副作用；不声称 exactly-once。需要后续 tool receipt（D5 决策是否本期）。
+
+#### O29（Critical）runtime trace 没有终态 result
+
+`agent_runtime_v2.run` 的 progress 会创建 trace（`agent_runtime.py:307-320`），但没有 `finish_request` 保存最终 `cards/actions/review_plan`。
+
+修正 v4：
+
+- `agent.py:3749` 成功后调用 `agent_runtime.finish_request(request_id, result=result, status=...)`；
+- 失败/取消同样 finish；
+- `trace_payload.result` 用于回放；
+- 结果过大时截断并标 `truncated`（不丢关键 actions）。
+
+#### O30（High）progress 可凭空创建 trace，伪造 active-run
+
+`append_progress_event` 在 row 不存在时创建 trace，且只校验 user_id。
+
+修正 v4：
+
+- progress 创建 trace 前，若带 `conversation_id`，必须通过 `agent_scope.resolve_agent_scope` 校验项目归属；
+- active-run 只接受 `endpoint='/api/agent/runtime/chat'` 或显式 `run_kind` 的 trace；
+- 不把任意 progress trace 当运行中会话；
+- `/agent/requests` 可保留全部 trace，但 active-run 过滤。
+
+#### O31（High）稳定 tools superset 的权限面
+
+v3 说“按权限过滤一次，附件工具始终可用”。需要区分：
+
+- schema 只包含当前用户**有权限**的工具（避免暴露无权限工具描述）；
+- 会话 epoch 内不因单条消息增删；
+- 权限被撤销后 schema 可能过期，但 `dispatch` 二次检查仍拒绝执行；
+- 若权限变化需要重建 epoch，必须记录 `tools_hash`，并接受一次前缀失效。
+
+修正 v4：
+
+```text
+epoch_tools = TOOLS filtered by user permissions at conversation start
+tools_hash = canonical_json(epoch_tools)
+dispatch = permission check every call
+```
+
+不在每轮重新过滤；权限撤销由执行层兜底。
+
+#### O32（High）cancel/stale 的授权边界
+
+修正 v4：
+
+- `POST cancel` 只允许 trace.user_id == current user，且 project 匹配；
+- 不允许客户端触发 stale 清理；stale 只由查询/后台清理；
+- active-run 只返回当前 user+project+conversation 的 trace；
+- 锁 key 包含 user/project/conversation，避免跨用户 DoS。
+
+#### O33（High）旧数据/旧事件兼容
+
+- `assistant/tool_call` 旧事件没有 tool_call_id；
+- `tool/result` 旧事件没有 text；
+- `session/compact` 旧 summary 是 assistant。
+
+修正 v4：
+
+- rich derive 对旧事件回退：无 id 用 `seq` 生成；无 text 用 JSON `result` 序列化；旧 summary 仍按 assistant 读，但新 compaction 写 user；
+- 不做 destructive migration；
+- 读取层兼容两代数据。
+
+#### O34（High）回滚与开关
+
+修正 v4：
+
+- 新增 env 开关：
+  - `AGENT_RUN_RECOVERY`（active-run/cancel/detached）
+  - `AGENT_PROMPT_ENVELOPE_V2`（static system + snapshot）
+  - `AGENT_RICH_HISTORY`（tool call/result projection）
+  - `AGENT_USER_CHECKPOINT`（compaction role）
+- 默认关闭，灰度打开；关闭时走旧路径；
+- 迁移先上，代码后上；回滚代码不回滚列/索引；
+- rich history 切换可能影响模型行为，必须 A/B 回归。
+
+#### O35（Medium）cancel 与 tool 执行中的边界
+
+- 工具执行中不能强杀 DB 事务；
+- cancel 只在 step 边界生效；
+- 已执行的工具结果保留；
+- 取消后不再 append assistant，但保留 `turn/end(reason=cancelled)`。
+
+修正 v4：与 Codex `turn_suspension` 的“取消 task、保留 pending input”不同，我们不做 worker 恢复；只保证不继续下一 step。
+
+#### O36（Medium）result_json 体积/敏感信息
+
+- `result_json` 可能含 cards/actions/review_plan；
+- active-run 不返回 result；只有显式 replay 返回；
+- 上限 256KB，超限截断并标 `truncated`；
+- trace 只对本人/本项目可见。
+
+### 4C.3 v4 幂等状态机
+
+```
+claim_run(user, project, conversation, request_id):
+  lock
+  existing by request_id:
+    running/waiting -> 409 attach
+    completed -> replay result_json (if present)
+    failed/cancelled -> 409; client must use new id
+  active by conversation:
+    other running -> 409
+  create trace(running)
+  unlock
+```
+
+- `request_id` 是幂等键；重试同 id 不重跑终态；
+- 新请求必须新 id；
+- 投影幂等仍由 `AgentTurnReceipt` 兜底；
+- 工具副作用不承诺 exactly-once（见 O28）。
+
+### 4C.4 安全/权限清单
+
+- active-run：user + project + conversation 三重过滤；
+- cancel：owner only；
+- progress：conversation scope 校验；
+- trace_payload：仅本人；
+- tools schema：权限过滤一次 + dispatch 二次校验；
+- lock：key 带 user/project/conversation；
+- result replay：仅本人，大小上限。
+
+### 4C.5 回滚/灰度
+
+| 开关 | 默认 | 作用 | 回退 |
+|---|---|---|---|
+| `AGENT_RUN_RECOVERY` | off | active-run/cancel/detached | 关闭即回旧同步路径 |
+| `AGENT_PROMPT_ENVELOPE_V2` | off | 静态 system + snapshot | 关闭回旧拼装 |
+| `AGENT_RICH_HISTORY` | off | tool call/result 投影 | 关闭回旧 derive |
+| `AGENT_USER_CHECKPOINT` | off | compact 用 user | 关闭回 assistant 旧读 |
+
+迁移：
+
+1. `cancel_requested` + 索引先上；
+2. 代码双路径部署；
+3. 灰度项目/用户；
+4. 观察 `cached_tokens`、409/重试、stale；
+5. 全量后删旧分支（下一期）。
+
+### 4C.6 D4 后的未决（进入 D5 冻结）
+
+1. tool receipt/exactly-once 是否本期；
+2. result_json 256KB 上限与字段裁剪；
+3. rich history 灰度范围；
+4. `waiting` 是否 active-run；
+5. stale TTL / heartbeat 频率；
+6. 前端 detail/active-run 时序；
+7. 测试矩阵与 DoD。
+
+## 5. 未决问题（D5 冻结队列）
+
+D4 已收敛幂等/权限/回滚；D5 只做收敛冻结：
+
+1. API/DB/状态机最终签字；
+2. 测试矩阵与灰度/回滚演练；
+3. 开发切片顺序与每轮验收；
+4. 未决 objection 清零或明确接受；
+5. 冻结后不再改设计，除非开发轮触发设计变更。
 
 ## 6. 开发 Loop 规则（冻结后执行）
 
@@ -732,11 +910,19 @@ D3 已收敛 PromptEnvelope/工具历史/压缩角色与滑窗；D4 聚焦权限
 | D3-5 | 会话 epoch 内 tools 固定 | O24 | accepted |
 | D3-6 | system 静态，动态上下文尾部 snapshot | O25 | accepted |
 | D3-7 | Phase 1 同步预压缩，Phase 2 异步 | O26 | accepted |
+| D4-1 | request_id 为整轮幂等键，终态回放 result_json | O28/O29 | accepted |
+| D4-2 | active-run 只认 runtime chat trace，progress 建 trace 需 scope 校验 | O30 | accepted |
+| D4-3 | tools 按权限过滤一次 + dispatch 二次校验 | O31 | accepted |
+| D4-4 | cancel/stale 仅 owner/project 范围 | O32 | accepted |
+| D4-5 | 旧事件读取兼容，不做破坏迁移 | O33 | accepted |
+| D4-6 | 四个 env 开关灰度，默认关闭 | O34 | accepted |
+| D4-7 | 取消只在 step 边界生效 | O35 | accepted |
+| D4-8 | result_json 256KB 上限/截断标记 | O36 | accepted |
 
 ## 8. 状态账本
 
-- 当前轮：D3（v3）
-- 下一轮：D4（权限/幂等/安全/回滚）
-- 未决 objection：见 §4B.6、§5
+- 当前轮：D4（v4）
+- 下一轮：D5（冻结/测试矩阵/开发切片）
+- 未决 objection：见 §4C.6、§5
 - 设计冻结：未完成
 - 开发：未开始
