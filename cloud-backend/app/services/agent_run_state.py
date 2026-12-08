@@ -33,6 +33,10 @@ _redis_client = None
 _redis_failed = False
 
 
+class RunCancelled(RuntimeError):
+    """Explicit user cancellation observed at a step boundary."""
+
+
 class RunLockError(RuntimeError):
     """The conversation-scoped claim lock could not be acquired."""
 
@@ -158,7 +162,7 @@ def _conversation_condition(user_id: int, project_id: int | None, conversation_i
     return conditions
 
 
-async def _mark_stale(db: AsyncSession, trace: AgentRequestTrace, *, reason: str) -> None:
+async def mark_stale(db: AsyncSession, trace: AgentRequestTrace, *, reason: str) -> None:
     now = datetime.now()
     trace.status = "failed"
     trace.error_stage = "stale"
@@ -211,7 +215,7 @@ async def claim_run(
             status = str(existing.status or "")
             if status == "running":
                 if _is_stale(existing, stale_seconds):
-                    await _mark_stale(db, existing, reason="claim found stale request_id")
+                    await mark_stale(db, existing, reason="claim found stale request_id")
                     return ClaimOutcome("conflict", existing, "stale")
                 return ClaimOutcome("conflict", existing, "running")
             if status in {"completed", "waiting"}:
@@ -225,7 +229,7 @@ async def claim_run(
         ).order_by(AgentRequestTrace.id.desc()))).scalars().first()
         if active is not None:
             if _is_stale(active, stale_seconds):
-                await _mark_stale(db, active, reason="claim replaced stale active run")
+                await mark_stale(db, active, reason="claim replaced stale active run")
             else:
                 return ClaimOutcome("conflict", active, "running")
 
@@ -246,3 +250,58 @@ async def claim_run(
         return ClaimOutcome("claimed", row, "claimed")
     finally:
         await release()
+
+async def active_run(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    project_id: int | None,
+    conversation_id: str,
+    endpoint: str = "/api/agent/runtime/chat",
+    stale_seconds: int | None = None,
+) -> AgentRequestTrace | None:
+    """Return the current running trace, marking a stale one failed."""
+    rows = (await db.execute(select(AgentRequestTrace).where(
+        *_conversation_condition(int(user_id), project_id, str(conversation_id)[:64]),
+        AgentRequestTrace.status == "running",
+        AgentRequestTrace.endpoint == endpoint[:80],
+    ).order_by(AgentRequestTrace.id.desc()))).scalars().all()
+    for row in rows:
+        if _is_stale(row, stale_seconds):
+            await mark_stale(db, row, reason="active-run query found stale trace")
+            continue
+        return row
+    return None
+
+
+async def request_cancel(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    project_id: int | None,
+    request_id: str,
+) -> AgentRequestTrace | None:
+    """Set cancel_requested for one owned trace; terminal traces are unchanged."""
+    rid = agent_runtime.normalize_request_id(request_id)
+    row = (await db.execute(select(AgentRequestTrace).where(
+        AgentRequestTrace.request_id == rid,
+        AgentRequestTrace.user_id == int(user_id),
+    ))).scalars().first()
+    if row is None or row.project_id != project_id:
+        return None
+    if str(row.status or "") not in {"completed", "failed", "cancelled", "waiting"}:
+        row.cancel_requested = True
+        row.updated_at = datetime.now()
+        await db.commit()
+    return row
+
+
+async def is_cancel_requested(
+    db: AsyncSession, *, user_id: int, request_id: str,
+) -> bool:
+    rid = agent_runtime.normalize_request_id(request_id)
+    value = await db.scalar(select(AgentRequestTrace.cancel_requested).where(
+        AgentRequestTrace.request_id == rid,
+        AgentRequestTrace.user_id == int(user_id),
+    ))
+    return bool(value)

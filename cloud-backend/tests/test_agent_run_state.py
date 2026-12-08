@@ -126,3 +126,50 @@ class AgentRunStateTests(unittest.IsolatedAsyncioTestCase):
         kinds = sorted(item.kind for item in outcomes)
         self.assertEqual(kinds, ["claimed", "conflict"])
 
+    async def test_active_run_returns_running_and_marks_stale(self):
+        running_id = await self._insert(
+            request_id="req-active", user_id=11, project_id=None,
+            conversation_id="wx-active", status="running",
+            started_at=datetime.now(), updated_at=datetime.now(),
+        )
+        async with self.session_factory() as db:
+            row = await agent_run_state.active_run(
+                db, user_id=11, project_id=None, conversation_id="wx-active",
+            )
+        self.assertEqual(row.id, running_id)
+
+        stale_id = await self._insert(
+            request_id="req-stale-active", user_id=11, project_id=None,
+            conversation_id="wx-stale-active", status="running",
+            started_at=datetime.now() - timedelta(hours=1),
+            updated_at=datetime.now() - timedelta(hours=1),
+        )
+        async with self.session_factory() as db:
+            row = await agent_run_state.active_run(
+                db, user_id=11, project_id=None, conversation_id="wx-stale-active",
+                stale_seconds=60,
+            )
+        self.assertIsNone(row)
+        async with self.session_factory() as db:
+            stale = await db.get(AgentRequestTrace, stale_id)
+        self.assertEqual(stale.status, "failed")
+        self.assertEqual(stale.error_stage, "stale")
+
+    async def test_request_cancel_sets_flag_once(self):
+        trace_id = await self._insert(
+            request_id="req-cancel", user_id=11, project_id=None,
+            conversation_id="wx-cancel", status="running",
+            started_at=datetime.now(), updated_at=datetime.now(),
+        )
+        async with self.session_factory() as db:
+            row = await agent_run_state.request_cancel(
+                db, user_id=11, project_id=None, request_id="req-cancel",
+            )
+            self.assertEqual(row.status, "running")
+            self.assertTrue(row.cancel_requested)
+            self.assertTrue(await agent_run_state.is_cancel_requested(
+                db, user_id=11, request_id="req-cancel",
+            ))
+        async with self.session_factory() as db:
+            row = await db.get(AgentRequestTrace, trace_id)
+        self.assertTrue(row.cancel_requested)

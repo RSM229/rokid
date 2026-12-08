@@ -105,4 +105,65 @@ cases passed=381 failed=0 errors=0
 - SQLite 进程锁 key 加 loop id，避免测试多事件循环复用旧 `asyncio.Lock`；
 - `_stale_before` 未使用，已删除。
 
+## I2：trace finish/replay/active-run/cancel（2026-12-08）
 
+### 对齐表
+
+| 项 | 内容 |
+|---|---|
+| 源码锚点 | Codex `thread_processor.rs:4809` resume/attach；DSH `agent-loop/index.ts:763` resume；我们 `agent_runtime.py:432 finish_request`、`agent_requests.py:35` 列表 |
+| 设计位置 | §4D.3 API/幂等、§4D.4 迁移、§4D.7 T2/T3/T5/T6/T7/T8 |
+| 本轮切片 | 1) `cancel_requested` 模型字段；2) active-run/cancel 服务；3) `/conversations/{id}/active-run`、`/requests/{id}/cancel`、列表 conversation 过滤；4) runtime 入口 claim/回放/409/finish；5) runtime cancel 检查 |
+| 不做 | 前端；stream 入口；durable worker；跨副本接管；tool receipt exactly-once |
+| 验收 | 定向 11 passed；core 381 |
+| 回退 | 关闭 `AGENT_RUN_RECOVERY`；迁移不回滚；代码可回退 |
+
+### 改动
+
+- `app/models/agent_draft.py`：`AgentRequestTrace.cancel_requested`。
+- `app/services/agent_run_state.py`：
+  - `active_run`（running + endpoint 过滤 + stale 清理）；
+  - `request_cancel`（owner/project；终态不变）；
+  - `is_cancel_requested`；
+  - `RunCancelled`。
+- `app/services/agent_runtime.py`：
+  - `finish_request` 支持 `cancelled/waiting`；
+  - result_json 256KB 上限 + `truncated`；
+  - `trace_payload` 增加 `conversation_id/stale`；
+  - `list_request_traces` 支持 conversation 过滤。
+- `app/routers/agent_requests.py`：
+  - active-run、cancel 路由；
+  - `/requests?conversation_id=`。
+- `app/routers/agent.py`：
+  - flag 开启时 claim -> replay/409 -> run -> finish；
+  - `RunCancelled` -> finish(cancelled)；
+  - 异常 -> finish(failed)。
+- `app/services/agent_runtime_v2.py`：
+  - 每 step 检查 cancel 标志；
+  - `RunCancelled` 专用分支，写 `turn/end(reason=cancelled)` 后上抛。
+
+### 验证
+
+```
+pytest tests/test_agent_run_state.py tests/test_agent_run_api.py
+11 passed
+
+core suite
+files=33 ok=33 failed_files=0
+cases passed=381 failed=0 errors=0
+```
+
+### 偏差/限制
+
+- active-run 直接按 trace 的 user/project/conversation 过滤，没有额外 `agent_scope` 查询；trace 本身是权威投影。
+- progress 建 trace 的 conversation scope 仍未完全校验（T8 部分）；active-run 只认 runtime endpoint。
+- runtime 只接非 stream `/runtime/chat`；stream 入口待后续。
+- cancel 只在 step 边界生效；工具执行中不可强杀。
+- **部署前置**：模型已引用 `cancel_requested`，生产必须先执行 `2026-12-08_agent_run_state.sql`，否则旧表 SELECT 会失败；开关默认关闭不代表列可缺。
+
+### 下一轮 I3
+
+- 前端 detail+active-run、切会话/onShow/onUnload、取消 early return；
+- 源码锚点：DSH `agent.ts:314`；我们 `index.ts:1033/1051/1829`；
+- 设计：§4D.3；
+- 验收：T15-T18。

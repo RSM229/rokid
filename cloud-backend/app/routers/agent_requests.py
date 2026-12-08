@@ -13,7 +13,7 @@ from app.db import get_db
 from app.models.agent_draft import AgentFlowInstance
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.services import agent_runtime
+from app.services import agent_run_state, agent_runtime
 
 router = APIRouter()
 
@@ -35,14 +35,60 @@ class AgentProgressBatchRequest(BaseModel):
 @router.get("/requests")
 async def list_agent_requests(
     limit: int = 20,
+    conversation_id: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
 
     rows = await agent_runtime.list_request_traces(
         db, user.id, getattr(user, "project_id", None), limit,
+        conversation_id=conversation_id,
     )
     return {"requests": [agent_runtime.trace_payload(row) for row in rows]}
+
+
+@router.get("/conversations/{conversation_id}/active-run")
+async def get_active_run(
+    conversation_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await agent_run_state.active_run(
+        db, user_id=int(user.id), project_id=getattr(user, "project_id", None),
+        conversation_id=conversation_id,
+    )
+    if row is None:
+        return {"active": False, "run": None}
+    payload = agent_runtime.trace_payload(row)
+    return {
+        "active": True,
+        "run": {
+            "request_id": payload["request_id"],
+            "status": payload["status"],
+            "current_stage": payload["current_stage"],
+            "started_at": payload["started_at"],
+            "updated_at": payload["updated_at"],
+            "stale": payload["stale"],
+            "progress_events": (payload.get("progress_events") or [])[-100:],
+            "latest_progress_sequence": payload.get("latest_progress_sequence") or 0,
+        },
+    }
+
+
+@router.post("/requests/{request_id}/cancel")
+async def cancel_agent_request(
+    request_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await agent_run_state.request_cancel(
+        db, user_id=int(user.id), project_id=getattr(user, "project_id", None),
+        request_id=request_id,
+    )
+    if row is None:
+        raise HTTPException(404, "请求追踪不存在")
+    status = "cancelling" if str(row.status or "") == "running" else str(row.status or "")
+    return {"request_id": row.request_id, "status": status}
 
 
 @router.get("/requests/{request_id}")

@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db import async_session
 from app.models.agent_draft import AgentFlowInstance, AgentRequestTrace
 
@@ -184,10 +185,17 @@ def trace_payload(row: AgentRequestTrace, *, after_sequence: int = 0) -> dict[st
         and item.get("kind") == "progress"
         and int(item.get("sequence") or 0) > max(0, int(after_sequence))
     ]
+    stale = bool(
+        str(row.status or "") == "running"
+        and row.updated_at is not None
+        and (datetime.now() - row.updated_at).total_seconds() > int(settings.agent_run_stale_seconds)
+    )
     return {
         "request_id": row.request_id,
+        "conversation_id": row.conversation_id,
         "endpoint": row.endpoint,
         "status": row.status,
+        "stale": stale,
         "current_stage": row.current_stage,
         "message_excerpt": row.message_excerpt,
         "provider": row.provider,
@@ -462,7 +470,7 @@ async def finish_request(
             detail["created_count"] = int(result.get("created_count") or 0)
         stages = _loads(row.stages_json, [])
         row.stages_json = _json(_finish_stage(stages, stage_key, endpoint[:80], now, status, detail))
-        row.status = "failed" if status == "failed" else "completed"
+        row.status = status if status in {"failed", "cancelled", "waiting"} else "completed"
         row.current_stage = stage_key
         row.updated_at = now
         row.finished_at = now
@@ -470,7 +478,15 @@ async def finish_request(
         if request_plan is not None:
             row.request_plan_json = _json(request_plan)
         if result is not None:
-            row.result_json = _json(result)
+            raw_result = _json(result)
+            if len(raw_result.encode("utf-8")) > 262144:
+                row.result_json = _json({
+                    "truncated": True,
+                    "request_id": row.request_id,
+                    "message": "result too large for replay",
+                })
+            else:
+                row.result_json = raw_result
         if error is not None:
             row.error_stage = stage_key
             row.error_message = _excerpt(error, 4000)
@@ -503,10 +519,13 @@ async def get_request_trace(db: AsyncSession, request_id: str, user_id: int) -> 
 
 async def list_request_traces(
     db: AsyncSession, user_id: int, project_id: int | None, limit: int = 20,
+    *, conversation_id: str | None = None,
 ) -> list[AgentRequestTrace]:
     stmt = select(AgentRequestTrace).where(AgentRequestTrace.user_id == user_id)
     if project_id is not None:
         stmt = stmt.where(AgentRequestTrace.project_id == project_id)
+    if conversation_id:
+        stmt = stmt.where(AgentRequestTrace.conversation_id == str(conversation_id)[:64])
     return list((await db.execute(
         stmt.order_by(AgentRequestTrace.updated_at.desc()).limit(max(1, min(limit, 100)))
     )).scalars().all())

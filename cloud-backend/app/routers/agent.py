@@ -3734,7 +3734,37 @@ async def agent_runtime_chat(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     project = await db.get(Project, scope.project_id) if scope.project_id else None
     req.images = await _validate_chat_images(db, user, scope.project_id, req.images)
-    client_turn_id = (req.request_id or "").strip()[:64] or None
+    from app.services import agent_run_state
+    recovery = bool(getattr(settings, "agent_run_recovery_enabled", False))
+    effective_request_id = (req.request_id or "").strip()
+    if recovery:
+        if not effective_request_id:
+            import uuid
+            effective_request_id = f"req_{uuid.uuid4().hex}"
+        try:
+            claim = await agent_run_state.claim_run(
+                db, user_id=int(user.id), project_id=scope.project_id,
+                conversation_id=conversation_id, request_id=effective_request_id,
+                endpoint="/api/agent/runtime/chat",
+            )
+        except agent_run_state.RunLockError as exc:
+            raise HTTPException(status_code=503, detail="会话繁忙，请稍后重试") from exc
+        if claim.kind == "replay":
+            try:
+                payload = json.loads(claim.trace.result_json or "{}")
+            except (TypeError, ValueError):
+                payload = {}
+            payload = payload if isinstance(payload, dict) else {}
+            payload["request_id"] = effective_request_id
+            payload["replayed"] = True
+            return payload
+        if claim.kind == "conflict":
+            raise HTTPException(status_code=409, detail={
+                "request_id": claim.trace.request_id if claim.trace else effective_request_id,
+                "status": claim.trace.status if claim.trace else "running",
+                "reason": claim.reason,
+            })
+    client_turn_id = effective_request_id[:64] or None
     try:
         await agent_tools.record_conversation_projection(
             db, user.id, conversation_id, "user", (req.message or "").strip(),
@@ -3746,21 +3776,48 @@ async def agent_runtime_chat(
         logger.exception("runtime 用户消息预写失败，本轮继续")
         await db.rollback()
     runtime_meta: dict[str, Any] = {}
-    result = await agent_runtime_v2.run(
-        db, user=user, project=project, project_id=scope.project_id,
-        conversation_id=conversation_id, message=(req.message or "").strip(),
-        attachment_ids=req.attachment_ids, mentions=req.mentions,
-        material=req.material, prefill=req.prefill, form_values=req.form_values,
-        provider=req.provider, model=req.model,
-        request_id=req.request_id, runtime_meta=runtime_meta,
-    )
+    try:
+        result = await agent_runtime_v2.run(
+            db, user=user, project=project, project_id=scope.project_id,
+            conversation_id=conversation_id, message=(req.message or "").strip(),
+            attachment_ids=req.attachment_ids, mentions=req.mentions,
+            material=req.material, prefill=req.prefill, form_values=req.form_values,
+            provider=req.provider, model=req.model,
+            request_id=effective_request_id or None, runtime_meta=runtime_meta,
+        )
+    except agent_run_state.RunCancelled:
+        if recovery:
+            await agent_runtime.finish_request(
+                request_id=effective_request_id, user_id=int(user.id),
+                endpoint="/api/agent/runtime/chat", stage="runtime_chat",
+                status="cancelled", result={"kind": "cancelled", "reply": "已停止生成。"},
+            )
+        return {
+            "kind": "cancelled", "reply": "已停止生成。", "cards": [], "actions": [],
+            "request_id": effective_request_id,
+        }
+    except Exception as exc:
+        if recovery:
+            await agent_runtime.finish_request(
+                request_id=effective_request_id, user_id=int(user.id),
+                endpoint="/api/agent/runtime/chat", stage="runtime_chat",
+                status="failed", error=exc,
+            )
+        raise
     if runtime_meta.get("usage") is not None:
         result["usage"] = runtime_meta["usage"]
     if runtime_meta.get("run_meta") is not None:
         result["run_meta"] = runtime_meta["run_meta"]
     if runtime_meta.get("progress_events"):
         result["progress_events"] = runtime_meta["progress_events"]
-    result["request_id"] = req.request_id
+    result["request_id"] = effective_request_id
+    if recovery:
+        finish_status = "waiting" if (result.get("need_more") or result.get("form")) else "completed"
+        await agent_runtime.finish_request(
+            request_id=effective_request_id, user_id=int(user.id),
+            endpoint="/api/agent/runtime/chat", stage="runtime_chat",
+            status=finish_status, result=result,
+        )
     try:
         await agent_tools.record_conversation_projection(
             db, user.id, conversation_id, "assistant", str(result.get("reply") or ""),

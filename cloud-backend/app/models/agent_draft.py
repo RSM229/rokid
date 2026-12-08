@@ -174,6 +174,9 @@ class AgentRequestTrace(Base):
     conversation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     endpoint: Mapped[str] = mapped_column(String(80), default="")
     status: Mapped[str] = mapped_column(String(24), default="running", index=True)
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default="0",
+    )
     current_stage: Mapped[str] = mapped_column(String(64), default="")
     message_excerpt: Mapped[str] = mapped_column(Text, default="")
     provider: Mapped[str] = mapped_column(String(80), default="")

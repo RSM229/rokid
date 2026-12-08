@@ -416,6 +416,16 @@ async def run(
         while True:
             step += 1
             publish_meta()
+            if request_id and settings.agent_run_recovery_enabled:
+                try:
+                    if await agent_run_state.is_cancel_requested(
+                        db, user_id=int(user.id), request_id=request_id,
+                    ):
+                        raise agent_run_state.RunCancelled("user cancelled")
+                except agent_run_state.RunCancelled:
+                    raise
+                except Exception:
+                    logger.warning("runtime cancel check failed", exc_info=True)
             await progress(f"step_{step}", "running",
                            f"第 {step} 步：模型正在判断下一步",
                            {"tool_calls": tool_calls_total})
@@ -757,6 +767,18 @@ async def run(
                     result=terminal, model=model or "",
                 )
             continue
+    except agent_run_state.RunCancelled:
+        # 用户显式取消：补 turn/end 后交给入口 finish_request(cancelled)。
+        try:
+            await agent_session_events.append_event(
+                db, user_id=int(user.id), project_id=project_id,
+                conversation_id=conversation_id, type_="turn/end",
+                data={"reason": "cancelled"}, turn=turn, source_kind="system",
+            )
+            await db.commit()
+        except Exception:  # noqa: BLE001
+            logger.warning("cancel turn/end 落库失败", exc_info=True)
+        raise
     except asyncio.CancelledError:
         # 取消时补一条 turn/end，保证回放能看到中断原因；已产生的 tool/result 已落库。
         try:
