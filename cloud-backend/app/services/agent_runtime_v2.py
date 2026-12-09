@@ -403,6 +403,10 @@ async def run(
     tool_calls_total = 0
     citations_acc: list[dict[str, Any]] = []
     ledger = EvidenceLedger()
+    # 🔴 2026-12-09：验收要点确定性回执兜底。模型常只照抄工具结果最后一行
+    # （字段清单），把①②③要点和验收类型候选丢了；这里由服务端记住本轮
+    # 命中的要点，收尾时若用户回执未出现要点则自动前置，不依赖模型配合。
+    acceptance_receipt: str = ""
     signatures: set[str] = set()
     step = 0
     aggressive_pruned = False
@@ -746,6 +750,16 @@ async def run(
                 for cite in result.get("citations") or []:
                     if isinstance(cite, dict) and cite not in citations_acc:
                         citations_acc.append(cite)
+                # 验收命中时记录可直接呈现的要点回执（只认工具真源，不自行编造）
+                if tool_name == "resolve_acceptance_scope" and not acceptance_receipt:
+                    data = result.get("data") or {}
+                    sel = data.get("selected") or {}
+                    pts = sel.get("check_points") or []
+                    if data.get("status") == "matched" and pts:
+                        lines = ["已核出该工序的验收要点，请逐项核对："]
+                        lines.extend(f"  {p}" for p in pts[:8])
+                        lines.append("验收类型请选：隐蔽工程 / 检验批 / 进场验收 / 分项工程验收 / 分部工程验收。")
+                        acceptance_receipt = "\n".join(lines)
                 ledger.add_result(tool_name, result)
                 messages.append({
                     "role": "tool",
@@ -840,6 +854,11 @@ async def run(
                     extra_reply = str(extra.get("reply") or "").strip()
                     if extra_reply and extra_reply not in str(terminal.get("reply") or ""):
                         terminal["reply"] = f"{str(terminal.get('reply') or '').strip()}\n{extra_reply}".strip()
+                # 🔴 验收要点兜底：命中验收清单后，模型回执若未带①②③要点，
+                # 由服务端确定性前置真源要点，避免「识别对了但用户看不到」。
+                final_reply = str(terminal.get("reply") or "").strip()
+                if acceptance_receipt and final_reply and "①" not in final_reply:
+                    terminal["reply"] = acceptance_receipt + "\n\n" + final_reply
                 if citations_acc:
                     terminal["citations"] = citations_acc
                 terminal["evidence"] = ledger.items

@@ -482,12 +482,39 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
             if len(points) > 8:
                 lines.append(f"  - ...共 {len(points)} 条（以候选清单为准）")
         missing = result.get("missing_fields") or []
-        if missing:
-            lines.append("- 还需用户确认：" + "、".join(str(x) for x in missing))
+        _FIELD_LABELS = {
+            "acceptance_type": "验收类型", "acceptance_target": "验收部位",
+            "time": "验收时间", "participants": "参与人员", "result": "验收结果",
+            "evidence": "证据材料", "key_process": "关键工序", "project_scope": "工程范围",
+        }
         ask_user = str(result.get("ask_user") or "").strip()
         if ask_user:
             lines.append(f"- 建议追问：{ask_user}")
-        return _ok("\n".join(lines), data=result, evidence=result.get("evidence") or [])
+        # 🔴 2026-12-09：用户看到的必须是「要点 + 验收类型候选 + 中文缺口」的完整回执。
+        # 原工具 reply 只有字段清单，模型照抄最后一行「建议追问」就把要点和类型丢了。
+        # 这里给出可直接复述的成文回执，让模型照抄即得正确呈现（要点来自清单真源，非编造）。
+        # 字段名一律中文化，避免模型照抄时把 acceptance_type/time 念给用户。
+        user_lines = ["已核出该工序的验收要点，请逐项核对："]
+        for point in points[:8]:
+            user_lines.append(f"  {point}")
+        atype = str(selected.get("acceptance_type") or "").strip()
+        type_options = [t for t in (
+            "隐蔽工程", "检验批", "进场验收", "分项工程验收", "分部工程验收",
+        ) if t != atype]
+        if atype:
+            type_options.insert(0, atype)
+        user_lines.append("验收类型请选：" + " / ".join(type_options[:5]) + "。")
+        gaps = [_FIELD_LABELS.get(str(x), str(x)) for x in missing
+                if str(x) != "acceptance_type"]
+        if gaps:
+            user_lines.append("还需补充：" + "、".join(gaps) + "。")
+        lines.append("- 面向用户的回执（照此复述，不要只列字段名）：")
+        lines.extend("  " + line for line in user_lines)
+        return _ok(
+            "\n".join(lines), data=result, evidence=result.get("evidence") or [],
+            need_more=list(missing),
+            options={"acceptance_type": type_options[:5]} if "acceptance_type" in missing else {},
+        )
     if status == "ambiguous":
         return _ok(str(result.get("ask_user") or "请确认关键工序。"), ok=False, need_more=["key_process_confirmation"], data=result, evidence=[])
     return _ok(str(result.get("ask_user") or "未命中关键工序，请补充信息。"), ok=False, need_more=["key_process", "acceptance_target"], data=result, evidence=[])

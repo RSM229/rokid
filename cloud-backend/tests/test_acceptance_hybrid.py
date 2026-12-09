@@ -145,5 +145,42 @@ class TestExactLockFallback(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(selected.get("check_points"))
 
 
+class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
+    """🔴 2026-12-09 线上回归：识别对了但用户看不到要点/验收类型候选。"""
+
+    async def test_scope_tool_reply_carries_points_and_type_options(self):
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+        from app.services import agent_tools_read as tr
+        from app.services.agent_tool_base import ToolContext
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": 0, "confidence": 1.0,
+                    "acceptance_type": "", "missing_fields": ["acceptance_type", "time"],
+                    "ask_user": "请补充验收时间与类型"}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await tr.resolve_acceptance_scope(
+                ToolContext(db=None, user=None, project=SimpleNamespace(eng_type="市政"),
+                            message="记录验收工作：复合地基静载试验"),
+                {"message": "记录验收工作：复合地基静载试验"})
+        finally:
+            scope.agent_llm_json.llm_json = original
+
+        reply = result["reply"]
+        self.assertIn("面向用户的回执", reply)
+        self.assertIn("验收要点", reply)
+        self.assertIn("①", reply)
+        self.assertIn("验收类型请选", reply)
+        self.assertIn("隐蔽工程", reply)
+        self.assertIn("验收时间", reply)          # 中文字段名，不是 time
+        self.assertNotIn("acceptance_type、time", reply)
+        self.assertIn("acceptance_type", result["options"])
+        self.assertEqual(result["need_more"], ["acceptance_type", "time"])
+
+
 if __name__ == "__main__":
     unittest.main()
