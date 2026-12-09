@@ -212,5 +212,28 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.get("missing_fields"), ["time"])
 
 
+class TestAcceptanceMultilineReceipt(unittest.TestCase):
+    """🔴 2026-12-09 线上回归：模型把①②③用「；」串进同一段不分行。"""
+
+    def test_inline_numbered_is_not_multiline(self):
+        from app.services.agent_runtime_v2 import acceptance_points_are_multiline
+
+        inline = ("已核出「分层施工验收」的验收要点，请先逐项核对：① 核查分层厚度；"
+                  "② 每层压实系数合格；③ 层厚、标高记录完整。本次验收类型请选……")
+        self.assertFalse(acceptance_points_are_multiline(inline))
+
+    def test_each_number_on_own_line_is_multiline(self):
+        from app.services.agent_runtime_v2 import acceptance_points_are_multiline
+
+        multiline = ("已核出该工序的验收要点，请逐项核对：\n"
+                     "  ① 核查分层厚度；\n  ② 每层压实系数合格；\n  ③ 层厚、标高记录完整。")
+        self.assertTrue(acceptance_points_are_multiline(multiline))
+
+    def test_no_number_is_not_multiline(self):
+        from app.services.agent_runtime_v2 import acceptance_points_are_multiline
+
+        self.assertFalse(acceptance_points_are_multiline("请补充验收时间。"))
+
+
 if __name__ == "__main__":
     unittest.main()

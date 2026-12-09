@@ -129,7 +129,19 @@ MODEL_QUEUE_TIMEOUT_S = float(settings.agent_model_queue_timeout_s)
 
 
 
+def acceptance_points_are_multiline(reply: str) -> bool:
+    """回执里的①②③验收要点是否各自独占一行。
 
+    🔴 2026-12-09：模型常把①②③用「；」串进同一段，虽含①但用户看到一整坨。
+    只有至少 2 条编号各自起新行才算分行呈现；否则由服务端确定性回执接管。
+    """
+    text = str(reply or "")
+    numbered = re.findall(r"[①②③④⑤⑥⑦⑧⑨⑩]", text)
+    if not numbered:
+        return False
+    standalone = sum(1 for ln in text.splitlines()
+                     if re.match(r"^\s*[①②③④⑤⑥⑦⑧⑨⑩]", ln))
+    return standalone >= min(2, len(numbered))
 
 
 async def run(
@@ -761,6 +773,16 @@ async def run(
                         atype = str(sel.get("acceptance_type") or "").strip()
                         if atype:
                             lines.append(f"验收类型：{atype}（举牌验收）。")
+                        # 中文缺口一并拼入，确保整体接管时不丢模型的追问信息
+                        _gap_labels = {
+                            "acceptance_target": "验收部位", "time": "验收时间",
+                            "participants": "参与人员", "result": "验收结果",
+                            "evidence": "证据材料", "project_scope": "工程范围",
+                        }
+                        _gaps = [_gap_labels.get(str(x), str(x)) for x in
+                                 (data.get("missing_fields") or []) if str(x) in _gap_labels]
+                        if _gaps:
+                            lines.append("还需补充：" + "、".join(_gaps) + "。")
                         acceptance_receipt = "\n".join(lines)
                 ledger.add_result(tool_name, result)
                 messages.append({
@@ -856,11 +878,20 @@ async def run(
                     extra_reply = str(extra.get("reply") or "").strip()
                     if extra_reply and extra_reply not in str(terminal.get("reply") or ""):
                         terminal["reply"] = f"{str(terminal.get('reply') or '').strip()}\n{extra_reply}".strip()
-                # 🔴 验收要点兜底：命中验收清单后，模型回执若未带①②③要点，
-                # 由服务端确定性前置真源要点，避免「识别对了但用户看不到」。
+                # 🔴 验收要点兜底：命中验收清单后，服务端确定性呈现真源要点。
+                # 2026-12-09 二次修正：原条件只查「回复里有没有①」，模型把①②③
+                # 用「；」串进同一段也含①，绕过了兜底 → 用户看到一整坨不分行。
+                # 现在按「①②③是否各自独占一行」判定；未分行就用服务端分行回执
+                # 替换模型那段串行文本，分行了才保留模型回执。
                 final_reply = str(terminal.get("reply") or "").strip()
-                if acceptance_receipt and final_reply and "①" not in final_reply:
-                    terminal["reply"] = acceptance_receipt + "\n\n" + final_reply
+                if acceptance_receipt and final_reply:
+                    has_numbered = bool(re.search(r"[①②③④⑤⑥⑦⑧⑨⑩]", final_reply))
+                    if has_numbered and not acceptance_points_are_multiline(final_reply):
+                        # 模型把要点串在同一段（①②挤一行）→ 服务端分行回执整体接管
+                        terminal["reply"] = acceptance_receipt
+                    elif not has_numbered:
+                        # 模型完全没带要点 → 前置真源要点
+                        terminal["reply"] = acceptance_receipt + "\n\n" + final_reply
                 if citations_acc:
                     terminal["citations"] = citations_acc
                 terminal["evidence"] = ledger.items
