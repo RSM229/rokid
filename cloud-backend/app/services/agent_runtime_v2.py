@@ -758,7 +758,9 @@ async def run(
                     if data.get("status") == "matched" and pts:
                         lines = ["已核出该工序的验收要点，请逐项核对："]
                         lines.extend(f"  {p}" for p in pts[:8])
-                        lines.append("验收类型请选：隐蔽工程 / 检验批 / 进场验收 / 分项工程验收 / 分部工程验收。")
+                        atype = str(sel.get("acceptance_type") or "").strip()
+                        if atype:
+                            lines.append(f"验收类型：{atype}（举牌验收）。")
                         acceptance_receipt = "\n".join(lines)
                 ledger.add_result(tool_name, result)
                 messages.append({

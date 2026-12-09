@@ -498,12 +498,10 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
         for point in points[:8]:
             user_lines.append(f"  {point}")
         atype = str(selected.get("acceptance_type") or "").strip()
-        type_options = [t for t in (
-            "隐蔽工程", "检验批", "进场验收", "分项工程验收", "分部工程验收",
-        ) if t != atype]
+        # 🔴 2026-12-09：验收要点表即「隐蔽工程实施举牌验收内容」，
+        # 命中即按真源带出验收类型，陈述告知而非列候选反问。
         if atype:
-            type_options.insert(0, atype)
-        user_lines.append("验收类型请选：" + " / ".join(type_options[:5]) + "。")
+            user_lines.append(f"验收类型：{atype}（举牌验收）。")
         gaps = [_FIELD_LABELS.get(str(x), str(x)) for x in missing
                 if str(x) != "acceptance_type"]
         if gaps:
@@ -512,8 +510,7 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
         lines.extend("  " + line for line in user_lines)
         return _ok(
             "\n".join(lines), data=result, evidence=result.get("evidence") or [],
-            need_more=list(missing),
-            options={"acceptance_type": type_options[:5]} if "acceptance_type" in missing else {},
+            need_more=list(missing), options={},
         )
     if status == "ambiguous":
         return _ok(str(result.get("ask_user") or "请确认关键工序。"), ok=False, need_more=["key_process_confirmation"], data=result, evidence=[])

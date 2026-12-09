@@ -174,12 +174,42 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
         self.assertIn("面向用户的回执", reply)
         self.assertIn("验收要点", reply)
         self.assertIn("①", reply)
-        self.assertIn("验收类型请选", reply)
+        # 🔴 验收类型按真源陈述带出，不再列候选反问
+        self.assertIn("验收类型：", reply)
+        self.assertNotIn("验收类型请选", reply)
         self.assertIn("隐蔽工程", reply)
         self.assertIn("验收时间", reply)          # 中文字段名，不是 time
         self.assertNotIn("acceptance_type、time", reply)
-        self.assertIn("acceptance_type", result["options"])
-        self.assertEqual(result["need_more"], ["acceptance_type", "time"])
+        self.assertNotIn("acceptance_type", result["options"])
+        self.assertEqual(result["need_more"], ["time"])  # 验收类型已带出，不再是缺口
+
+    async def test_scope_fills_type_from_checklist_when_llm_leaves_blank(self):
+        """🔴 用户没说验收类型时，scope 必须按 xlsx 真源（隐蔽工程举牌验收表）带出，
+        不能把 acceptance_type 留在 missing_fields 里让模型反问「属于哪种验收型」。"""
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": 1, "confidence": 1.0,
+                    "acceptance_type": "", "missing_fields": ["acceptance_type", "time"],
+                    "ask_user": "请补充验收时间与类型"}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await scope.resolve_acceptance_scope(
+                message="记录验收工作：复合地基静载试验",
+                project=SimpleNamespace(eng_type="房建"),
+            )
+        finally:
+            scope.agent_llm_json.llm_json = original
+
+        sel = result.get("selected") or {}
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(sel.get("acceptance_type"), "隐蔽工程")
+        self.assertNotIn("acceptance_type", result.get("missing_fields") or [])
+        self.assertEqual(result.get("missing_fields"), ["time"])
 
 
 if __name__ == "__main__":

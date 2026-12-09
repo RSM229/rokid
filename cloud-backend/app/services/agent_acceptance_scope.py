@@ -5,6 +5,7 @@ from typing import Any
 
 from app.services import acceptance_checklists, acceptance_hierarchy, agent_llm_json
 from app.services.acceptance_hybrid import hybrid_search
+from app.services.acceptance_type import infer_acceptance_type
 
 
 def _clean(text: Any, limit: int = 4000) -> str:
@@ -173,6 +174,15 @@ async def resolve_acceptance_scope(
 
     selected = None
     if selected_item:
+        # 🔴 2026-12-09：验收要点表本身就是「隐蔽工程实施举牌验收内容」，
+        # 命中清单工序即按真源带出验收类型，不再把它当缺口反问用户。
+        # 与写入链路 agent_tools 同源用 infer_acceptance_type（分部+工序），
+        # 推断不出时按表名默认「隐蔽工程」（举牌验收），不臆造候选之外的类型。
+        if not acceptance_type:
+            _atype_src = " ".join(str(x or "") for x in (
+                selected_item.get("division"), selected_item.get("key_process")))
+            acceptance_type = infer_acceptance_type(_atype_src) or "隐蔽工程"
+        missing_fields = [x for x in missing_fields if x != "acceptance_type"]
         selected = {
             "kind": selected_item.get("kind"),
             "division": selected_item.get("division"),
