@@ -125,9 +125,11 @@ class ClaimTest(unittest.TestCase):
         status = {"status": "unsupported_claim", "unsupported_critical": 1,
                   "claims": [{"type": "date", "value": "2026-12-04", "status": "unsupported"}]}
         gate = claim_gate("使用 2026-12-04。", status)
+        # 🔴 2026-12-09：内部警告只进结构化字段，绝不拼进用户可见 reply
         self.assertTrue(gate["blocked"])
-        self.assertIn("证据校验未通过", gate["reply"])
-        self.assertIn("2026-12-04", gate["reply"])
+        self.assertIn("证据校验未通过", gate["warning"])
+        self.assertEqual(gate["reply"], "使用 2026-12-04。")
+        self.assertEqual(len(gate["claims"]), 1)
 
     def test_gate_supported_unchanged(self):
         status = {"status": "verified", "unsupported_critical": 0, "claims": []}

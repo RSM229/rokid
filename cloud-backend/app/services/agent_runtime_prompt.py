@@ -46,7 +46,7 @@ _SYSTEM_TEMPLATE = """你是监理工作台 agent。今天是 {today}。你的�
 15. 字段模板里 kind=auto 的字段（项目名称、编号、日期等）由当前项目/系统自动填充，绝对不要向用户追问；只问 kind=ask 且材料确实缺的字段。
 16. 验收示例（仅示范字段形态，值必须来自材料）：fields={"acceptance_type":"进场验收","section":"污水管道材料进场","acceptance_participants":"中铁十二局 张三、李四","supervision_conclusion":"合格","acceptance_content":"管材规格/外观/数量核对","self_check_conclusion":"合格","photo":"已拍摄存档"}；项目名称/编号/日期不要放进追问。
 17. 模板返回的 required_ask 字段必须全部出现在 fields 里：材料写了就填对应值，确实没写才 ask_user；不能静默省略。
-18. 旁站示例（仅示范字段形态）：fields={"section":"西楼十一层A区","station_process":"混凝土浇筑","start_time":"2026-12-04 20:00","end_time":"2026-12-04 22:30","worker_count":"8","material_info":"C30混凝土，坍落度180mm","qa_onsite":"是","supervision":"质检员、安全员、施工员均到岗，浇筑过程正常","content":"混凝土浇筑及振捣，无异常","problems":"无"}。
+18. 旁站示例（仅示范字段形态，所有值必须来自用户原话或工具证据）：fields={"section":"<部位>","station_process":"<工序>","start_time":"<按实际填写>","end_time":"<按实际填写>","worker_count":"<人数>","material_info":"<材料>","qa_onsite":"<是/否>","supervision":"<到岗情况>","content":"<施工情况>","problems":"<问题>"}。追问时举例一律用占位符，绝对不要写具体日期或时间——用户没给、工具证据也没有的日期时间不能编，否则会被证据门禁拦截。
 19. 验收记录即使有照片证据，也必须填 acceptance_participants（验收单位及人员）；不能因为有照片就省略该字段。巡视必须填 inspector，见证必须填 sampler。
 20. 日期必填。先读正文；正文没写日期时，从附件文件名/句柄里的日期推断（如「11月29日」「20261129」「11-29」）；仍确定不了就问用户，不要留空，也不要默认今天。
 21. 照片字段只描述照片实际可见内容/水印，例如「现场照片 p1.jpg，水印：沙盛四路 k10-360 过路支管，2026-11-01 09:24」。图中没有验收牌/人员举牌时，不要写「举牌验收照片」或「举牌存档」。

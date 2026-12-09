@@ -169,8 +169,11 @@ def claim_gate(reply: str, claim_status: dict[str, Any]) -> dict[str, Any]:
     if status == "unsupported_claim" or unsupported or bad:
         values = "、".join(str(claim.get("value")) for claim in bad[:5]) or "数字/日期/表号/规则"
         warning = f"【证据校验未通过】以下事实未绑定到工具证据：{values}。请补充来源或改口。"
+        # 🔴 2026-12-09：这是内部质量门禁信号，只进结构化字段供日志/调试，
+        # 绝不拼进 reply——用户看到「请补充来源或改口」只会莫名其妙。
+        # blocked 仍为 True，调用方据此决定是否拦截，但正文保持模型原话。
         return {"blocked": True, "warning": warning,
-                "reply": warning + "\n\n" + str(reply or ""), "claims": bad}
+                "reply": str(reply or ""), "claims": bad}
     if status in {"partial", "ambiguous_claims"}:
         return {"blocked": False,
                 "warning": "【证据提示】部分事实存在多来源或未完全绑定，请核对引用。",
