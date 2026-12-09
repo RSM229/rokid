@@ -33,21 +33,23 @@
     <view class="main" style="padding-top: {{navBarHeight}}px;">
     <!-- 待补全草稿提醒卡已按用户要求移除（2026-10-15）：草稿数据仍落库，聊天内追问补全流程不变 -->
     <scroll-view class="messages" scroll-y scroll-into-view="{{scrollAnchor}}" enhanced show-scrollbar="{{false}}">
-      <!-- Hero（ima 风格空状态：大问候语 + 竖排建议按钮） -->
+      <!-- Hero（ima 风格空状态：大问候语 + 副标题 + 五入口一行） -->
       <view wx:if="{{messages.length <= 1 && !loading}}" class="hero">
         <view class="hero-greeting">{{heroGreeting}}</view>
+        <view class="hero-subtitle">{{heroSubtitle}}</view>
+        <!-- 🔴 2026-12-09 五入口一行（旁站/巡视/验收/见证/问题）放回主页面：
+             点击后输入卡内显示「超链接标题+灰色提示」引导条（startWorkEntry）。 -->
+        <view class="hero-actions">
+          <view class="hero-pill" wx:for="{{visibleHeroActions}}" wx:for-item="act" wx:for-index="ai" wx:key="ai" data-command="{{act.command}}" bindtap="handleActionTap">
+            <text>{{act.text}}</text>
+          </view>
+        </view>
         <!-- 🔴 无项目时的常驻引导条：说清「现在能用什么」+「下一步去哪」，
              取代原来那个必然 403 的「创建新项目」弹窗（该接口仅超管可调用，
              而超管不允许登录小程序 ⇒ 小程序里任何人都建不了项目）。 -->
         <view wx:if="{{noProject}}" class="no-project-tip">
           <text class="no-project-tip-text">你还没有加入项目。规范查询、AI 问答、天气等现在就能用；现场记录需要先加入项目。</text>
           <view class="no-project-tip-btn" bindtap="goJoinProject">去加入项目</view>
-        </view>
-        <view class="hero-actions">
-          <view class="hero-pill" wx:for="{{visibleHeroActions}}" wx:for-item="act" wx:for-index="ai" wx:key="ai" data-command="{{act.command}}" bindtap="handleActionTap">
-            <view class="hero-pill-icon {{act.icon}}"></view>
-            <text>{{act.text}}</text>
-          </view>
         </view>
       </view>
       <block wx:else>
@@ -385,6 +387,14 @@
                页面回落滚动 → 触摸被滚动打断产生 touchcancel → onInputTouchCancel 按惯例
                作废录音，表现为「键盘一弹长按录音就失效」。改为输入框原地保留，
                录音提示改成盖在输入框上的绝对定位浮层（见 .recording-hint-overlay）。 -->
+          <!-- 🔴 2026-12-09 五入口前缀（光标对齐修复）：标题改为输入框内的**真实前缀视图**，
+               蓝色下划线样式保留；textarea 从它右侧排布，光标/输入天然落在冒号后面。
+               提示语改走 textarea 原生 placeholder（entryGuide 时显示 hint，打字自动消失）。
+               旧方案（绝对定位覆盖层 + 空 textarea）光标只能画在 textarea 起点（最左），
+               永远到不了冒号后（用户实测反馈「鼠标应该在冒号后面」）。
+               注意：本节点必须放在 editor(wx:if)/textarea(wx:elif) **之前**——
+               WXML 要求 wx:if 与 wx:elif 相邻，中间插节点会拆散分支配对。 -->
+          <text wx:if="{{entryGuide}}" class="entry-prefix" catchtap="onEntryLinkTap">{{entryGuide.title}}：</text>
           <editor wx:if="{{useEditor}}"
             id="chat-editor"
             class="chat-input chat-editor"
@@ -403,7 +413,7 @@
             class="chat-input chat-textarea"
             focus="{{draftFocus}}"
             value="{{input}}"
-            placeholder="{{attachments.length ? '可补充说明，再点发送' : (noProject ? '问我规范、工艺、天气都行；记录现场工作需先加入项目' : '发消息或按住说话')}}"
+            placeholder="{{attachments.length ? '可补充说明，再点发送' : (noProject ? '问我规范、工艺、天气都行；记录现场工作需先加入项目' : (entryGuide ? entryGuide.hint : '发消息或按住说话'))}}"
             placeholder-class="input-placeholder"
             bindinput="onInput"
             bindfocus="onEditorFocus"
@@ -419,6 +429,9 @@
             <view class="rec-dot"></view>
             <text>录音中…松开发送</text>
           </view>
+          <!-- 🔴 2026-12-09 旧「五入口引导覆盖层」已删除：标题改为输入框内真实前缀
+               （见上方 .entry-prefix），提示语改走原生 placeholder。
+               覆盖层方案光标无法落在冒号后，且空 textarea 的光标画在最左边。 -->
           <!-- 🔴 2026-10-21 上面的 textarea 去掉了 disabled="{{!projectCreated}}"：
                无项目时后端 /agent/chat 对 read 类工具（查规范/查天气/查记录）照常放行、
                对 write 类工具返回「去加入项目」导航卡，前端把输入框整个禁掉等于把这套

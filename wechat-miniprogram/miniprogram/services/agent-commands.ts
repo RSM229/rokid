@@ -17,6 +17,9 @@ export const GEN_DOC_PREFIX = 'gen-doc:'
 export const WORK_FIELD_MANUAL_PREFIX = 'work-field-manual:'
 export const WORK_FIELD_PREFIX = 'work-field:'
 export const WORK_GUIDE_PREFIX = 'work-guide:'
+/** 2026-12-09 主页五入口（旁站/巡视/验收/见证/问题）：点卡片后在消息框
+ *  插入「超链接标题 + 灰色提示」的引导消息。 */
+export const WORK_ENTRY_PREFIX = 'work-entry:'
 
 export const SHOW_FORM_COMMAND = 'show-form'
 export const JOIN_PROJECT_COMMAND = 'join-project'

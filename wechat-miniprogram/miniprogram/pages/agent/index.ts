@@ -10,7 +10,7 @@ import { compactMessagesForStorage } from '../../services/agent-storage'
 import { progressEventView, progressMetricsText, progressScalar, upsertProgressEvent, type AgentProgressEventView } from '../../services/agent-progress'
 import { agentPerfSnapshot, perfBytes, perfEnabled, perfNow, recordAgentPerf, resetAgentPerf, resetPerfEnabledCache } from '../../services/agent-perf'
 import { AGENT_RUNTIME_CHAT_ENDPOINT, AGENT_CHAT_TIMEOUT_MS, AGENT_RUNTIME_TIMEOUT_MS, AGENT_LONG_TIMEOUT_MS, AGENT_PROGRESS_POLL_INTERVAL_MS, AGENT_PROGRESS_404_GRACE_MS, AGENT_PROGRESS_RESUME_FRESH_MS } from '../../constants/agent'
-import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
+import { AGENT_CHIP_PREFIX, AGENT_UNDO_PREFIX, ATTACH_PHOTO_PREFIX, GEN_DOC_PREFIX, JOIN_PROJECT_COMMAND, SHOW_FORM_COMMAND, WORK_ENTRY_PREFIX, WORK_FIELD_MANUAL_PREFIX, WORK_FIELD_PREFIX, WORK_GUIDE_PREFIX, WORK_PHOTO_NOW_COMMAND, WORK_PHOTO_SKIP_COMMAND, commandValue, confirmProposalCommand, navigateCommand, parseAgentCommand } from '../../services/agent-commands'
 import { isExecutionRecoverable, newOperationId, waitForAgentExecution } from '../../services/agent-execution'
 import { session } from '../../services/session'
 import { uploadAudio, uploadAttachment, uploadDocument, uploadImage, uploadWatermarkPreview, friendlyServerError } from '../../services/upload'
@@ -669,8 +669,10 @@ Page(themed({
     imageViewerVisible: false,
     imageViewerUrls: [] as string[],
     imageViewerCurrent: 0,
-    // 空态问候语：按时间段 + 待办/草稿动态生成，比固定文案「活」
-    heroGreeting: '您好！今天有什么工作需要我帮您处理?',
+    // 空态问候语：2026-12-09 固定文案（配合五入口 旁站/巡视/验收/见证/问题）
+    heroGreeting: '你好，你想完成哪项工作',
+    // 2026-12-09 第二行说明文字：跟在问候语下面，交代下方卡片的作用
+    heroSubtitle: '帮我记录',
     // ima 风格空状态：竖排建议按钮（icon + 文案），点击走 handleActionTap
     // 🔴 2026-11-16 用户口径：只留「开启语音，记录现场工作」「查询规范资料库」两条。
     //    卡片不是跳转页面的功能入口，也不替用户一键执行 —— 点开后在当前聊天里
@@ -682,15 +684,26 @@ Page(themed({
     //    走 guideJoinProject 弹窗讲清原因并一键直达。功能本身仍需项目（写库约束），
     //    只是入口从「藏着」改成「带着原因引导」。
     heroActions: [
-      { icon: 'ic-mic', text: '说一句，记一条现场工作', command: '工作记录', needProject: true },
-      { icon: 'ic-book', text: '查规范、问施工要求', command: '知识库', needProject: false },
-      { icon: 'ic-camera', text: '拍照识别安全隐患', command: 'hazard-capture', needProject: true },
-      { icon: 'ic-doc', text: '加入项目（填邀请码）', command: JOIN_PROJECT_COMMAND, needProject: false, onlyNoProject: true },
+      // 🔴 2026-12-09 用户拍板：主页五入口 = 旁站/巡视/验收/见证/问题，一行横排。
+      //    原「说一句，记一条现场工作/查规范/拍照识别隐患/加入项目」四张卡全部下架；
+      //    五张卡**不带图标**（用户明确不要麦克风 icon），只显示文字。
+      //    每个入口点击后输入卡内显示「超链接标题+灰色提示」引导条（见
+      //    handleActionTap 的 work-entry:* 分支 → startWorkEntry）。
+      { icon: '', text: '旁站', command: 'work-entry:旁站', needProject: true },
+      { icon: '', text: '巡视', command: 'work-entry:巡视', needProject: true },
+      { icon: '', text: '验收', command: 'work-entry:验收', needProject: true },
+      { icon: '', text: '见证', command: 'work-entry:见证', needProject: true },
+      { icon: '', text: '问题', command: 'work-entry:问题', needProject: true },
     ] as { icon: string; text: string; command: string; needProject: boolean; onlyNoProject?: boolean }[],
     /** 实际渲染的快捷动作：无项目时写业务的卡**降级展示**（加后缀、点击引导
      *  加项目），读类的照常，并补一个「加入项目」入口——入口可见性 ≠ 权限。 */
     visibleHeroActions: [] as { icon: string; text: string; command: string }[],
     input: '',
+    // 2026-12-09 五入口引导条：输入卡内富文本（蓝超链接样式标题 + 灰色提示语）。
+    // textarea 无法部分上色（<editor> 2026-11-23 真机已否决），用独立渲染条
+    // 体现「超链接 + 灰字」格式；用户在下方续写，发送时自动带「记录XX工作：」
+    // 前缀，后端智能体据此识别记录类型。
+    entryGuide: null as { kind: string; title: string; hint: string } | null,
     loading: false,
     activeProgressIndex: -1,
     activeProgressRequestId: '',
@@ -1027,27 +1040,10 @@ Page(themed({
     })
   },
 
-  /** 空态问候语：按时间 + 待办/草稿/项目动态生成，一句具体的话而不是泛泛问候
-   *  （2026-11-26 用户「引导语太泛不智能」：从「今天有什么需要帮您处理」改成
-   *   有具体对象的一句话，让用户一眼知道能让它干什么）。 */
+  /** 空态问候语：2026-12-09 用户拍板改为固定文案「你好，你想完成哪项工作」，
+   *  不再按时间/待办/草稿/项目动态生成（配合五入口 旁站/巡视/验收/见证/问题）。 */
   refreshHeroGreeting() {
-    const h = new Date().getHours()
-    const part = h < 6 ? '凌晨好' : h < 9 ? '早上好' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
-    const todo = this.data.todoPendingCount || 0
-    const drafts = this.data.pendingDrafts || []
-    const project = (this.data.projectName || '').trim()
-    let greeting = `${part}，`
-    if (todo > 0) {
-      greeting += `你有 ${todo} 项待办等着处理，要不要我先帮你看看？`
-    } else if (drafts.length > 0) {
-      greeting += `「${drafts[0].label}」还差几项没记完，接着写？`
-    } else if (project) {
-      // 有项目：给具体的现场动作引导，而不是空泛提问
-      greeting += `在${project}，现场干了什么直接说，我给你记成工作记录。`
-    } else {
-      greeting += '还没加入项目，先告诉我邀请码，或查规范资料也行。'
-    }
-    this.setData({ heroGreeting: greeting })
+    this.setData({ heroGreeting: '你好，你想完成哪项工作' })
   },
 
   enableAgentPerfDebug() {
@@ -1758,8 +1754,18 @@ Page(themed({
   },
 
   async send() {
-    const text = this.data.input.trim()
+    let text = this.data.input.trim()
     const attachments = this.data.attachments
+    // 🔴 2026-12-09 五入口引导条：发送时自动拼「记录XX工作：」前缀。
+    // 引导条只负责在输入卡里显示「超链接+灰字」格式，实际内容在下方输入，
+    // 拼上前缀后后端智能体才能可靠识别记录类型（旁站/巡视/验收/见证/问题）。
+    if (this.data.entryGuide) {
+      const guide = this.data.entryGuide
+      // 没输入内容 → 不发送、引导条保留（提示语只是提示，不是要发送的内容）
+      if (!text) return
+      text = `${guide.title}：${text}`
+      this.setData({ entryGuide: null })
+    }
     if ((!text && attachments.length === 0) || this.data.loading) return
     // 🔴 2026-10-21：无项目时不再一刀切拦住发送。
     // 原来这里是 `if (!projectCreated) return showToast('请先创建项目')`，
@@ -4903,6 +4909,14 @@ Page(themed({
       wx.navigateTo({ url: '/pages/join-project/index' })
       return
     }
+    // 🔴 2026-12-09 主页五入口（旁站/巡视/验收/见证/问题）：点击后在消息框
+    //    插入「蓝色超链接标题 + 灰色提示语」的 assistant 消息，收起 Hero。
+    //    用户接着在输入框里回复提示语要的内容（关键工序/部位等），
+    //    走 handleLlmChat 正常对话链路，由后端智能体识别记录类型并带要点。
+    if (command.startsWith(WORK_ENTRY_PREFIX)) {
+      this.startWorkEntry(command.slice(WORK_ENTRY_PREFIX.length))
+      return
+    }
     // 智能体回执：导航到系统页面 / 撤销刚创建的对象
     const agentCommand = parseAgentCommand(command)
     if (agentCommand?.kind === 'navigate') {
@@ -5034,6 +5048,39 @@ Page(themed({
       role: 'assistant',
       text: '我来帮你把任务派给项目成员，一句话就行。例如：\n「让张三去检查3号楼二层的临边防护」\n「给李四派个单：复查昨天那条隐患的整改情况」\n派单后对方会在眼镜端和微信收到通知。要派给谁、做什么？',
     })
+  },
+
+  /**
+   * 主页五入口（2026-12-09）：旁站/巡视/验收/见证/问题。
+   *
+   * 点击卡片 → 输入卡内显示引导条：蓝色超链接样式标题（如「记录验收工作」）
+   * + 灰色提示语（如「请输入关键工序以及关键部位」）——视觉上在输入框里，
+   * 但用独立 view 渲染（textarea 无法部分上色，<editor> 真机已否决）。
+   * 用户在下方输入内容 → send() 自动拼「记录XX工作：」前缀 → 走
+   * handleLlmChat，后端智能体带出分部工程与验收要点、逐项追问补全。
+   */
+  startWorkEntry(kind: string) {
+    if (!this.data.projectCreated) {
+      this.guideJoinProject(`记录${kind}会生成现场工作记录`)
+      return
+    }
+    const entries: Record<string, { title: string; hint: string }> = {
+      '旁站': { title: '记录旁站工作', hint: '请输入关键部位及关键工序' },
+      '巡视': { title: '记录巡视工作', hint: '请输入巡视部位' },
+      '验收': { title: '记录验收工作', hint: '请输入关键工序以及关键部位' },
+      '见证': { title: '记录见证工作', hint: '请输入见证取样部位及材料名称' },
+      '问题': { title: '记录问题工作', hint: '请描述发现的问题及位置' },
+    }
+    const entry = entries[kind]
+    if (!entry) return
+    this.setData({ entryGuide: { kind, ...entry } })
+    // 聚焦输入框，用户直接续写
+    this.focusDraftInput()
+  },
+
+  /** 五入口引导行（placeholder 形态）被点击：聚焦输入框，用户直接开始打字。 */
+  onEntryLinkTap() {
+    this.focusDraftInput()
   },
 
   /** 引导卡的下一步：全部留在当前对话里推进，不跳转到任何页面 */
