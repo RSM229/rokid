@@ -516,13 +516,7 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
         )
     if status == "ambiguous":
         return _ok(str(result.get("ask_user") or "请确认关键工序。"), ok=False, need_more=["key_process_confirmation"], data=result, evidence=[])
-    # no_match：清单外工序——明确告知可口述收录，不再只列「请补充信息」。
-    return _ok(
-        str(result.get("ask_user")
-            or "本地验收清单里没有命中可确认的候选工序。你可以直接口述验收要点（逐条说明），"
-               "我会按口述记录并生成草稿条目，审核后沉淀进验收清单。"),
-        ok=False, need_more=["key_process", "acceptance_target"], data=result, evidence=[],
-    )
+    return _ok(str(result.get("ask_user") or "未命中关键工序，请补充信息。"), ok=False, need_more=["key_process", "acceptance_target"], data=result, evidence=[])
 
 
 async def _query_regulation(ctx: ToolContext, args: dict) -> dict:

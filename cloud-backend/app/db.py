@@ -169,7 +169,6 @@ async def ensure_agent_history_schema() -> None:
         AgentUserPreference,
     )
     from app.models.agent_task import AgentAsyncTask
-    from app.models.acceptance_custom import AcceptanceCustomItem
 
     try:
         async with engine.begin() as conn:
@@ -183,7 +182,6 @@ async def ensure_agent_history_schema() -> None:
                     AgentProjectMemory.__table__,
                     AgentProjectMemoryAudit.__table__,
                     AgentAsyncTask.__table__,
-                    AcceptanceCustomItem.__table__,
                 ],
             )
     except SQLAlchemyError:
