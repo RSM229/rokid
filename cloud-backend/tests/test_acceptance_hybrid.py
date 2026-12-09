@@ -178,10 +178,11 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
         self.assertIn("验收类型：", reply)
         self.assertNotIn("验收类型请选", reply)
         self.assertIn("隐蔽工程", reply)
-        self.assertIn("验收时间", reply)          # 中文字段名，不是 time
+        self.assertIn("验收时间：按系统当前时间自动记录。", reply)
+        self.assertNotIn("还需补充：验收时间", reply)
         self.assertNotIn("acceptance_type、time", reply)
         self.assertNotIn("acceptance_type", result["options"])
-        self.assertEqual(result["need_more"], ["time"])  # 验收类型已带出，不再是缺口
+        self.assertEqual(result["need_more"], [])  # 类型/时间均由系统带出，不再是缺口
 
     async def test_scope_fills_type_from_checklist_when_llm_leaves_blank(self):
         """🔴 用户没说验收类型时，scope 必须按 xlsx 真源（隐蔽工程举牌验收表）带出，
@@ -209,7 +210,8 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "matched")
         self.assertEqual(sel.get("acceptance_type"), "隐蔽工程")
         self.assertNotIn("acceptance_type", result.get("missing_fields") or [])
-        self.assertEqual(result.get("missing_fields"), ["time"])
+        self.assertEqual(result.get("missing_fields"), [])
+        self.assertNotIn("验收时间", result.get("ask_user") or "")
 
 
 class TestAcceptanceMultilineReceipt(unittest.TestCase):
@@ -233,6 +235,38 @@ class TestAcceptanceMultilineReceipt(unittest.TestCase):
         from app.services.agent_runtime_v2 import acceptance_points_are_multiline
 
         self.assertFalse(acceptance_points_are_multiline("请补充验收时间。"))
+
+
+class TestAcceptanceAutoTime(unittest.TestCase):
+    """🔴 2026-12-09：验收时间按系统当前时间自动记录，不作为用户缺口。"""
+
+    def test_acceptance_missing_date_uses_now(self):
+        from app.services.record_fields import event_date_for_proposal, now_local
+
+        value, source = event_date_for_proposal({"content": "复合地基静载试验"}, "验收")
+        self.assertEqual(value, now_local().date().isoformat())
+        self.assertEqual(source, "system_current")
+
+    def test_explicit_date_is_kept(self):
+        from app.services.record_fields import event_date_for_proposal
+
+        value, source = event_date_for_proposal(
+            {"date": "2026-11-29", "date_source": "watermark"}, "验收")
+        self.assertEqual(value, "2026-11-29")
+        self.assertEqual(source, "watermark")
+
+    def test_other_record_types_still_require_date(self):
+        from app.services.record_fields import event_date_for_proposal
+
+        value, source = event_date_for_proposal({"content": "旁站"}, "旁站")
+        self.assertEqual(value, "")
+        self.assertEqual(source, "agent")
+
+    def test_prompt_forbids_asking_acceptance_time(self):
+        from app.services.agent_runtime_prompt import _STATIC_SYSTEM_TEMPLATE
+
+        self.assertIn("验收时间：按系统当前时间自动记录。", _STATIC_SYSTEM_TEMPLATE)
+        self.assertNotIn("关键工序/部位/验收类型/时间等缺口", _STATIC_SYSTEM_TEMPLATE)
 
 
 if __name__ == "__main__":

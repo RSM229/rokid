@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.services.agent_tool_base import ToolContext, invalid as _invalid, ok as _ok
 from app.services.agent_tools_read import _norm_record_type
+from app.services.record_fields import event_date_for_proposal
 
 
 async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
@@ -72,7 +73,7 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
             continue
         record_type = _norm_record_type(str(item.get("record_type") or "待定"))
         content = str(item.get("content") or item.get("work_content") or "").strip()
-        date_value = str(item.get("date") or item.get("record_date") or "").strip()
+        date_value, date_source = event_date_for_proposal(item, record_type or "")
         section = str(item.get("section") or "").strip()
         location = str(item.get("location") or "").strip()
         if not (content or section or location):
@@ -110,7 +111,7 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
             "content": content,
             "date": date_value,
             "date_confirmed": bool(date_value),
-            "date_source": str(item.get("date_source") or "agent"),
+            "date_source": date_source,
             "evidence_ids": evidence_ids,
             "forms": [],
             "record_type": record_type,

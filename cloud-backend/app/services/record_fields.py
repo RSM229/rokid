@@ -10,6 +10,18 @@ def now_local():
     return datetime.now(CN_TZ).replace(tzinfo=None)
 
 
+def event_date_for_proposal(item: dict, record_type: str) -> tuple[str, str]:
+    """提案日期：验收记录缺日期时按系统当前时间自动带出，不再反问用户。
+
+    用户/材料明确给出的日期优先保留（历史验收记录不能被今天覆盖）；只有
+    验收记录没给日期时才用服务端东八区当前日期，来源标记为 system_current。
+    """
+    value = str(item.get("date") or item.get("record_date") or "").strip()
+    if not value and record_type == "验收":
+        return now_local().date().isoformat(), "system_current"
+    return value, str(item.get("date_source") or "agent")
+
+
 def business_date(record):
     value = getattr(record, "record_date", None)
     if value:

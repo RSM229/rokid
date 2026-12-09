@@ -773,9 +773,11 @@ async def run(
                         atype = str(sel.get("acceptance_type") or "").strip()
                         if atype:
                             lines.append(f"验收类型：{atype}（举牌验收）。")
+                        # 🔴 验收时间按系统当前时间自动记录，不追问、不泄露具体值。
+                        lines.append("验收时间：按系统当前时间自动记录。")
                         # 中文缺口一并拼入，确保整体接管时不丢模型的追问信息
                         _gap_labels = {
-                            "acceptance_target": "验收部位", "time": "验收时间",
+                            "acceptance_target": "验收部位",
                             "participants": "参与人员", "result": "验收结果",
                             "evidence": "证据材料", "project_scope": "工程范围",
                         }

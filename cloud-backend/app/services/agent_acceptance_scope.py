@@ -12,6 +12,20 @@ def _clean(text: Any, limit: int = 4000) -> str:
     return str(text or "").strip()[:limit]
 
 
+# 命中清单后的缺口一律由服务端按真源重写，避免 LLM 把「验收时间/验收类型」
+# 这类系统已带出的字段写进 ask_user 让模型照抄反问。
+_ASK_LABELS = {
+    "acceptance_target": "验收部位", "participants": "参与人员",
+    "result": "验收结果", "evidence": "证据材料",
+    "key_process": "关键工序", "project_scope": "工程范围",
+}
+
+
+def _ask_from_missing(missing_fields: list[str]) -> str:
+    labels = [_ASK_LABELS.get(str(x), str(x)) for x in missing_fields]
+    return ("请补充" + "、".join(labels) + "。") if labels else ""
+
+
 # 归一化：只留实义字符，用于「用户原话里的工序名」与清单条目的精确比对。
 _STRIP_RE = re.compile("[" + r"\s，。、；：:（）()\[\]【】“”‘’\"'—_·/" + r"\\" + r"\-" + "]+")
 
@@ -182,7 +196,11 @@ async def resolve_acceptance_scope(
             _atype_src = " ".join(str(x or "") for x in (
                 selected_item.get("division"), selected_item.get("key_process")))
             acceptance_type = infer_acceptance_type(_atype_src) or "隐蔽工程"
-        missing_fields = [x for x in missing_fields if x != "acceptance_type"]
+        # 🔴 2026-12-09：验收类型按 xlsx 真源带出；验收时间按系统当前时间
+        # 自动记录，两者都不属于用户缺口，不能进 ask_user 让模型反问。
+        missing_fields = [x for x in missing_fields
+                          if x not in ("acceptance_type", "time")]
+        ask_user = _ask_from_missing(missing_fields)
         selected = {
             "kind": selected_item.get("kind"),
             "division": selected_item.get("division"),

@@ -13,6 +13,7 @@ from app.models.agent_draft import AgentReviewPlan
 from app.models.agent_proposal import AgentProposal
 from app.services import agent_attachment_service, agent_review_plan, agent_tools
 from app.services.agent_runtime_result import _error, _ok
+from app.services.record_fields import event_date_for_proposal
 
 
 async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -29,7 +30,7 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             continue
         record_type = agent_tools._norm_record_type(str(item.get("record_type") or "待定"))
         content = str(item.get("content") or item.get("work_content") or "").strip()
-        date_value = str(item.get("date") or item.get("record_date") or "").strip()
+        date_value, date_source = event_date_for_proposal(item, record_type or "")
         section = str(item.get("section") or "").strip()
         location = str(item.get("location") or "").strip()
         if not date_value:
@@ -101,7 +102,7 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
             "content": content,
             "date": date_value,
             "date_confirmed": bool(date_value),
-            "date_source": str(item.get("date_source") or "agent"),
+            "date_source": date_source,
             "evidence_ids": evidence_ids,
             "forms": [],
             "record_type": record_type,

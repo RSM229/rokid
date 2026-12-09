@@ -484,7 +484,7 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
         missing = result.get("missing_fields") or []
         _FIELD_LABELS = {
             "acceptance_type": "验收类型", "acceptance_target": "验收部位",
-            "time": "验收时间", "participants": "参与人员", "result": "验收结果",
+            "participants": "参与人员", "result": "验收结果",
             "evidence": "证据材料", "key_process": "关键工序", "project_scope": "工程范围",
         }
         ask_user = str(result.get("ask_user") or "").strip()
@@ -502,15 +502,17 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
         # 命中即按真源带出验收类型，陈述告知而非列候选反问。
         if atype:
             user_lines.append(f"验收类型：{atype}（举牌验收）。")
+        # 🔴 验收时间按系统当前时间自动记录，不写具体值、也不当缺口追问。
+        user_lines.append("验收时间：按系统当前时间自动记录。")
         gaps = [_FIELD_LABELS.get(str(x), str(x)) for x in missing
-                if str(x) != "acceptance_type"]
+                if str(x) not in ("acceptance_type", "time")]
         if gaps:
             user_lines.append("还需补充：" + "、".join(gaps) + "。")
         lines.append("- 面向用户的回执（照此复述，不要只列字段名）：")
         lines.extend("  " + line for line in user_lines)
         return _ok(
             "\n".join(lines), data=result, evidence=result.get("evidence") or [],
-            need_more=list(missing), options={},
+            need_more=[x for x in missing if x != "time"], options={},
         )
     if status == "ambiguous":
         return _ok(str(result.get("ask_user") or "请确认关键工序。"), ok=False, need_more=["key_process_confirmation"], data=result, evidence=[])
