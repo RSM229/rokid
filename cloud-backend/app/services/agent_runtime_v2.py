@@ -786,6 +786,9 @@ async def run(
                         if _gaps:
                             lines.append("还需补充：" + "、".join(_gaps) + "。")
                         acceptance_receipt = "\n".join(lines)
+                    elif data.get("status") == "no_match":
+                        # 清单外工序：告知可口述收录，等下一轮口述要点后建档+存草稿。
+                        acceptance_receipt = ""
                 ledger.add_result(tool_name, result)
                 messages.append({
                     "role": "tool",

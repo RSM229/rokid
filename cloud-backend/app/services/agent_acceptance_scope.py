@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
-from app.services import acceptance_checklists, acceptance_hierarchy, agent_llm_json
+from app.services import acceptance_custom_store, acceptance_checklists, acceptance_hierarchy, agent_llm_json
 from app.services.acceptance_hybrid import hybrid_search
 from app.services.acceptance_type import infer_acceptance_type
 
@@ -86,11 +87,25 @@ def search_acceptance_items(
     if not hits:
         hits = hybrid_search(q, limit=max(limit, 5), prefer_kind=kind) or acceptance_checklists.search(
             q, limit=max(limit, 5), prefer_kind=kind)
+    # 🔍 自定义条目合并：active 的现场口述条目并进候选池参与统一竞争。
+    # 精确命中（工序名完整出现，得分≥0.8）排在内置清单前——用户明确点名
+    # 的自定义工序优先；弱相关条目追加在尾部，拿不到前 limit 名就不带出。
+    custom_pool = _merged_custom_pool(q, project=project, kind=kind)
+    if custom_pool:
+        scored = [(acceptance_custom_store.score_custom_against_query(h, q), h) for h in custom_pool]
+        scored = [x for x in scored if x[0] > 0]
+        strong = [h for s, h in scored if s >= 0.8]
+        weak = [h for s, h in scored if s < 0.8]
+        hits = strong + hits + weak
     items: list[dict[str, Any]] = []
     for hit in hits[: max(1, limit)]:
         points = [line.strip() for line in str(hit.get("points") or "").split("\n") if line.strip()]
+        if hit.get("source") == "custom":
+            source_id = f"acceptance_custom:{hit.get('custom_id', '')}"
+        else:
+            source_id = f"acceptance:{hit.get('kind', '')}:{hit.get('no', '')}:{hit.get('item', '')}"
         items.append({
-            "source_id": f"acceptance:{hit.get('kind', '')}:{hit.get('no', '')}:{hit.get('item', '')}",
+            "source_id": source_id,
             "kind": hit.get("kind"),
             "no": hit.get("no"),
             "unit": hit.get("unit"),
@@ -98,8 +113,34 @@ def search_acceptance_items(
             "key_process": hit.get("item"),
             "check_points": points,
             "check_points_text": str(hit.get("points") or ""),
+            "acceptance_type": hit.get("acceptance_type") or "",
+            "source": hit.get("source") or "",
         })
     return {"ok": bool(items), "query": q, "prefer_kind": kind, "branch_hints": branch_hints, "items": items}
+
+
+def _merged_custom_pool(
+    query: str,
+    *,
+    project: Any = None,
+    kind: str | None = None,
+) -> list[dict[str, Any]]:
+    """同步上下文里取自定义候选池：读 60s 缓存快照。
+
+    search_acceptance_items 是同步函数（工具层/预取层都同步调用），这里不能
+    await；异步入口 ``resolve_acceptance_scope`` 会先 ``load_custom_items()``
+    预载缓存，之后的同步检索直接命中。冷缓存时返回空列表（等价于不合并，
+    行为与合并功能上线前完全一致）。
+    """
+    project_id = getattr(project, "id", None)
+    cache = acceptance_custom_store._cache.get("active")
+    if cache:
+        _, cached = cache
+        if cached:
+            return acceptance_custom_store.custom_candidates(
+                cached, project_id=project_id, prefer_kind=kind,
+            )
+    return []
 
 
 async def resolve_acceptance_scope(
@@ -111,6 +152,12 @@ async def resolve_acceptance_scope(
 ) -> dict[str, Any]:
     """路线A：检索候选证据 + LLM 结构化理解，不使用规则兜底猜测。"""
     query = " ".join(part for part in (_clean(message, 500), _clean(material, 800)) if part).strip()
+    # 🔍 异步上下文预载自定义条目缓存（60s TTL），让同步检索层直接命中；
+    # 加载失败静默降级为纯内置清单，绝不阻断验收链路。
+    try:
+        await acceptance_custom_store.load_custom_items()
+    except Exception:  # noqa: BLE001
+        pass
     search = search_acceptance_items(query, project=project, prefer_kind=prefer_kind, limit=6)
     items = search.get("items") or []
     if not items:
@@ -122,7 +169,12 @@ async def resolve_acceptance_scope(
             "candidates": [],
             "selected": None,
             "missing_fields": [],
-            "ask_user": "本地验收清单里没有命中可确认的候选工序。请补充关键工序/检验批名称、部位或工程类型，我再按你补充的信息匹配对应验收要点。",
+            "ask_user": (
+                "本地验收清单里没有命中可确认的候选工序。你可以直接口述验收要点"
+                "（逐条说明），我会按口述记录并生成草稿条目，审核后即可沉淀进验收清单，"
+                "下次同工序直接带出。也可以补充关键工序/检验批名称、部位或工程类型，"
+                "我再按你补充的信息匹配对应验收要点。"
+            ),
             "evidence": [],
         }
 
