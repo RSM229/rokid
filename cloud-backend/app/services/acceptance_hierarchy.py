@@ -59,6 +59,50 @@ def _token_map() -> dict[str, set[str]]:
     return token_map
 
 
+@lru_cache(maxsize=1)
+def _branch_token_map() -> dict[str, set[str]]:
+    """只含**单位工程/分部工程**层级的分支令牌表（不含关键工序名）。
+
+    🔴 2026-12-09：工序名是分支树的叶子，不是分支。若把工序名当分支令牌，
+    「分层施工验收」这类查询会用叶子裁剪自己——候选被塌缩成唯一那条工序，
+    跨专业场景（市政项目说房建术语「分层施工验收」）下唯一剩余候选恰好专业
+    不符，模型只能报「候选专业与项目冲突」并反问，验收要点整条链路失效。
+    裁剪用途因此改用只含上两级的令牌表；工序名仍在 ``division_segments``
+    里（供加分与精确通道用），保持既有契约不变。
+    """
+    from app.services.acceptance_checklists import ITEMS
+
+    token_map: dict[str, set[str]] = {}
+    for kind, _no, unit, div, item, _points in ITEMS:
+        branch = "|".join(x for x in (kind, unit, div, item) if x)
+        tokens: set[str] = set()
+        for raw in (unit, div):
+            if not raw:
+                continue
+            cleaned = _BRACKET_RE.sub("", raw)
+            for seg in _SPLIT_RE.split(cleaned):
+                seg = seg.strip()
+                if not seg:
+                    continue
+                tokens.add(seg)
+                for tail in _TAIL_STRIP:
+                    if seg.endswith(tail) and len(seg) > len(tail) + 1:
+                        tokens.add(seg[: -len(tail)])
+        for token in tokens:
+            if token in _STOP_TOKENS or len(token) < 2:
+                continue
+            token_map.setdefault(token, set()).add(branch)
+    return token_map
+
+
+def branch_context_tokens(text: str) -> list[str]:
+    """查询文本命中的**分支层级**令牌（单位/分部，不含工序名）。供裁剪用。"""
+    q = str(text or "").strip()
+    if not q:
+        return []
+    return [token for token in _branch_token_map() if token in q]
+
+
 def division_segments(text: str) -> list[str]:
     """查询文本里命中的分支令牌（长令牌优先）。供加分与裁剪共用。"""
     q = str(text or "").strip()
@@ -120,8 +164,13 @@ def narrow_hits(text: str, hits: list[dict[str, Any]]) -> tuple[list[dict[str, A
 
     只在裁剪结果是**严格非空子集**时生效；上下文没圈住任何候选（令牌噪声）
     或没裁掉任何候选（无增益）时原样返回。
+
+    🔴 2026-12-09：裁剪令牌改用 ``branch_context_tokens``（只含单位/分部层级）。
+    原先用 ``division_segments``（含工序名）会用叶子裁剪自己——候选塌缩成
+    唯一那条工序，跨专业场景下唯一剩余候选专业与项目不符，模型只能报冲突
+    并反问，验收要点链路整条失效。
     """
-    tokens = division_segments(text)
+    tokens = branch_context_tokens(text)
     if not tokens or not hits:
         return hits, tokens
     kept = [h for h in hits

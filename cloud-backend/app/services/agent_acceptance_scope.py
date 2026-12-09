@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.services import acceptance_checklists, acceptance_hierarchy, agent_llm_json
@@ -8,6 +9,37 @@ from app.services.acceptance_hybrid import hybrid_search
 
 def _clean(text: Any, limit: int = 4000) -> str:
     return str(text or "").strip()[:limit]
+
+
+# 归一化：只留实义字符，用于「用户原话里的工序名」与清单条目的精确比对。
+_STRIP_RE = re.compile("[" + r"\s，。、；：:（）()\[\]【】“”‘’\"'—_·/" + r"\\" + r"\-" + "]+")
+
+
+def _exact_process_hit(query: str, items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """用户原话里完整出现清单工序名时锁定该候选（真源精确证据）。
+
+    🔴 2026-12-09：项目工程类型（市政/房建）只是**检索偏好**，不能推翻用户
+    明确说出的工序名。市政项目说「分层施工验收」，应命中房建清单第 2 条，
+    而不是被 ``prefer_kind=市政`` 挤到「地基处理」或判成 ambiguous。
+    清单工序名来自 xlsx 真源，此处是数据驱动的精确匹配，不是硬编码词表。
+
+    只在最长命中唯一时锁定，避免多个工序名互相包含时误判。
+    """
+    q = _STRIP_RE.sub("", str(query or ""))
+    if not q:
+        return None
+    hits: list[tuple[int, dict[str, Any]]] = []
+    for item in items:
+        proc = _STRIP_RE.sub("", str(item.get("key_process") or ""))
+        if not proc:
+            continue
+        if proc in q or (len(q) >= 2 and q in proc and len(proc) - len(q) <= 2):
+            hits.append((len(proc), item))
+    if not hits:
+        return None
+    longest = max(n for n, _ in hits)
+    exact = [item for n, item in hits if n == longest]
+    return exact[0] if len(exact) == 1 else None
 
 
 def search_acceptance_items(
@@ -79,6 +111,20 @@ async def resolve_acceptance_scope(
             "evidence": [],
         }
 
+    # 🔴 精确工序名优先于项目类型偏好：用户原话里完整出现某条工序名时，
+    # 该条目即为唯一证据，项目类型不得把它判成 ambiguous 或改选别的工序。
+    locked = _exact_process_hit(query, items)
+    if locked is not None:
+        locked_note = (
+            f"\n5) 【硬约束】用户原话里完整出现了清单里的工序名"
+            f"「{locked.get('key_process')}」（清单第 {locked.get('no')} 条，{locked.get('kind')}）。"
+            f"这是确定性证据：项目工程类型只是检索偏好，不得据此改选其他工序或判 ambiguous。"
+            f"selected_index 必须指向该条（索引 "
+            f"{next((i for i, it in enumerate(items, 1) if it is locked), 1)}）。\n"
+        )
+    else:
+        locked_note = ""
+
     prompt = (
         "你是工程监理助手。任务：根据用户描述/现场观察，从候选验收条目中判断本次关键工序与验收范围。"
         "必须遵守：\n"
@@ -86,6 +132,13 @@ async def resolve_acceptance_scope(
         "2) 没有水印时，不要臆测水印字段；缺失信息通过 missing_fields 和 ask_user 明确指出。\n"
         "3) 若信息不足以唯一确定，selected_index=null，并给出 ask_user（一次只问最关键的1-3个问题，优先给候选选项）。\n"
         "4) 只输出 JSON 对象。\n"
+        + locked_note
+        + (
+            "用户在记录验收工作时说的工序名（如「分层施工验收」）就是清单条目名，"
+            "即使与项目工程类型不同也必须照该条输出要点。\n"
+            if locked is not None else ""
+        )
+        + "\n"
         "JSON字段："
         "selected_index(1-based整数或null), "
         "confidence(0到1数字), "
@@ -104,7 +157,13 @@ async def resolve_acceptance_scope(
     decision = await agent_llm_json.llm_json(prompt, system="只输出JSON对象。不要编造候选外信息。", temperature=0.1) or {}
 
     selected_item = _pick_selected_item(decision.get("selected_index"), items)
+    # 🔴 双保险：LLM 若仍无视硬约束判 ambiguous，服务端确定性锁定精确命中，
+    # 保证「用户原话点名工序名」时验收要点链路绝不因模型判断漂移而断。
+    if selected_item is None and locked is not None:
+        selected_item = locked
     confidence = _float(decision.get("confidence"), 0.0)
+    if selected_item is locked:
+        confidence = max(confidence, 0.99)
     missing_fields = _normalize_missing(decision.get("missing_fields"))
     ask_user = _clean(decision.get("ask_user"), 300)
     reason = _clean(decision.get("reason"), 300)

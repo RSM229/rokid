@@ -458,6 +458,12 @@ async def run(
     # DSH next-step 收件箱：工具结果可带 contexts，下一步模型前注入。
     inbox: list[str] = []
 
+    # 2026-12-09：验收意图的服务端确定性预取（见 step==1 处的调用）。
+    # 验收工序识别原本靠模型在 37 个工具里「记得」调 resolve_acceptance_scope，
+    # 实测不稳定——不调时模型只能凭字面反问「部位+工序+验收类型」，
+    # 验收要点整条链路不生效（线上 2026-12-09 11:58 即此症状）。
+    # 检索是服务端职责：服务端自行查一次并把证据放进 inbox，模型直接看到。
+
     try:
         while True:
             step += 1
@@ -508,6 +514,31 @@ async def run(
                     and _is_query_only(message)
                 )
             )
+            # 2026-12-09：验收意图的服务端确定性预取（第 1 步只做一次）。
+            # 检索是服务端职责，不该依赖模型在 37 个工具里「记得」调
+            # resolve_acceptance_scope——实测不调时模型只能凭字面反问
+            # 「部位+工序+验收类型」，验收要点整条链路不生效。
+            # 预取结果放进 inbox，下一步模型直接看到候选与要点原文。
+            if step == 1 and not simple_chat and not query_only:
+                try:
+                    from app.services import agent_acceptance_prefetch
+
+                    if agent_acceptance_prefetch.looks_like_acceptance_intent(
+                        message, material=material, has_history=bool(history),
+                    ):
+                        _pf = await agent_acceptance_prefetch.prefetch_acceptance_evidence(
+                            message=message, material=material, project=project,
+                        )
+                        if _pf:
+                            inbox.append(_pf)
+                            await agent_session_events.append_event(
+                                db, user_id=int(user.id), project_id=project_id,
+                                conversation_id=conversation_id, type_="context/inject",
+                                data={"turn": turn, "step": step, "kind": "acceptance_prefetch"},
+                                turn=turn, source_kind="system",
+                            )
+                except Exception:  # noqa: BLE001 预取失败绝不阻断对话
+                    logger.warning("验收证据预取失败，本轮继续", exc_info=True)
             allowed_names = None
             if query_only:
                 allowed_names = set(READ_CONCURRENCY) | {

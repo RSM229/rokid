@@ -87,5 +87,63 @@ class TestHybridSearch(unittest.TestCase):
         self.assertTrue(str(items[0].get("source_id") or "").startswith("acceptance:"))
 
 
+class TestExactProcessWinsOverProjectKind(unittest.TestCase):
+    """🔴 2026-12-09 线上回归：市政项目说「分层施工验收」不得被 prefer_kind 带偏。
+
+    LLM 判成 ambiguous 时，服务端确定性锁定必须兜底选中房建清单第 2 条，
+    否则验收要点链路整条失效，模型按字段模板反问「部位+工序+验收类型」。
+    """
+
+    def test_exact_hit_picks_household_item_from_city_query(self):
+        from app.services import agent_acceptance_scope as scope
+
+        items = [
+            {"key_process": "分层施工验收", "kind": "房建", "no": "2"},
+            {"key_process": "地基处理", "kind": "市政", "no": "1"},
+            {"key_process": "基坑回填", "kind": "市政", "no": "54"},
+        ]
+        hit = scope._exact_process_hit("记录验收工作：分层施工验收", items)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["kind"], "房建")
+        self.assertEqual(hit["key_process"], "分层施工验收")
+
+    def test_exact_hit_does_not_fire_on_vague_or_qa(self):
+        from app.services import agent_acceptance_scope as scope
+
+        items = [
+            {"key_process": "分层施工验收", "kind": "房建", "no": "2"},
+            {"key_process": "地基处理", "kind": "市政", "no": "1"},
+        ]
+        self.assertIsNone(scope._exact_process_hit("验收标准是什么", items))
+        self.assertIsNone(scope._exact_process_hit("说说钢筋绑扎", items))
+
+
+class TestExactLockFallback(unittest.IsolatedAsyncioTestCase):
+    """LLM 判 ambiguous 时的服务端确定性兜底（异步）。"""
+
+    async def test_lock_wins_when_llm_returns_ambiguous(self):
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": None, "confidence": 0.2, "ask_user": "请确认工序"}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await scope.resolve_acceptance_scope(
+                message="分层施工验收", project=SimpleNamespace(eng_type="市政"),
+            )
+        finally:
+            scope.agent_llm_json.llm_json = original
+        self.assertEqual(result["status"], "matched")
+        selected = result["selected"] or {}
+        self.assertEqual(selected.get("key_process"), "分层施工验收")
+        self.assertEqual(selected.get("kind"), "房建")
+        self.assertGreaterEqual(selected.get("confidence"), 0.99)
+        self.assertTrue(selected.get("check_points"))
+
+
 if __name__ == "__main__":
     unittest.main()

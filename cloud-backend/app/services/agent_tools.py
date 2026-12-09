@@ -3387,10 +3387,17 @@ TOOLS: tuple[ToolSpec, ...] = (
 
 # 阶段二 step3：工具元数据归一化（Codex ToolSpec / DSH output schema）。
 # 只读工具标 concurrency_safe=True；所有工具统一声明输出约定 {ok, reply, ...}。
+#
+# 🔴 2026-12-09 修正：原先这里无条件用白名单覆盖 spec.concurrency_safe，
+# 导致 ToolSpec 里手写的 concurrency_safe=True 被静默改回 False——
+# search_acceptance_items / resolve_acceptance_scope 因此被踢出 V2 工具集，
+# 模型在对话页看不到验收检索工具，只能凭字面反问「部位+工序+验收类型」，
+# 验收要点检索链路整条失效。现改为「白名单 ∪ 显式声明」，
+# 显式声明优先，避免新加工具时白名单漏登记就静默掉出工具集。
 TOOLS = tuple(
     replace(
         spec,
-        concurrency_safe=spec.name in _READ_TOOL_NAMES,
+        concurrency_safe=bool(spec.concurrency_safe) or spec.name in _READ_TOOL_NAMES,
         output_schema=spec.output_schema or _TOOL_OUTPUT_SCHEMA,
     )
     for spec in TOOLS
