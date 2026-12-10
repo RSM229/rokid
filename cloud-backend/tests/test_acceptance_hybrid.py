@@ -88,40 +88,38 @@ class TestHybridSearch(unittest.TestCase):
 
 
 class TestExactProcessWinsOverProjectKind(unittest.TestCase):
-    """🔴 2026-12-09 线上回归：市政项目说「分层施工验收」不得被 prefer_kind 带偏。
-
-    LLM 判成 ambiguous 时，服务端确定性锁定必须兜底选中房建清单第 2 条，
-    否则验收要点链路整条失效，模型按字段模板反问「部位+工序+验收类型」。
+    """🔴 2026-12-10 路线A：用户原话工序名优先级交给 LLM（prompt 规则 4），
+    服务端不再做精确锁定。这里锁定的是 prompt 指令本身存在且表述正确。
     """
 
-    def test_exact_hit_picks_household_item_from_city_query(self):
+    def test_resolve_prompt_carries_priority_rules(self):
+        import inspect
+
         from app.services import agent_acceptance_scope as scope
 
-        items = [
-            {"key_process": "分层施工验收", "kind": "房建", "no": "2"},
-            {"key_process": "地基处理", "kind": "市政", "no": "1"},
-            {"key_process": "基坑回填", "kind": "市政", "no": "54"},
-        ]
-        hit = scope._exact_process_hit("记录验收工作：分层施工验收", items)
-        self.assertIsNotNone(hit)
-        self.assertEqual(hit["kind"], "房建")
-        self.assertEqual(hit["key_process"], "分层施工验收")
+        source = inspect.getsource(scope.resolve_acceptance_scope)
+        # 规则4：用户原话工序名优先于项目工程类型
+        self.assertIn("工序名是第一优先级证据", source)
+        self.assertIn("不得据此改选其他工序或判 ambiguous", source)
+        # 规则5：时间/类型/人员不当缺口
+        self.assertIn("不属于用户缺口", source)
+        # 缺口词表收窄为 4 项（类型/时间/人员不进 missing_fields）
+        self.assertIn("key_process,acceptance_target,result,evidence", source)
 
-    def test_exact_hit_does_not_fire_on_vague_or_qa(self):
+    def test_no_server_side_lock_functions_remain(self):
         from app.services import agent_acceptance_scope as scope
 
-        items = [
-            {"key_process": "分层施工验收", "kind": "房建", "no": "2"},
-            {"key_process": "地基处理", "kind": "市政", "no": "1"},
-        ]
-        self.assertIsNone(scope._exact_process_hit("验收标准是什么", items))
-        self.assertIsNone(scope._exact_process_hit("说说钢筋绑扎", items))
+        self.assertFalse(hasattr(scope, "_exact_process_hit"))
+        self.assertFalse(hasattr(scope, "_ask_from_missing"))
 
 
-class TestExactLockFallback(unittest.IsolatedAsyncioTestCase):
-    """LLM 判 ambiguous 时的服务端确定性兜底（异步）。"""
+class TestLlmDecisionPassthrough(unittest.IsolatedAsyncioTestCase):
+    """🔴 2026-12-10 路线A（用户指令：不要兜底）：resolve 结果以 LLM 输出为准，
+    服务端不得覆盖——LLM 判 ambiguous 就保持 ambiguous（双保险已拆），
+    acceptance_type 留空就留空（类型默认已拆）。
+    """
 
-    async def test_lock_wins_when_llm_returns_ambiguous(self):
+    async def test_ambiguous_stays_ambiguous_without_server_lock(self):
         from types import SimpleNamespace
 
         from app.services import agent_acceptance_scope as scope
@@ -137,18 +135,68 @@ class TestExactLockFallback(unittest.IsolatedAsyncioTestCase):
             )
         finally:
             scope.agent_llm_json.llm_json = original
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertIsNone(result["selected"])
+        self.assertEqual(result["ask_user"], "请确认工序")
+
+    async def test_llm_type_passes_through_untouched(self):
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": 1, "confidence": 1.0,
+                    "acceptance_type": "检验批", "missing_fields": [],
+                    "ask_user": ""}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await scope.resolve_acceptance_scope(
+                message="记录验收工作：复合地基静载试验",
+                project=SimpleNamespace(eng_type="房建"),
+            )
+        finally:
+            scope.agent_llm_json.llm_json = original
+        sel = result.get("selected") or {}
         self.assertEqual(result["status"], "matched")
-        selected = result["selected"] or {}
-        self.assertEqual(selected.get("key_process"), "分层施工验收")
-        self.assertEqual(selected.get("kind"), "房建")
-        self.assertGreaterEqual(selected.get("confidence"), 0.99)
-        self.assertTrue(selected.get("check_points"))
+        # LLM 说检验批就是检验批，服务端不再改写为「隐蔽工程」
+        self.assertEqual(sel.get("acceptance_type"), "检验批")
+        self.assertEqual(result.get("ask_user"), "")
+
+    async def test_llm_participants_kept_without_project_default(self):
+        """参与人员留空就留空——项目默认带出已移到写入层，resolve 不再填。"""
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": 1, "confidence": 1.0,
+                    "acceptance_type": "隐蔽工程", "participants": "",
+                    "missing_fields": [], "ask_user": ""}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await scope.resolve_acceptance_scope(
+                message="记录验收工作：复合地基静载试验",
+                project=SimpleNamespace(
+                    eng_type="房建",
+                    acceptance_participants="监理 王五；施工 中铁十二局 张三、李四",
+                ),
+            )
+        finally:
+            scope.agent_llm_json.llm_json = original
+        sel = result.get("selected") or {}
+        self.assertIsNone(sel.get("participants"))
 
 
 class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
-    """🔴 2026-12-09 线上回归：识别对了但用户看不到要点/验收类型候选。"""
+    """🔴 2026-12-10 路线A（用户指令：不要兜底）：回执由模型组织，
+    工具层只透传 LLM 判断，不再拼装「面向用户的回执」服务端模板。
+    """
 
-    async def test_scope_tool_reply_carries_points_and_type_options(self):
+    async def test_scope_tool_reply_transmits_llm_output(self):
         from types import SimpleNamespace
 
         from app.services import agent_acceptance_scope as scope
@@ -156,9 +204,9 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
         from app.services.agent_tool_base import ToolContext
 
         async def fake_json(*_args, **_kwargs):
-            return {"selected_index": 0, "confidence": 1.0,
-                    "acceptance_type": "", "missing_fields": ["acceptance_type", "time"],
-                    "ask_user": "请补充验收时间与类型"}
+            return {"selected_index": 1, "confidence": 1.0,
+                    "acceptance_type": "检验批", "missing_fields": ["acceptance_target"],
+                    "ask_user": "请补充验收部位。"}
 
         original = scope.agent_llm_json.llm_json
         scope.agent_llm_json.llm_json = fake_json
@@ -171,130 +219,38 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
             scope.agent_llm_json.llm_json = original
 
         reply = result["reply"]
-        self.assertIn("面向用户的回执", reply)
         self.assertIn("验收要点", reply)
-        self.assertIn("①", reply)
-        # 🔴 验收类型按真源陈述带出，不再列候选反问
-        self.assertIn("验收类型：", reply)
-        self.assertNotIn("验收类型请选", reply)
-        self.assertIn("隐蔽工程", reply)
-        self.assertIn("验收时间：按系统当前时间自动记录。", reply)
-        self.assertNotIn("还需补充：验收时间", reply)
-        self.assertNotIn("acceptance_type、time", reply)
-        self.assertNotIn("acceptance_type", result["options"])
-        self.assertEqual(result["need_more"], [])  # 类型/时间均由系统带出，不再是缺口
+        # LLM 判断原样透传：类型=检验批、追问=验收部位
+        self.assertIn("检验批", reply)
+        self.assertIn("请补充验收部位。", reply)
+        # 服务端拼装的「面向用户回执」模板已拆，不再出现这些写死句子
+        self.assertNotIn("面向用户的回执", reply)
+        self.assertNotIn("验收时间：按系统当前时间自动记录。", reply)
+        self.assertNotIn("按项目默认配置自动填入", reply)
+        self.assertEqual(result["need_more"], ["acceptance_target"])
 
-    async def test_scope_fills_type_from_checklist_when_llm_leaves_blank(self):
-        """🔴 用户没说验收类型时，scope 必须按 xlsx 真源（隐蔽工程举牌验收表）带出，
-        不能把 acceptance_type 留在 missing_fields 里让模型反问「属于哪种验收型」。"""
+    async def test_scope_ambiguous_uses_llm_ask_user(self):
         from types import SimpleNamespace
 
         from app.services import agent_acceptance_scope as scope
+        from app.services import agent_tools_read as tr
+        from app.services.agent_tool_base import ToolContext
 
         async def fake_json(*_args, **_kwargs):
-            return {"selected_index": 1, "confidence": 1.0,
-                    "acceptance_type": "", "missing_fields": ["acceptance_type", "time"],
-                    "ask_user": "请补充验收时间与类型"}
+            return {"selected_index": None, "confidence": 0.3,
+                    "ask_user": "本次验收的是哪个工序？"}
 
         original = scope.agent_llm_json.llm_json
         scope.agent_llm_json.llm_json = fake_json
         try:
-            result = await scope.resolve_acceptance_scope(
-                message="记录验收工作：复合地基静载试验",
-                project=SimpleNamespace(eng_type="房建"),
-            )
+            result = await tr.resolve_acceptance_scope(
+                ToolContext(db=None, user=None, project=SimpleNamespace(eng_type="市政"),
+                            message="记录验收工作"),
+                {"message": "记录验收工作"})
         finally:
             scope.agent_llm_json.llm_json = original
 
-        sel = result.get("selected") or {}
-        self.assertEqual(result["status"], "matched")
-        self.assertEqual(sel.get("acceptance_type"), "隐蔽工程")
-        self.assertNotIn("acceptance_type", result.get("missing_fields") or [])
-        self.assertEqual(result.get("missing_fields"), [])
-        self.assertNotIn("验收时间", result.get("ask_user") or "")
-
-    async def test_project_scope_never_a_missing_field(self):
-        """🔴 2026-12-10：project_scope（工程范围）无表单字段、与验收部位语义重叠，
-        LLM 即使把它塞进 missing_fields 也必须被白名单拦下，绝不反问「工程范围」。"""
-        from types import SimpleNamespace
-
-        from app.services import agent_acceptance_scope as scope
-
-        async def fake_json(*_args, **_kwargs):
-            return {"selected_index": 1, "confidence": 1.0,
-                    "missing_fields": ["project_scope", "participants"],
-                    "ask_user": "请补充工程范围、参与人员。"}
-
-        original = scope.agent_llm_json.llm_json
-        scope.agent_llm_json.llm_json = fake_json
-        try:
-            result = await scope.resolve_acceptance_scope(
-                message="记录验收工作：复合地基静载试验",
-                project=SimpleNamespace(eng_type="房建"),
-            )
-        finally:
-            scope.agent_llm_json.llm_json = original
-
-        self.assertEqual(result["status"], "matched")
-        missing = result.get("missing_fields") or []
-        self.assertNotIn("project_scope", missing)
-        self.assertIn("participants", missing)  # 项目没配默认人员时仍可问
-        self.assertNotIn("工程范围", result.get("ask_user") or "")
-
-    async def test_participants_filled_from_project_default(self):
-        """🔴 2026-12-10：表单 6_10「验收单位及人员」kind=auto——项目档案配了
-        acceptance_participants 默认值时服务端带出、从缺口移除，不再反问参与人员。"""
-        from types import SimpleNamespace
-
-        from app.services import agent_acceptance_scope as scope
-
-        async def fake_json(*_args, **_kwargs):
-            return {"selected_index": 1, "confidence": 1.0,
-                    "missing_fields": ["participants", "result"],
-                    "ask_user": "请补充参与人员、验收结果。"}
-
-        original = scope.agent_llm_json.llm_json
-        scope.agent_llm_json.llm_json = fake_json
-        try:
-            result = await scope.resolve_acceptance_scope(
-                message="记录验收工作：复合地基静载试验",
-                project=SimpleNamespace(
-                    eng_type="房建",
-                    acceptance_participants="监理 王五；施工 中铁十二局 张三、李四"),
-            )
-        finally:
-            scope.agent_llm_json.llm_json = original
-
-        sel = result.get("selected") or {}
-        missing = result.get("missing_fields") or []
-        self.assertEqual(result["status"], "matched")
-        self.assertNotIn("participants", missing)
-        self.assertIn("result", missing)
-        self.assertEqual(sel.get("participants"), "监理 王五；施工 中铁十二局 张三、李四")
-        self.assertNotIn("参与人员", result.get("ask_user") or "")
-
-
-class TestAcceptanceMultilineReceipt(unittest.TestCase):
-    """🔴 2026-12-09 线上回归：模型把①②③用「；」串进同一段不分行。"""
-
-    def test_inline_numbered_is_not_multiline(self):
-        from app.services.agent_runtime_v2 import acceptance_points_are_multiline
-
-        inline = ("已核出「分层施工验收」的验收要点，请先逐项核对：① 核查分层厚度；"
-                  "② 每层压实系数合格；③ 层厚、标高记录完整。本次验收类型请选……")
-        self.assertFalse(acceptance_points_are_multiline(inline))
-
-    def test_each_number_on_own_line_is_multiline(self):
-        from app.services.agent_runtime_v2 import acceptance_points_are_multiline
-
-        multiline = ("已核出该工序的验收要点，请逐项核对：\n"
-                     "  ① 核查分层厚度；\n  ② 每层压实系数合格；\n  ③ 层厚、标高记录完整。")
-        self.assertTrue(acceptance_points_are_multiline(multiline))
-
-    def test_no_number_is_not_multiline(self):
-        from app.services.agent_runtime_v2 import acceptance_points_are_multiline
-
-        self.assertFalse(acceptance_points_are_multiline("请补充验收时间。"))
+        self.assertIn("本次验收的是哪个工序？", result["reply"])
 
 
 class TestAcceptanceAutoTime(unittest.TestCase):
@@ -316,11 +272,12 @@ class TestAcceptanceAutoTime(unittest.TestCase):
         self.assertEqual(source, "watermark")
 
     def test_other_record_types_still_require_date(self):
-        from app.services.record_fields import event_date_for_proposal
+        from app.services.record_fields import event_date_for_proposal, now_local
 
+        # e0538ef：全部工作记录时间按系统当前时间自动补齐（旁站不再返回空）
         value, source = event_date_for_proposal({"content": "旁站"}, "旁站")
-        self.assertEqual(value, "")
-        self.assertEqual(source, "agent")
+        self.assertEqual(value, now_local().date().isoformat())
+        self.assertEqual(source, "system_current")
 
     def test_prompt_forbids_asking_acceptance_time(self):
         from app.services.agent_runtime_prompt import _STATIC_SYSTEM_TEMPLATE

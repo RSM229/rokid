@@ -482,40 +482,16 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
             if len(points) > 8:
                 lines.append(f"  - ...共 {len(points)} 条（以候选清单为准）")
         missing = result.get("missing_fields") or []
-        _FIELD_LABELS = {
-            "acceptance_type": "验收类型", "acceptance_target": "验收部位",
-            "participants": "参与人员", "result": "验收结果",
-            "evidence": "证据材料", "key_process": "关键工序",
-        }
         ask_user = str(result.get("ask_user") or "").strip()
         if ask_user:
             lines.append(f"- 建议追问：{ask_user}")
-        # 🔴 2026-12-09：用户看到的必须是「要点 + 验收类型候选 + 中文缺口」的完整回执。
-        # 原工具 reply 只有字段清单，模型照抄最后一行「建议追问」就把要点和类型丢了。
-        # 这里给出可直接复述的成文回执，让模型照抄即得正确呈现（要点来自清单真源，非编造）。
-        # 字段名一律中文化，避免模型照抄时把 acceptance_type/time 念给用户。
-        user_lines = ["已核出该工序的验收要点，请逐项核对："]
-        for point in points[:8]:
-            user_lines.append(f"  {point}")
-        atype = str(selected.get("acceptance_type") or "").strip()
-        # 🔴 2026-12-09：验收要点表即「隐蔽工程实施举牌验收内容」，
-        # 命中即按真源带出验收类型，陈述告知而非列候选反问。
-        if atype:
-            user_lines.append(f"验收类型：{atype}（举牌验收）。")
-        # 🔴 验收时间按系统当前时间自动记录，不写具体值、也不当缺口追问。
-        user_lines.append("验收时间：按系统当前时间自动记录。")
-        # 2026-12-10：参与人员项目默认已带出时陈述告知，不当缺口。
-        if str(selected.get("participants") or "").strip() and "participants" not in missing:
-            user_lines.append("验收单位及人员：按项目默认配置自动填入。")
-        gaps = [_FIELD_LABELS.get(str(x), str(x)) for x in missing
-                if str(x) not in ("acceptance_type", "time")]
-        if gaps:
-            user_lines.append("还需补充：" + "、".join(gaps) + "。")
-        lines.append("- 面向用户的回执（照此复述，不要只列字段名）：")
-        lines.extend("  " + line for line in user_lines)
+        # 2026-12-10 路线A（用户指令：不要兜底，判断交给大模型）：
+        # 不再在服务端拼装「面向用户的回执」模板。识别结论、验收类型、
+        # 缺口追问全部来自上面 resolve 的 LLM 输出；呈现方式由主循环
+        # prompt 规则指引模型自行组织（要点逐条分行、已带出字段不反问）。
         return _ok(
             "\n".join(lines), data=result, evidence=result.get("evidence") or [],
-            need_more=[x for x in missing if x != "time"], options={},
+            need_more=missing, options={},
         )
     if status == "ambiguous":
         return _ok(str(result.get("ask_user") or "请确认关键工序。"), ok=False, need_more=["key_process_confirmation"], data=result, evidence=[])

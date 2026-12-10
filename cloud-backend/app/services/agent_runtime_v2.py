@@ -87,63 +87,6 @@ MODEL_QUEUE_TIMEOUT_S = float(settings.agent_model_queue_timeout_s)
 
 # 只读/提案工具集合由 ToolSpec 元数据派生，避免在 runtime 里重复维护工具名清单。
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def acceptance_points_are_multiline(reply: str) -> bool:
-    """回执里的①②③验收要点是否各自独占一行。
-
-    🔴 2026-12-09：模型常把①②③用「；」串进同一段，虽含①但用户看到一整坨。
-    只有至少 2 条编号各自起新行才算分行呈现；否则由服务端确定性回执接管。
-    """
-    text = str(reply or "")
-    numbered = re.findall(r"[①②③④⑤⑥⑦⑧⑨⑩]", text)
-    if not numbered:
-        return False
-    standalone = sum(1 for ln in text.splitlines()
-                     if re.match(r"^\s*[①②③④⑤⑥⑦⑧⑨⑩]", ln))
-    return standalone >= min(2, len(numbered))
-
-
 async def run(
     db: AsyncSession,
     *,
@@ -415,10 +358,6 @@ async def run(
     tool_calls_total = 0
     citations_acc: list[dict[str, Any]] = []
     ledger = EvidenceLedger()
-    # 🔴 2026-12-09：验收要点确定性回执兜底。模型常只照抄工具结果最后一行
-    # （字段清单），把①②③要点和验收类型候选丢了；这里由服务端记住本轮
-    # 命中的要点，收尾时若用户回执未出现要点则自动前置，不依赖模型配合。
-    acceptance_receipt: str = ""
     signatures: set[str] = set()
     step = 0
     aggressive_pruned = False
@@ -762,36 +701,10 @@ async def run(
                 for cite in result.get("citations") or []:
                     if isinstance(cite, dict) and cite not in citations_acc:
                         citations_acc.append(cite)
-                # 验收命中时记录可直接呈现的要点回执（只认工具真源，不自行编造）
-                if tool_name == "resolve_acceptance_scope" and not acceptance_receipt:
-                    data = result.get("data") or {}
-                    sel = data.get("selected") or {}
-                    pts = sel.get("check_points") or []
-                    if data.get("status") == "matched" and pts:
-                        lines = ["已核出该工序的验收要点，请逐项核对："]
-                        lines.extend(f"  {p}" for p in pts[:8])
-                        atype = str(sel.get("acceptance_type") or "").strip()
-                        if atype:
-                            lines.append(f"验收类型：{atype}（举牌验收）。")
-                        # 🔴 验收时间按系统当前时间自动记录，不追问、不泄露具体值。
-                        lines.append("验收时间：按系统当前时间自动记录。")
-                        # 2026-12-10：参与人员项目默认已带出时陈述告知，不当缺口。
-                        if str(sel.get("participants") or "").strip() and \
-                                "participants" not in (data.get("missing_fields") or []):
-                            lines.append("验收单位及人员：按项目默认配置自动填入。")
-                        # 中文缺口一并拼入，确保整体接管时不丢模型的追问信息
-                        # （project_scope 工程范围已从缺口词表删除：无表单字段、
-                        # 与验收部位语义重叠，问了等于部位问两遍）
-                        _gap_labels = {
-                            "acceptance_target": "验收部位",
-                            "participants": "参与人员", "result": "验收结果",
-                            "evidence": "证据材料",
-                        }
-                        _gaps = [_gap_labels.get(str(x), str(x)) for x in
-                                 (data.get("missing_fields") or []) if str(x) in _gap_labels]
-                        if _gaps:
-                            lines.append("还需补充：" + "、".join(_gaps) + "。")
-                        acceptance_receipt = "\n".join(lines)
+                # 2026-12-10 路线A（用户指令：不要兜底，判断交给大模型）：
+                # 验收要点的呈现交给模型自己的 final reply——prompt 已要求
+                # 要点逐条分行、类型/时间/人员按口径陈述。服务端不再构造
+                # 确定性回执、也不再替换/前置模型回复。
                 ledger.add_result(tool_name, result)
                 messages.append({
                     "role": "tool",
@@ -886,20 +799,6 @@ async def run(
                     extra_reply = str(extra.get("reply") or "").strip()
                     if extra_reply and extra_reply not in str(terminal.get("reply") or ""):
                         terminal["reply"] = f"{str(terminal.get('reply') or '').strip()}\n{extra_reply}".strip()
-                # 🔴 验收要点兜底：命中验收清单后，服务端确定性呈现真源要点。
-                # 2026-12-09 二次修正：原条件只查「回复里有没有①」，模型把①②③
-                # 用「；」串进同一段也含①，绕过了兜底 → 用户看到一整坨不分行。
-                # 现在按「①②③是否各自独占一行」判定；未分行就用服务端分行回执
-                # 替换模型那段串行文本，分行了才保留模型回执。
-                final_reply = str(terminal.get("reply") or "").strip()
-                if acceptance_receipt and final_reply:
-                    has_numbered = bool(re.search(r"[①②③④⑤⑥⑦⑧⑨⑩]", final_reply))
-                    if has_numbered and not acceptance_points_are_multiline(final_reply):
-                        # 模型把要点串在同一段（①②挤一行）→ 服务端分行回执整体接管
-                        terminal["reply"] = acceptance_receipt
-                    elif not has_numbered:
-                        # 模型完全没带要点 → 前置真源要点
-                        terminal["reply"] = acceptance_receipt + "\n\n" + final_reply
                 if citations_acc:
                     terminal["citations"] = citations_acc
                 terminal["evidence"] = ledger.items
@@ -943,11 +842,4 @@ async def run(
             turn=turn, reply=f"这次没处理完：{type(exc).__name__}。可以再发一次，或换个说法。",
             cards=[], actions=[], model=model or "",
         )
-
-
-
-
-
-
-
 

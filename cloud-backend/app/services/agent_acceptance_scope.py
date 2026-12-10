@@ -1,65 +1,13 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from app.services import acceptance_checklists, acceptance_hierarchy, agent_llm_json
 from app.services.acceptance_hybrid import hybrid_search
-from app.services.acceptance_type import infer_acceptance_type
 
 
 def _clean(text: Any, limit: int = 4000) -> str:
     return str(text or "").strip()[:limit]
-
-
-# 命中清单后的缺口一律由服务端按真源重写，避免 LLM 把「验收时间/验收类型」
-# 这类系统已带出的字段写进 ask_user 让模型照抄反问。
-# 🔴 2026-12-10：project_scope（工程范围）从缺口词表删除——表单字段清单
-# （record_field_spec.FORMS）里没有这个字段，语义与 acceptance_target（验收
-# 部位）重叠，问了等于把部位问两遍，落库也只能并进 section/content。
-# participants 保留为缺口，但项目档案配了默认「验收单位及人员」
-# （acceptance_participants）时由 resolve 侧自动带出、不再反问。
-_ASK_LABELS = {
-    "acceptance_target": "验收部位", "participants": "参与人员",
-    "result": "验收结果", "evidence": "证据材料",
-    "key_process": "关键工序",
-}
-
-
-def _ask_from_missing(missing_fields: list[str]) -> str:
-    labels = [_ASK_LABELS.get(str(x), str(x)) for x in missing_fields]
-    return ("请补充" + "、".join(labels) + "。") if labels else ""
-
-
-# 归一化：只留实义字符，用于「用户原话里的工序名」与清单条目的精确比对。
-_STRIP_RE = re.compile("[" + r"\s，。、；：:（）()\[\]【】“”‘’\"'—_·/" + r"\\" + r"\-" + "]+")
-
-
-def _exact_process_hit(query: str, items: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """用户原话里完整出现清单工序名时锁定该候选（真源精确证据）。
-
-    🔴 2026-12-09：项目工程类型（市政/房建）只是**检索偏好**，不能推翻用户
-    明确说出的工序名。市政项目说「分层施工验收」，应命中房建清单第 2 条，
-    而不是被 ``prefer_kind=市政`` 挤到「地基处理」或判成 ambiguous。
-    清单工序名来自 xlsx 真源，此处是数据驱动的精确匹配，不是硬编码词表。
-
-    只在最长命中唯一时锁定，避免多个工序名互相包含时误判。
-    """
-    q = _STRIP_RE.sub("", str(query or ""))
-    if not q:
-        return None
-    hits: list[tuple[int, dict[str, Any]]] = []
-    for item in items:
-        proc = _STRIP_RE.sub("", str(item.get("key_process") or ""))
-        if not proc:
-            continue
-        if proc in q or (len(q) >= 2 and q in proc and len(proc) - len(q) <= 2):
-            hits.append((len(proc), item))
-    if not hits:
-        return None
-    longest = max(n for n, _ in hits)
-    exact = [item for n, item in hits if n == longest]
-    return exact[0] if len(exact) == 1 else None
 
 
 def search_acceptance_items(
@@ -131,34 +79,23 @@ async def resolve_acceptance_scope(
             "evidence": [],
         }
 
-    # 🔴 精确工序名优先于项目类型偏好：用户原话里完整出现某条工序名时，
-    # 该条目即为唯一证据，项目类型不得把它判成 ambiguous 或改选别的工序。
-    locked = _exact_process_hit(query, items)
-    if locked is not None:
-        locked_note = (
-            f"\n5) 【硬约束】用户原话里完整出现了清单里的工序名"
-            f"「{locked.get('key_process')}」（清单第 {locked.get('no')} 条，{locked.get('kind')}）。"
-            f"这是确定性证据：项目工程类型只是检索偏好，不得据此改选其他工序或判 ambiguous。"
-            f"selected_index 必须指向该条（索引 "
-            f"{next((i for i, it in enumerate(items, 1) if it is locked), 1)}）。\n"
-        )
-    else:
-        locked_note = ""
-
+    # 🔴 2026-12-10 路线A（用户指令：不要兜底，判断交给大模型）：
+    # 不做服务端精确锁定/双保险。用户原话工序名优先于项目工程类型，
+    # 该规则写在 prompt 规则 4 里由模型执行，服务端不覆盖模型判断。
     prompt = (
         "你是工程监理助手。任务：根据用户描述/现场观察，从候选验收条目中判断本次关键工序与验收范围。"
         "必须遵守：\n"
         "1) 只能依据给定候选条目和用户/材料中的信息判断，不能编造候选之外的工序、验收要点或规范结论。\n"
         "2) 没有水印时，不要臆测水印字段；缺失信息通过 missing_fields 和 ask_user 明确指出。\n"
         "3) 若信息不足以唯一确定，selected_index=null，并给出 ask_user（一次只问最关键的1-3个问题，优先给候选选项）。\n"
-        "4) 只输出 JSON 对象。\n"
-        + locked_note
-        + (
-            "用户在记录验收工作时说的工序名（如「分层施工验收」）就是清单条目名，"
-            "即使与项目工程类型不同也必须照该条输出要点。\n"
-            if locked is not None else ""
-        )
-        + "\n"
+        "4) 用户原话里说出的工序名是第一优先级证据：项目工程类型只是检索偏好，"
+        "与用户原话冲突时必须按用户原话选条目，不得据此改选其他工序或判 ambiguous。\n"
+        "5) 以下字段不属于用户缺口，一律不写进 missing_fields、不在 ask_user 里追问：\n"
+        "   - 验收时间：系统按当前时间自动记录。\n"
+        "   - 验收类型：验收要点表本身即「隐蔽工程实施举牌验收内容」，"
+        "命中清单工序时 acceptance_type 填「隐蔽工程」。\n"
+        "   - 参与人员：材料没写就留空（后续环节按项目默认配置带出）。\n"
+        "6) 只输出 JSON 对象。\n"
         "JSON字段："
         "selected_index(1-based整数或null), "
         "confidence(0到1数字), "
@@ -167,7 +104,7 @@ async def resolve_acceptance_scope(
         "acceptance_type(\"隐蔽工程\"|\"检验批\"|\"进场验收\"|\"分项工程验收\"|\"分部工程验收\"|\"单位工程验收\"|\"竣工验收\"|\"预验收\"|\"\"), "
         "acceptance_target(字符串), "
         "participants(字符串,本次验收实际到场人员；材料没写就留空), "
-        "missing_fields(字符串数组，只能包含:key_process,acceptance_target,acceptance_type,participants,time,result,evidence), "
+        "missing_fields(字符串数组，只能包含:key_process,acceptance_target,result,evidence), "
         "ask_user(字符串), "
         "user_confirmed_fields(对象,可选)。\n\n"
         f"用户描述：{_clean(message, 1200)}\n"
@@ -178,13 +115,7 @@ async def resolve_acceptance_scope(
     decision = await agent_llm_json.llm_json(prompt, system="只输出JSON对象。不要编造候选外信息。", temperature=0.1) or {}
 
     selected_item = _pick_selected_item(decision.get("selected_index"), items)
-    # 🔴 双保险：LLM 若仍无视硬约束判 ambiguous，服务端确定性锁定精确命中，
-    # 保证「用户原话点名工序名」时验收要点链路绝不因模型判断漂移而断。
-    if selected_item is None and locked is not None:
-        selected_item = locked
     confidence = _float(decision.get("confidence"), 0.0)
-    if selected_item is locked:
-        confidence = max(confidence, 0.99)
     missing_fields = _normalize_missing(decision.get("missing_fields"))
     ask_user = _clean(decision.get("ask_user"), 300)
     reason = _clean(decision.get("reason"), 300)
@@ -194,26 +125,6 @@ async def resolve_acceptance_scope(
 
     selected = None
     if selected_item:
-        # 🔴 2026-12-09：验收要点表本身就是「隐蔽工程实施举牌验收内容」，
-        # 命中清单工序即按真源带出验收类型，不再把它当缺口反问用户。
-        # 与写入链路 agent_tools 同源用 infer_acceptance_type（分部+工序），
-        # 推断不出时按表名默认「隐蔽工程」（举牌验收），不臆造候选之外的类型。
-        if not acceptance_type:
-            _atype_src = " ".join(str(x or "") for x in (
-                selected_item.get("division"), selected_item.get("key_process")))
-            acceptance_type = infer_acceptance_type(_atype_src) or "隐蔽工程"
-        # 🔴 2026-12-09：验收类型按 xlsx 真源带出；验收时间按系统当前时间
-        # 自动记录，两者都不属于用户缺口，不能进 ask_user 让模型反问。
-        # 🔴 2026-12-10：参与人员同理——表单字段 6_10「验收单位及人员」
-        # 标 kind=auto，项目档案配了默认值（acceptance_participants）就
-        # 服务端带出，不再当缺口反问；项目没配或为空才保留为缺口。
-        missing_fields = [x for x in missing_fields
-                          if x not in ("acceptance_type", "time")]
-        default_participants = str(
-            getattr(project, "acceptance_participants", "") or "").strip()
-        if default_participants:
-            missing_fields = [x for x in missing_fields if x != "participants"]
-        ask_user = _ask_from_missing(missing_fields)
         selected = {
             "kind": selected_item.get("kind"),
             "division": selected_item.get("division"),
@@ -221,9 +132,7 @@ async def resolve_acceptance_scope(
             "key_process": key_process or selected_item.get("key_process"),
             "acceptance_type": acceptance_type,
             "acceptance_target": acceptance_target,
-            "participants": (
-                _clean(decision.get("participants"), 120) or default_participants
-                or None),
+            "participants": _clean(decision.get("participants"), 120) or None,
             "check_points": selected_item.get("check_points") or [],
             "check_points_text": selected_item.get("check_points_text") or "",
             "confidence": round(max(0.0, min(1.0, confidence)), 2),
@@ -283,9 +192,10 @@ def _compact_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _normalize_missing(value: Any) -> list[str]:
+    # 与 resolve prompt 规则 5 同源：验收类型/时间/参与人员由系统或后续
+    # 环节带出，不属于用户缺口；LLM 即使输出也会在此被过滤为无效字段。
     allowed = {
-        "key_process", "acceptance_target", "acceptance_type",
-        "time", "participants", "result", "evidence",
+        "key_process", "acceptance_target", "result", "evidence",
     }
     if not isinstance(value, list):
         return []
