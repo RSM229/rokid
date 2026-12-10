@@ -340,8 +340,19 @@ def build_field_sections(
                 # 用户字段清单里验收记录没有「工作内容」这一栏：水印识别出的
                 # 工序名（原截图被塞进「工作内容」）应搬到本栏，和部位合并，
                 # 不再另起一个清单外的栏目。
+                # 🔴 2026-12-10 修正：work_content 是「部位+隐蔽验收：①②③…」
+                # 整段口语时（部位已含在开头），剩余部分是验收内容/结论而非
+                # 工序名——此时不合并，否则整段话污染部位栏。
+                # 判定：section 已是 work_content 前缀（或互换包含）＝部位已带出，
+                # work_content 属内容，交给验收内容栏。
                 process = _lookup(("work_content",), detail, cj, prov)
-                if process and process not in value:
+                _sec = str(value or "").strip()
+                _proc = str(process or "").strip()
+                _overlap = bool(
+                    _proc and _sec
+                    and (_proc.startswith(_sec) or _sec.startswith(_proc))
+                )
+                if process and process not in value and not _overlap:
                     value = " · ".join(p for p in (value, process) if p)
             if (str(field.get("canonical") or "") == "acceptance_content"
                     and not _text(detail.get("acceptance_content"))

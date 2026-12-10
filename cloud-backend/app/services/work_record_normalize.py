@@ -81,4 +81,16 @@ def normalize_section_location(args: dict, content: str) -> tuple[str, str, str]
         if content:
             args["work_content"] = content
             args["content"] = content
+    # 🔴 2026-12-10：口语整段「部位+隐蔽验收：1.2.3.4.…」且 section 缺失时，
+    # 把首个「验收：」前的部位短语拆给 section，避免渲染层把整段当工序名
+    # 合并进部位栏（同日 work_record_field_view 的 overlap 判定为配套防线）。
+    if not section and content:
+        for _sep in ("隐蔽验收：", "隐蔽验收:", "验收：", "验收:"):
+            pos = content.find(_sep)
+            if pos > 0:
+                head = content[:pos].strip(" ，,、;；")
+                if head and len(head) <= 60:
+                    section = head
+                    args["section"] = section
+                break
     return section, location, content

@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Awaitable, Callable
 
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -245,7 +246,28 @@ async def claim_run(
             updated_at=datetime.now(),
         )
         db.add(row)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # 🔴 2026-12-10：progress 并发先插了同一 request_id 的 trace 行
+            # （三副本下 chat 与 progress/batch 分到不同副本，Redis 锁也挡不住
+            # 跨副本 INSERT-SELECT 竞态）。撞唯一索引 1062 ≠ 业务冲突——
+            # 回滚后重查，按已存在行处理，绝不 500。
+            await db.rollback()
+            existing = (await db.execute(select(AgentRequestTrace).where(
+                AgentRequestTrace.request_id == rid,
+                AgentRequestTrace.user_id == uid,
+            ))).scalars().first()
+            if existing is None:
+                raise
+            if existing.project_id != project_id:
+                return ClaimOutcome("conflict", existing, "scope")
+            status = str(existing.status or "")
+            if status == "running":
+                return ClaimOutcome("conflict", existing, "running")
+            if status in {"completed", "waiting"}:
+                return ClaimOutcome("replay", existing, status)
+            return ClaimOutcome("conflict", existing, status or "failed")
         await db.refresh(row)
         return ClaimOutcome("claimed", row, "claimed")
     finally:

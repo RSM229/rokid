@@ -126,6 +126,100 @@ class AgentRunStateTests(unittest.IsolatedAsyncioTestCase):
         kinds = sorted(item.kind for item in outcomes)
         self.assertEqual(kinds, ["claimed", "conflict"])
 
+    async def test_duplicate_insert_after_progress_race_returns_conflict_not_500(self):
+        """🔴 2026-12-10：三副本下 progress 先插了同一 request_id 的 trace 行，
+        claim 的 INSERT 撞唯一索引 1062 时必须按已存在行处理（conflict），
+        绝不向上抛 IntegrityError 导致 chat 500。
+        序列：SELECT miss → INSERT → commit 撞 1062 → rollback → 重查命中
+        running 行（progress 已提交）→ conflict。"""
+        from sqlalchemy import delete
+        from sqlalchemy.exc import IntegrityError
+        rid = "agent-chat-race-1"
+        calls = {"commit_n": 0}
+
+        class _FakeDB:
+            def __init__(self, real, factory):
+                self._real = real
+                self._factory = factory
+            def add(self, obj):
+                return self._real.add(obj)
+            async def execute(self, *a, **k):
+                return await self._real.execute(*a, **k)
+            async def commit(self):
+                calls["commit_n"] += 1
+                if calls["commit_n"] == 1:
+                    await self._real.rollback()
+                    # 竞态对手方：progress 副本此刻提交了同一 request_id 行
+                    async with self._factory() as db2:
+                        db2.add(AgentRequestTrace(
+                            request_id=rid, user_id=11, project_id=None,
+                            conversation_id="wx-race", status="running",
+                            endpoint="/api/agent/runtime/chat",
+                            started_at=datetime.now(), updated_at=datetime.now(),
+                        ))
+                        await db2.commit()
+                    raise IntegrityError(
+                        "dup", None, Exception("(1062, 'Duplicate entry')"))
+                await self._real.commit()
+            async def rollback(self):
+                await self._real.rollback()
+            def get_bind(self):
+                return self._real.get_bind()
+
+        async with self.session_factory() as db0:
+            await db0.execute(
+                delete(AgentRequestTrace).where(AgentRequestTrace.request_id == rid))
+            await db0.commit()
+
+        async with self.session_factory() as real_db:
+            fake = _FakeDB(real_db, self.session_factory)
+            outcome = await agent_run_state.claim_run(
+                fake, user_id=11, project_id=None, conversation_id="wx-race",
+                request_id=rid,
+            )
+        self.assertEqual(outcome.kind, "conflict")
+        self.assertEqual(outcome.reason, "running")
+        self.assertEqual(outcome.trace.request_id, rid)
+
+    async def test_duplicate_insert_recheck_miss_reraises_integrity(self):
+        """撞 1062 且重查仍无行（极端：行又被删）→ 原样重抛 IntegrityError，不吞。"""
+        from sqlalchemy import delete
+        from sqlalchemy.exc import IntegrityError
+        rid = "agent-chat-race-ghost"
+        calls = {"commit_n": 0}
+
+        class _FakeDB:
+            def __init__(self, real):
+                self._real = real
+            def add(self, obj):
+                return self._real.add(obj)
+            async def execute(self, *a, **k):
+                return await self._real.execute(*a, **k)
+            async def commit(self):
+                calls["commit_n"] += 1
+                if calls["commit_n"] == 1:
+                    await self._real.rollback()
+                    raise IntegrityError(
+                        "dup", None, Exception("(1062, 'Duplicate entry')"))
+                await self._real.commit()
+            async def rollback(self):
+                await self._real.rollback()
+            def get_bind(self):
+                return self._real.get_bind()
+
+        async with self.session_factory() as db0:
+            await db0.execute(
+                delete(AgentRequestTrace).where(AgentRequestTrace.request_id == rid))
+            await db0.commit()
+
+        with self.assertRaises(IntegrityError):
+            async with self.session_factory() as real_db:
+                fake = _FakeDB(real_db)
+                await agent_run_state.claim_run(
+                    fake, user_id=11, project_id=None, conversation_id="wx-ghost",
+                    request_id=rid,
+                )
+
     async def test_active_run_returns_running_and_marks_stale(self):
         running_id = await self._insert(
             request_id="req-active", user_id=11, project_id=None,
