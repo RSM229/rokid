@@ -213,6 +213,66 @@ class TestAcceptancePresentation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.get("missing_fields"), [])
         self.assertNotIn("验收时间", result.get("ask_user") or "")
 
+    async def test_project_scope_never_a_missing_field(self):
+        """🔴 2026-12-10：project_scope（工程范围）无表单字段、与验收部位语义重叠，
+        LLM 即使把它塞进 missing_fields 也必须被白名单拦下，绝不反问「工程范围」。"""
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": 1, "confidence": 1.0,
+                    "missing_fields": ["project_scope", "participants"],
+                    "ask_user": "请补充工程范围、参与人员。"}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await scope.resolve_acceptance_scope(
+                message="记录验收工作：复合地基静载试验",
+                project=SimpleNamespace(eng_type="房建"),
+            )
+        finally:
+            scope.agent_llm_json.llm_json = original
+
+        self.assertEqual(result["status"], "matched")
+        missing = result.get("missing_fields") or []
+        self.assertNotIn("project_scope", missing)
+        self.assertIn("participants", missing)  # 项目没配默认人员时仍可问
+        self.assertNotIn("工程范围", result.get("ask_user") or "")
+
+    async def test_participants_filled_from_project_default(self):
+        """🔴 2026-12-10：表单 6_10「验收单位及人员」kind=auto——项目档案配了
+        acceptance_participants 默认值时服务端带出、从缺口移除，不再反问参与人员。"""
+        from types import SimpleNamespace
+
+        from app.services import agent_acceptance_scope as scope
+
+        async def fake_json(*_args, **_kwargs):
+            return {"selected_index": 1, "confidence": 1.0,
+                    "missing_fields": ["participants", "result"],
+                    "ask_user": "请补充参与人员、验收结果。"}
+
+        original = scope.agent_llm_json.llm_json
+        scope.agent_llm_json.llm_json = fake_json
+        try:
+            result = await scope.resolve_acceptance_scope(
+                message="记录验收工作：复合地基静载试验",
+                project=SimpleNamespace(
+                    eng_type="房建",
+                    acceptance_participants="监理 王五；施工 中铁十二局 张三、李四"),
+            )
+        finally:
+            scope.agent_llm_json.llm_json = original
+
+        sel = result.get("selected") or {}
+        missing = result.get("missing_fields") or []
+        self.assertEqual(result["status"], "matched")
+        self.assertNotIn("participants", missing)
+        self.assertIn("result", missing)
+        self.assertEqual(sel.get("participants"), "监理 王五；施工 中铁十二局 张三、李四")
+        self.assertNotIn("参与人员", result.get("ask_user") or "")
+
 
 class TestAcceptanceMultilineReceipt(unittest.TestCase):
     """🔴 2026-12-09 线上回归：模型把①②③用「；」串进同一段不分行。"""

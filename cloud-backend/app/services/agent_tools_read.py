@@ -485,7 +485,7 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
         _FIELD_LABELS = {
             "acceptance_type": "验收类型", "acceptance_target": "验收部位",
             "participants": "参与人员", "result": "验收结果",
-            "evidence": "证据材料", "key_process": "关键工序", "project_scope": "工程范围",
+            "evidence": "证据材料", "key_process": "关键工序",
         }
         ask_user = str(result.get("ask_user") or "").strip()
         if ask_user:
@@ -504,6 +504,9 @@ async def resolve_acceptance_scope(ctx: ToolContext, args: dict) -> dict:
             user_lines.append(f"验收类型：{atype}（举牌验收）。")
         # 🔴 验收时间按系统当前时间自动记录，不写具体值、也不当缺口追问。
         user_lines.append("验收时间：按系统当前时间自动记录。")
+        # 2026-12-10：参与人员项目默认已带出时陈述告知，不当缺口。
+        if str(selected.get("participants") or "").strip() and "participants" not in missing:
+            user_lines.append("验收单位及人员：按项目默认配置自动填入。")
         gaps = [_FIELD_LABELS.get(str(x), str(x)) for x in missing
                 if str(x) not in ("acceptance_type", "time")]
         if gaps:

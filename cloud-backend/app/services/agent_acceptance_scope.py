@@ -14,10 +14,15 @@ def _clean(text: Any, limit: int = 4000) -> str:
 
 # 命中清单后的缺口一律由服务端按真源重写，避免 LLM 把「验收时间/验收类型」
 # 这类系统已带出的字段写进 ask_user 让模型照抄反问。
+# 🔴 2026-12-10：project_scope（工程范围）从缺口词表删除——表单字段清单
+# （record_field_spec.FORMS）里没有这个字段，语义与 acceptance_target（验收
+# 部位）重叠，问了等于把部位问两遍，落库也只能并进 section/content。
+# participants 保留为缺口，但项目档案配了默认「验收单位及人员」
+# （acceptance_participants）时由 resolve 侧自动带出、不再反问。
 _ASK_LABELS = {
     "acceptance_target": "验收部位", "participants": "参与人员",
     "result": "验收结果", "evidence": "证据材料",
-    "key_process": "关键工序", "project_scope": "工程范围",
+    "key_process": "关键工序",
 }
 
 
@@ -161,7 +166,8 @@ async def resolve_acceptance_scope(
         "key_process(字符串), "
         "acceptance_type(\"隐蔽工程\"|\"检验批\"|\"进场验收\"|\"分项工程验收\"|\"分部工程验收\"|\"单位工程验收\"|\"竣工验收\"|\"预验收\"|\"\"), "
         "acceptance_target(字符串), "
-        "missing_fields(字符串数组，只能包含:key_process,acceptance_target,acceptance_type,project_scope,time,participants,result,evidence), "
+        "participants(字符串,本次验收实际到场人员；材料没写就留空), "
+        "missing_fields(字符串数组，只能包含:key_process,acceptance_target,acceptance_type,participants,time,result,evidence), "
         "ask_user(字符串), "
         "user_confirmed_fields(对象,可选)。\n\n"
         f"用户描述：{_clean(message, 1200)}\n"
@@ -198,8 +204,15 @@ async def resolve_acceptance_scope(
             acceptance_type = infer_acceptance_type(_atype_src) or "隐蔽工程"
         # 🔴 2026-12-09：验收类型按 xlsx 真源带出；验收时间按系统当前时间
         # 自动记录，两者都不属于用户缺口，不能进 ask_user 让模型反问。
+        # 🔴 2026-12-10：参与人员同理——表单字段 6_10「验收单位及人员」
+        # 标 kind=auto，项目档案配了默认值（acceptance_participants）就
+        # 服务端带出，不再当缺口反问；项目没配或为空才保留为缺口。
         missing_fields = [x for x in missing_fields
                           if x not in ("acceptance_type", "time")]
+        default_participants = str(
+            getattr(project, "acceptance_participants", "") or "").strip()
+        if default_participants:
+            missing_fields = [x for x in missing_fields if x != "participants"]
         ask_user = _ask_from_missing(missing_fields)
         selected = {
             "kind": selected_item.get("kind"),
@@ -208,6 +221,9 @@ async def resolve_acceptance_scope(
             "key_process": key_process or selected_item.get("key_process"),
             "acceptance_type": acceptance_type,
             "acceptance_target": acceptance_target,
+            "participants": (
+                _clean(decision.get("participants"), 120) or default_participants
+                or None),
             "check_points": selected_item.get("check_points") or [],
             "check_points_text": selected_item.get("check_points_text") or "",
             "confidence": round(max(0.0, min(1.0, confidence)), 2),
@@ -269,7 +285,7 @@ def _compact_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _normalize_missing(value: Any) -> list[str]:
     allowed = {
         "key_process", "acceptance_target", "acceptance_type",
-        "project_scope", "time", "participants", "result", "evidence",
+        "time", "participants", "result", "evidence",
     }
     if not isinstance(value, list):
         return []

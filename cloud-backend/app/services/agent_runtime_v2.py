@@ -775,11 +775,17 @@ async def run(
                             lines.append(f"验收类型：{atype}（举牌验收）。")
                         # 🔴 验收时间按系统当前时间自动记录，不追问、不泄露具体值。
                         lines.append("验收时间：按系统当前时间自动记录。")
+                        # 2026-12-10：参与人员项目默认已带出时陈述告知，不当缺口。
+                        if str(sel.get("participants") or "").strip() and \
+                                "participants" not in (data.get("missing_fields") or []):
+                            lines.append("验收单位及人员：按项目默认配置自动填入。")
                         # 中文缺口一并拼入，确保整体接管时不丢模型的追问信息
+                        # （project_scope 工程范围已从缺口词表删除：无表单字段、
+                        # 与验收部位语义重叠，问了等于部位问两遍）
                         _gap_labels = {
                             "acceptance_target": "验收部位",
                             "participants": "参与人员", "result": "验收结果",
-                            "evidence": "证据材料", "project_scope": "工程范围",
+                            "evidence": "证据材料",
                         }
                         _gaps = [_gap_labels.get(str(x), str(x)) for x in
                                  (data.get("missing_fields") or []) if str(x) in _gap_labels]
