@@ -115,8 +115,8 @@ def review_issues(plan: dict[str, Any]) -> list[str]:
         if event.get("import_simple"):
             # 文档导入的历史记录先按草稿归档基础字段，不强制省统表必填栏；
             # 生成正式表单时再按表式补齐，避免一次导入被几十个栏位卡死。
-            if not str(event.get("date") or "").strip():
-                issues.append(f"事项 {i} 缺少日期，请补充后再生成")
+            # 🔴 2026-12-10：日期不再要求补充——执行层缺日期时按系统当前
+            # 时间自动记录（event_date_for_proposal），不卡生成。
             continue
         resolved = agent_form_requirements.resolve_event_form(plan, event)
         selected_forms = [str(item) for item in (event.get("forms") or []) if str(item)]

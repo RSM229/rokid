@@ -472,7 +472,9 @@ def build_item_plan(
                 "requires_confirmation": False, "issues": [],
                 "grouping_fields": list(IDENTITY_FIELDS), "write_allowed": False,
             }
-        missing = [field for field in ("record_date", "location", "section") if not _usable(fact_map.get(field))]
+        # 🔴 2026-12-10 记录日期由系统当前时间自动补齐，不再作为缺口追问；
+        # 位置与部位仍需用户/证据确认。
+        missing = [field for field in ("location", "section") if not _usable(fact_map.get(field))]
         fields = _field_views({}, fact_map, system_fields=system_map)
         _add_context_fields(fields, fact_map, system_map)
         _add_form_ask_fields(fields, facts, record_type, turn=turn)
@@ -561,7 +563,8 @@ def build_item_plan(
 
         _group_type = _text(group.get("record_type"))
         _add_form_ask_fields(fields, facts, _group_type or record_type, turn=turn)
-        missing = [field for field in ("record_date", "location", "section") if field not in fields]
+        # 2026-12-10：record_date 由系统补齐，不进缺口；只看 location/section。
+        missing = [field for field in ("location", "section") if field not in fields]
         issues = []
         for field, value in fields.items():
             if not isinstance(value, dict) or value.get("status") != "conflict":
@@ -603,8 +606,8 @@ def build_item_plan(
             "fields": fields,
             "evidence_indexes": unassigned,
             "notes": [],
-            "missing_fields": [field for field in ("record_date", "location", "section") if not _usable(fact_map.get(field))],
-            "issues": ["资料中未提取到可用于分组的日期、项目、地点或部位"],
+            "missing_fields": [field for field in ("location", "section") if not _usable(fact_map.get(field))],
+            "issues": ["资料中未提取到可用于分组的项目、地点或部位"],
             "confidence": 0.35,
             "status": "needs_identity",
         })

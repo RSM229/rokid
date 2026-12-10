@@ -472,6 +472,11 @@ def resolve_event_form(
                 invalid_fields.append({"canonical": canonical, "label": row["label"], "message": problem})
             else:
                 row["value"] = value
+        # 🔴 2026-12-10 记录日期由系统当前时间自动补齐（用户口径：所有工作
+        #    记录的时间都不再追问）。日期类栏位没值时不算 missing——执行层
+        #    event_date_for_proposal / business_date 会带 system_current。
+        if control == "date" and not _usable(value) and canonical in {"date", "record_date"}:
+            row["missing"] = False
         rows.append(row)
         if row["missing"]:
             missing.append(canonical)

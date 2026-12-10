@@ -193,6 +193,10 @@ _INTERNAL_ACTION_SPECS: dict[str, tuple[str, str]] = {
     "knowledge_read": ("读取资料全文", "read"),
     "knowledge_search": ("检索员工资料", "read"),
     "process_path": ("查询流程路径", "read"),
+    # 🔴 2026-12-10 补登：550ab6d 路线A新增两工具时漏登记，
+    # test_every_executable_tool_has_a_controlled_action 预存失败即此
+    "resolve_acceptance_scope": ("验收范围结构化判定", "read"),
+    "search_acceptance_items": ("检索验收清单候选", "read"),
     "proposal_create_hazard": ("隐患提案", "proposal"),
     "proposal_create_work_records": ("工作记录提案", "proposal"),
     "read_source": ("回查知识包对象", "read"),

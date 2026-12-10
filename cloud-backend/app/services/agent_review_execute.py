@@ -115,9 +115,9 @@ def _create_imported_record(
     raw_date = event.get("date") or ""
     record_date = parse_local_date(raw_date) if raw_date else None
     if record_date is None:
-        raise HTTPException(
-            422, f"事项“{event.get('title') or event['id']}”缺少可识别的日期，请补充后再生成",
-        )
+        # 🔴 2026-12-10：缺日期不再 422 追问，按系统当前日期自动记录
+        # （与 record_fields.event_date_for_proposal / agent_tools._create_work_record 同口径）
+        record_date = record_fields.now_local().date()
     date_text = record_date.isoformat()
     start = parse_local_datetime(event.get("start_time"), date_text) if event.get("start_time") else None
     end = parse_local_datetime(event.get("end_time"), date_text) if event.get("end_time") else None
@@ -336,7 +336,11 @@ async def execute_confirmed_plan(
                 422,
                 f"事项“{event.get('title') or event['id']}”的业务日期无法识别，请确认日期",
             )
-        record_date_text = record_date.isoformat() if record_date else ""
+        if record_date is None:
+            # 🔴 2026-12-10：缺日期不再留空，按系统当前日期自动记录
+            # （与 _create_imported_record / event_date_for_proposal 同口径）
+            record_date = record_fields.now_local().date()
+        record_date_text = record_date.isoformat()
         form_code = form_requirements.get("form_code") or record_field_spec.form_for_record_type(
             record_type, project=project,
         )
@@ -472,7 +476,7 @@ async def execute_confirmed_plan(
             "field_sources": field_sources,
             "record_type_reason": event.get("record_type_reason") or "",
             "record_type_confidence": event.get("record_type_confidence", 0),
-            "date_source": event.get("date_source") or ("event_date" if event.get("date") else "unknown"),
+            "date_source": event.get("date_source") or ("event_date" if event.get("date") else "system_current"),
             "evidence_notes": [
                 item.get("note", "") for item in plan.get("evidence", [])
                 if item.get("id") in event["evidence_ids"] and item.get("note")
