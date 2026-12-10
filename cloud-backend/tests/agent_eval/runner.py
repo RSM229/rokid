@@ -616,8 +616,9 @@ def resolve_via_production(parsed: dict | None, message: str,
     semantic_args = candidate.get("args") if isinstance(candidate.get("args"), dict) else {}
     if not candidate.get("record_type") and semantic_args.get("record_type"):
         candidate["record_type"] = semantic_args.get("record_type")
-    # 🔴 与生产 agent.py 调同一个函数（素材明示类型兜底），不手抄逻辑。
-    candidate = _plan.apply_material_record_type(candidate, material)
+    # 🔴 2026-12-10 对齐路线A（550ab6d）：生产 agent.py 已不再调用
+    # apply_material_record_type（关键词兜底被清理，判断回归大模型），
+    # 评测器同步移除该调用，保持「与生产同链路」的注释承诺。
     plan = _plan.normalize_candidate(
         candidate,
         message=message,
