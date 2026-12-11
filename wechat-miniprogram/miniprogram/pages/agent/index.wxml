@@ -441,14 +441,10 @@
         </view>
       </view>
 
-      <!-- 第二行：左「+」，右「@ / 模型▾ / 麦克风 / 发送箭头」（仿 Auto Mode 排版） -->
+      <!-- 第二行：左「+」，右「模型▾ / 麦克风 / 发送箭头」（仿 Auto Mode 排版） -->
       <view class="input-card-row">
         <view class="round-btn round-btn-lg ic-plus-g" bindtap="togglePlusPanel"></view>
         <view class="flex-spacer"></view>
-        <!-- @ 提及：资料库引用入口（文件夹 / 文档，可多选）；其他类候选已随 2026-11-20 重构移除 -->
-        <view class="at-anchor">
-          <view class="at-chip {{showAtPanel ? 'active' : ''}}" catchtap="toggleAtPanel">@</view>
-        </view>
         <view class="model-anchor">
           <!-- catchtap：阻断冒泡到页面根，否则打开瞬间被 onPageTap 反向关闭（事件冒泡先于 setData 生效） -->
           <view class="model-chip" catchtap="toggleModelMenu">
@@ -533,15 +529,17 @@
 
   <!-- 模型选择（原来的整屏 overlay 已改为输入区内的下拉气泡，见下方 input-card） -->
 
-  <!-- Plus Panel（+）：只保留 图片 / 拍照 / 文件 / 微信文件（2026-10-09 精简，其余入口走底栏与左侧抽屉） -->
+  <!-- Plus Panel（+）：图片 / 拍照 / 文件 / 微信文件 / 资料（原输入栏 @ 按钮，2026-12-11 移入） -->
   <view class="overlay" wx:if="{{showPlusPanel}}" catchtouchmove="true">
     <view class="overlay-mask" bindtap="closeOverlay"></view>
     <view class="menu-panel">
-      <view class="menu-grid menu-grid-4">
+      <view class="menu-grid menu-grid-5">
         <view class="menu-item" data-source="album" bindtap="selectImage"><view class="menu-icon ic-image"></view><text class="menu-text">图片</text></view>
         <view class="menu-item" data-source="camera" bindtap="selectImage"><view class="menu-icon ic-camera"></view><text class="menu-text">拍照</text></view>
         <view class="menu-item" bindtap="pickLocalFile"><view class="menu-icon ic-docadd"></view><text class="menu-text">文件</text></view>
         <view class="menu-item" bindtap="pickWechatFile"><view class="menu-icon ic-docadd"></view><text class="menu-text">微信文件</text></view>
+        <!-- catchtap：阻断冒泡到页面根 onPageTap，否则面板刚打开就被同一个 tap 关掉 -->
+        <view class="menu-item" catchtap="openAtPanelFromPlus"><view class="menu-icon knowledge ic-collection"></view><text class="menu-text">资料</text></view>
       </view>
     </view>
   </view>
@@ -802,20 +800,32 @@
       <view class="at-selected-more" wx:if="{{mentionOverflow}}">+{{mentionOverflow}}</view>
     </view>
     <view class="at-scope-hint" wx:if="{{mentionsSummary}}">{{mentionsSummary}}</view>
-    <input class="at-search" value="{{atQuery}}" placeholder="搜索资料库：文件夹或文件名（打 @ 号也可直接唤起）" placeholder-class="at-search-ph" bindinput="onAtSearch" confirm-type="search" />
-    <!-- 最近用过：一行横向快捷条，可滑动；不占纵向空间，也不与下面的候选重复 -->
-    <scroll-view class="at-recent" scroll-x wx:if="{{atRecent.length && !atQuery}}">
-      <view class="at-recent-item {{item.picked ? 'picked' : ''}}" wx:for="{{atRecent}}" wx:key="key" data-key="{{item.key}}" catchtap="pickAtItem">
-        <text class="at-recent-icon">{{item.kind === 'folder' ? '📁' : '📄'}}</text>
-        <text class="at-recent-name">{{item.name}}</text>
-      </view>
-    </scroll-view>
+    <input class="at-search" value="{{atQuery}}" placeholder="搜索资料库：文件夹或文件名" placeholder-class="at-search-ph" bindinput="onAtSearch" confirm-type="search" />
     <scroll-view class="at-list" scroll-y>
-      <view wx:if="{{atLoading && !atItems.length}}" class="at-empty">搜索中…</view>
+      <!-- 空查询：树形目录。文件夹可折叠，行首勾选框直接选中（文件夹 = 整棵子树） -->
+      <block wx:if="{{!atQuery}}">
+        <view wx:if="{{atLoading && !atRows.length}}" class="at-empty">加载中…</view>
+        <view wx:elif="{{atError && !atRows.length}}" class="at-empty at-empty-error">{{atError}}</view>
+        <view wx:elif="{{!atRows.length}}" class="at-empty">资料库里还没有内容</view>
+        <block wx:else>
+          <view wx:for="{{atRows}}" wx:key="key" class="at-row" style="padding-left: {{item.depth * 34}}rpx"
+                data-key="{{item.key}}" catchtap="onAtRowTap">
+            <view class="at-check {{item.checked ? 'on' : ''}}" data-key="{{item.key}}" catchtap="toggleAtCheck">{{item.checked ? '✓' : ''}}</view>
+            <view wx:if="{{item.kind === 'folder'}}" class="at-arrow {{item.hasChildren ? '' : 'off'}}" data-key="{{item.key}}" catchtap="toggleAtExpand">{{item.expanded ? '▾' : '▸'}}</view>
+            <view wx:else class="at-arrow off"></view>
+            <view class="at-row-icon">{{item.kind === 'folder' ? '📁' : '📄'}}</view>
+            <view class="at-row-main">
+              <text class="at-row-name">{{item.name}}</text>
+              <text class="at-row-meta">{{item.meta}}</text>
+            </view>
+          </view>
+        </block>
+      </block>
+      <!-- 有搜索词：扁平搜索结果，点一条直接选中 -->
       <block wx:else>
         <!-- 失败/超时要明确告知，而不是只留一片空白 -->
         <view wx:if="{{atError && !atItems.length}}" class="at-empty at-empty-error">{{atError}}</view>
-        <view wx:elif="{{!atItems.length}}" class="at-empty">{{atQuery ? '没有更多匹配的资料' : (mentions.length ? '已全部选入上方' : '输入关键字搜索资料库')}}</view>
+        <view wx:elif="{{!atItems.length}}" class="at-empty">{{atAllItems.length ? '已全部选入上方' : '没有更多匹配的资料'}}</view>
         <!-- 候选列表：只有还没选的条目。已选项在顶部「已选」区，不会再出现一次 -->
         <view class="at-item" wx:for="{{atItems}}" wx:key="key" data-key="{{item.key}}" catchtap="pickAtItem">
           <view class="at-item-icon">{{item.kind === 'folder' ? '📁' : (item.kind === 'doc' ? '📄' : '🔍')}}</view>

@@ -75,6 +75,9 @@
 .fname { font-size: 28rpx; font-weight: 600; color: var(--ink-2, #243b55); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsub { margin-top: 4rpx; font-size: 22rpx; color: #8a94a6; }
 .fchev { flex: none; color: #c2ccd6; font-size: 32rpx; line-height: 1; }
+/* 树形折叠箭头：无子文件夹时保留占位（ftoggle-off），行内缩进才对得齐 */
+.ftoggle { flex: none; width: 36rpx; text-align: center; color: #8a94a6; font-size: 24rpx; line-height: 1; }
+.ftoggle-off { color: transparent; }
 /* 置顶：名称后小徽标（不用 emoji，各机型渲染差异大）+ 行尾一键置顶/取消 */
 .fbadge { margin-left: 14rpx; padding: 2rpx 12rpx; border-radius: 8rpx; background: var(--brand-l, #3a4046); color: #fff; font-size: 20rpx; font-weight: 500; vertical-align: 4rpx; }
 .fpin { flex: none; font-size: 22rpx; color: #8a94a6; padding: 10rpx 6rpx; }

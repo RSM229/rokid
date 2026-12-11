@@ -11,7 +11,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import (
@@ -291,6 +291,18 @@ app.mount(
     StaticFiles(directory=str(APP_DIR / "static"), html=True),
     name="simulator",
 )
+
+
+@app.get("/api/file-picker", include_in_schema=False)
+async def file_picker_page():
+    """小程序 web-view 文件选择页（纯静态 HTML）。
+
+    微信小程序本身没有「打开系统文件管理器」的 API，只能用 web-view 内嵌 H5 的
+    <input type="file">。页面内直接把文件传到 /api/media/attachment/upload，
+    再把句柄用 wx.miniProgram.postMessage 交回小程序，避免二次上传。
+    """
+    return FileResponse(APP_DIR / "static" / "file-picker.html", media_type="text/html")
+
 
 # 路由注册
 app.include_router(auth.router, prefix="/api/auth", tags=["认证鉴权"])

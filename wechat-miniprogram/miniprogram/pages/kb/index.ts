@@ -62,6 +62,8 @@ Page(themed({
   recorderErrorHandler: null as Parameters<typeof recorder.onError>[0] | null,
   /** 等待选好文件夹后再上传的暂存内容（不放进 data，避免无谓的渲染层序列化） */
   pendingFiles: [] as Array<{ path: string; name: string }>,
+  /** 树形文件夹里已展开的文件夹 id（折叠态默认折叠，只展开用户点开的） */
+  expandedFolderIds: [] as number[],
   pendingAudio: '',
   pendingAudioName: '',
   /** 搜索防抖定时器 */
@@ -105,6 +107,8 @@ Page(themed({
     currentFolderId: 0,
     breadcrumb: [] as Array<{ id: number; name: string }>,
     currentSubfolders: [] as KbFolderNode[],
+    /** 树形文件夹：把当前层 + 已展开的子层摊平成可见行（depth 决定缩进） */
+    folderRows: [] as Array<{ id: number; name: string; count: number; is_pinned: boolean; depth: number; hasChildren: boolean; expanded: boolean }>,
     /** 后端尚未提供分类树接口时的降级标记（仍按平铺文档展示） */
     treeUnavailable: false,
 
@@ -336,6 +340,7 @@ Page(themed({
     if (!key || key === this.data.activeLibKey) return
     const lib = this.data.libraries.find((item) => item.key === key)
     if (!lib) return
+    this.expandedFolderIds = []
     this.setData({
       activeLibKey: lib.key,
       kbId: lib.kbId,
@@ -349,6 +354,7 @@ Page(themed({
       currentFolderId: lib.folderId,
       breadcrumb: [],
       currentSubfolders: [],
+      folderRows: [],
       tags: [],
       tagFilterId: 0,
       tagFilterName: '',
@@ -415,7 +421,7 @@ Page(themed({
       this.refreshCurrentFolder()
     } catch (error) {
       // 分类树接口不可用（后端未部署）时降级为平铺文档列表，不阻断上传与查看
-      this.setData({ folders: [], folderMap: {}, folderOptions: [], treeUnavailable: true, breadcrumb: [], currentSubfolders: [] })
+      this.setData({ folders: [], folderMap: {}, folderOptions: [], treeUnavailable: true, breadcrumb: [], currentSubfolders: [], folderRows: [] })
       await this.loadDocs(0)
       wx.showToast({ title: (error as Error).message, icon: 'none' })
     }
@@ -470,6 +476,51 @@ Page(themed({
     else this.loadFolders()
   },
 
+  /**
+   * 把「当前层文件夹 + 已展开的子层」摊平成可见行。
+   * WXML 不能递归，树形只能在前端摊平；depth 交给样式做缩进。
+   */
+  buildFolderRows() {
+    const folderId = this.data.currentFolderId
+    const map = this.data.folderMap
+    let subs: KbFolderNode[] = []
+    if (folderId === 0) {
+      subs = this.data.folders.filter((f) => f.parent_id === null || f.parent_id === 0)
+    } else {
+      const node = map[folderId]
+      subs = node && node.children ? node.children : []
+    }
+    const rows: Array<{ id: number; name: string; count: number; is_pinned: boolean; depth: number; hasChildren: boolean; expanded: boolean }> = []
+    const walk = (nodes: KbFolderNode[], depth: number) => {
+      for (const node of nodes) {
+        const children = node.children || []
+        const expanded = this.expandedFolderIds.indexOf(node.id) >= 0
+        rows.push({
+          id: node.id,
+          name: node.name,
+          count: node.count || 0,
+          is_pinned: Boolean(node.is_pinned),
+          depth,
+          hasChildren: children.length > 0,
+          expanded,
+        })
+        if (expanded && children.length) walk(children, depth + 1)
+      }
+    }
+    walk(subs, 0)
+    return { rows, subs }
+  },
+
+  /** 折叠/展开一个文件夹（只重算列表，不重新拉文档） */
+  toggleFolderExpand(event: WechatMiniprogram.TouchEvent) {
+    const id = Number(event.currentTarget.dataset.id)
+    if (!id) return
+    const index = this.expandedFolderIds.indexOf(id)
+    if (index >= 0) this.expandedFolderIds.splice(index, 1)
+    else this.expandedFolderIds.push(id)
+    this.setData({ folderRows: this.buildFolderRows().rows })
+  },
+
   refreshCurrentFolder() {
     const folderId = this.data.currentFolderId
     const map = this.data.folderMap
@@ -479,13 +530,7 @@ Page(themed({
       crumb.unshift({ id: cur.id, name: cur.name })
       cur = cur.parent_id ? map[cur.parent_id] : undefined
     }
-    let subs: KbFolderNode[] = []
-    if (folderId === 0) {
-      subs = this.data.folders.filter((f) => f.parent_id === null || f.parent_id === 0)
-    } else {
-      const node = map[folderId]
-      subs = node && node.children ? node.children : []
-    }
+    const { rows, subs } = this.buildFolderRows()
     // 「我的资料」= 项目库里的我的成员文件夹：根上放两个个人入口
     //   1) 私有文件（监理日记 / 私有上传，仅自己可见，走个人库）
     //   2) 生成我的监理日记（写个人库，不进项目共享）
@@ -496,6 +541,7 @@ Page(themed({
     this.setData({
       breadcrumb: crumb,
       currentSubfolders: subs,
+      folderRows: rows,
       inDiaryFolder: atMyFolder,
       showPrivateEntry: atMyFolder,
     })
@@ -964,7 +1010,8 @@ Page(themed({
     this.applySelection(cur.includes(folderId) ? cur.filter((i) => i !== folderId) : [...cur, folderId])
   },
   toggleSelectAllFolders() {
-    const all = this.data.currentSubfolders.map((f) => f.id)
+    // 全选 = 当前看到的全部行（含已展开的子文件夹），与视觉一致
+    const all = this.data.folderRows.map((f) => f.id)
     const cur = this.data.selectedFolderIds
     const allOn = all.length > 0 && all.every((id) => cur.includes(id))
     this.applySelection(allOn ? [] : all)

@@ -98,18 +98,21 @@
       </view>
     </view>
 
-    <!-- 文件夹：竖排列表（文件管理器式）。根目录只列文件夹，文档只在文件夹内部出现；搜索/标签筛选时隐藏。
-         多选模式下点行只切换勾选不进入，行首显示圆形勾选框 -->
-    <view wx:if="{{!searchKeyword && !tagFilterId && currentSubfolders.length}}" class="sec">
+    <!-- 文件夹：树形列表（可折叠）。点行进入该文件夹，点左侧箭头就地展开/收起子文件夹；
+         搜索/标签筛选时隐藏。多选模式下点行只切换勾选不进入，行首显示圆形勾选框 -->
+    <view wx:if="{{!searchKeyword && !tagFilterId && folderRows.length}}" class="sec">
       <view class="folder-list">
         <view
-          wx:for="{{currentSubfolders}}"
+          wx:for="{{folderRows}}"
           wx:key="id"
           class="frow {{selectMode && selectedMap[item.id] ? 'frow-on' : ''}}"
+          style="padding-left: {{24 + item.depth * 36}}rpx"
           data-id="{{item.id}}"
           bindtap="selectFolder"
         >
           <view wx:if="{{selectMode}}" class="fcheck {{selectedMap[item.id] ? 'fcheck-on' : ''}}">{{selectedMap[item.id] ? '✓' : ''}}</view>
+          <!-- 折叠箭头：只有带子文件夹的行才可点；catchtap 阻断冒泡，避免顺带进入文件夹 -->
+          <view wx:if="{{!selectMode}}" class="ftoggle {{item.hasChildren ? '' : 'ftoggle-off'}}" data-id="{{item.id}}" catchtap="toggleFolderExpand">{{item.expanded ? '▾' : '▸'}}</view>
           <view class="fico"><view class="fico-shape" /></view>
           <view class="fmain">
             <view class="fname">{{item.name}}<text wx:if="{{item.is_pinned}}" class="fbadge">置顶</text></view>
@@ -164,9 +167,10 @@
     </view>
   </block>
 
-  <!-- 底部操作栏：新建文件夹已移到「文件夹」分组标题右侧，这里只留两个主操作；多选模式下让位给多选操作栏 -->
-  <view wx:if="{{!selectMode}}" class="action-bar">
-    <button wx:if="{{canUpload}}" class="btn-primary" size="mini" bindtap="uploadDoc">+ 上传文档</button>
+  <!-- 底部操作栏：上传文档只在进入某个文件夹后出现（根目录不显示，避免传到「未分类」）；
+       多选模式下让位给多选操作栏 -->
+  <view wx:if="{{!selectMode && canUpload && currentFolderId !== 0}}" class="action-bar">
+    <button class="btn-primary" size="mini" bindtap="uploadDoc">+ 上传文档</button>
     <button wx:if="{{false}}" class="btn-plain" size="mini" bindtap="chooseAudio">录音转写</button>
   </view>
 

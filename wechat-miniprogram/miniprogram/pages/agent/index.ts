@@ -494,6 +494,8 @@ interface Attachment {
   stampPreviewUrl?: string
   /** 准备阶段已上传：服务端媒体 id / 远端 url / 水印识别结果（唯一来源），下游复用，不再二次上传或 OCR */
   mediaId?: number
+  /** web-view 文件选择器已上传到服务端的附件句柄：发送时直接复用，避免二次上传 */
+  attachmentId?: number
   remoteUrl?: string
   serverWatermark?: ServerWatermark
   captureTime?: string
@@ -534,6 +536,37 @@ interface AtKbItem {
   score: number
   /** 是否已被选中（列表里打勾，避免重复添加） */
   picked?: boolean
+}
+
+/** /kb/{id}/folders 返回的文件夹树节点（只用得到这几个字段） */
+interface KbFolderNodeLite {
+  id: number
+  name: string
+  parent_id: number | null
+  count?: number
+  children?: KbFolderNodeLite[]
+}
+
+/** 「资料」树形目录摊平后的可见行 */
+interface AtTreeRow {
+  key: string
+  kind: 'folder' | 'doc'
+  id: number
+  kbId: number
+  name: string
+  path: string
+  depth: number
+  count: number
+  hasChildren: boolean
+  expanded: boolean
+  checked: boolean
+  meta: string
+}
+
+/** /kb/{id}/documents 返回的文档项（只用得到这几个字段） */
+interface KbDocLite {
+  id: number
+  name: string
 }
 
 /** 引用 token 的正则：与 pickAtItem 生成的格式严格对应（文件夹/文档用「资料库」，
@@ -639,18 +672,25 @@ Page(themed({
   atInFlight: 0,
   /** loading 看门狗：防止请求回调丢失导致面板永久停在「搜索中」 */
   atLoadingTimer: null as number | null,
+  /** 「资料」树形目录：正在浏览的资料库 id（懒解析，/kb/mine） */
+  atBrowseKbId: 0,
+  /** 解析资料库时所在的项目 id：切换项目后必须重新解析，避免继续列上一个项目的资料 */
+  atBrowseProjectId: 0,
+  /** 「资料」树形目录：文件夹树根节点（/kb/{id}/folders 的嵌套结果） */
+  atTreeRoots: [] as KbFolderNodeLite[],
+  /** 「资料」树形目录：已展开的文件夹 id 列表 */
+  atExpandedIds: [] as number[],
+  /** 「资料」树形目录：每个文件夹的文件缓存（key 为 folder_id，0 表示库根） */
+  atFolderDocs: {} as Record<number, KbDocLite[]>,
   /** editor 上下文（基础库 ≥2.7.0 才有） */
   editorCtx: null as WechatMiniprogram.EditorContext | null,
   /** editor 当前 HTML：用于在追加胶囊时基于最新内容重建 */
   editorHtml: '',
-  /** @ 面板本次是否由「打字打出 @」唤起（2026-11-19）：决定打字同步/删词收起行为 */
-  atOpenedByTyping: false,
   /**
    * 正在程序化插入引用（2026-11-23）。
-   * 插入过程会产生中间的 onEditorInput（先删触发词、再插名字），
-   * 这期间必须屏蔽 syncMentionsWithInput / detectAtTrigger：
-   *  - 中途文本里还没有名字，同步会把刚登记的引用删掉；
-   *  - 中途文本以 @ 结尾的话又会重新唤起面板。
+   * 插入过程会产生中间的 onEditorInput，
+   * 这期间必须屏蔽 syncMentionsWithInput：
+   *  - 中途文本里还没有名字，同步会把刚登记的引用删掉。
    */
   mentionEditing: false,
   /** 历史搜索防抖计时器（2026-11-19） */
@@ -789,6 +829,8 @@ Page(themed({
     atAllItems: [] as AtKbItem[],
     /** 「最近用过」横向快捷条（空查询时出现一次，不占纵向空间） */
     atRecent: [] as AtKbItem[],
+    /** 「资料」树形目录的可见行（搜索框为空时使用） */
+    atRows: [] as AtTreeRow[],
     atLoading: false,
     /** 搜索失败/超时的提示（空字符串=无错误）。以前失败被空 catch 吞掉，界面只留空白 */
     atError: '',
@@ -1427,7 +1469,6 @@ Page(themed({
    * 一项都没选时也可用：只是收起面板，不产生任何引用。
    */
   finishAtPanel() {
-    this.atOpenedByTyping = false
     this.setData({ showAtPanel: false, atQuery: '', atAllItems: [], atRecent: [], atError: '' })
     this.focusDraftInput()
   },
@@ -1823,11 +1864,10 @@ Page(themed({
     })
     // 引用被真正用进对话 → 上报埋点（fire-and-forget，个性化排序的原料）
     this.reportMentionUsage()
-    // 发送时收掉可能开着的 @ 面板（打字唤起后未选直接发送的场景）
+    // 发送时收掉可能开着的 @ 面板（选完资料未点「完成」直接发送的场景）
     this.setData({ input: '', canSend: false, ...(this.data.showAtPanel ? { showAtPanel: false, atQuery: '' } : {}) })
     // editor 不跟随 data.input 自动清空，必须显式清（否则发完输入框还留着旧内容）
     this.clearEditor()
-    this.atOpenedByTyping = false
 
     // 确定性本地动作：「返回主页」精确匹配 → 重置会话（其余自然语言交后端智能体）
     if (this.tryLocalReset(text, userMsg)) return
@@ -1921,6 +1961,12 @@ Page(themed({
         // 聊天展示与证据都用水印版；句柄仍照常上传给 runtime 工具链
         if (item.kind === 'image' && item.wantStamp === true) {
           await this.uploadEvidence(item, 'agent_workbench')
+        }
+        if (item.attachmentId) {
+          // web-view 文件选择器已在 H5 里传到服务端：直接复用句柄，不再二次上传
+          ids.push(item.attachmentId)
+          if (item.kind === 'image') imageUrls.push(item.remoteUrl || '')
+          continue
         }
         const uploaded = await uploadAttachment<{ id: number; filename?: string; url?: string }>(item.path, conversationId)
         ids.push(uploaded.id)
@@ -5201,6 +5247,13 @@ Page(themed({
     this.setData({ showPlusPanel: !this.data.showPlusPanel })
   },
 
+  /** 「+」面板里的「引用资料」：取代输入栏上原来的 @ 按钮，先关面板再开引用面板 */
+  openAtPanelFromPlus() {
+    this.setData({ showPlusPanel: false })
+    if (this.data.showAtPanel) return
+    this.toggleAtPanel()
+  },
+
   openDailyLog() {
     this.setData({ showPlusPanel: false, showLogDialog: true })
   },
@@ -5414,21 +5467,38 @@ Page(themed({
     if (url) wx.previewImage({ urls: [url] })
   },
 
-  /** 「文件」：从微信聊天记录中选文档（pdf/doc/docx/xls/xlsx/txt/md） */
+  /**
+   * 「文件」：从手机文件管理器选文档。
+   *
+   * 微信小程序没有打开系统文件管理器的 API（wx.chooseMessageFile 只能从聊天记录选），
+   * 所以用 web-view 打开内嵌 H5 的 <input type="file">：H5 先把文件传到
+   * /media/attachment/upload，拿到句柄后 postMessage 回来，工作台不二次上传。
+   */
   pickLocalFile() {
     if (!this.data.projectCreated) {
       this.guideJoinProject('导入文件会生成工作记录')
       return
     }
     this.setData({ showPlusPanel: false })
-    wx.chooseMessageFile({
-      count: 5,
-      type: 'file',
-      extension: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'md', 'png', 'jpg', 'jpeg'],
-      success: (res) => {
-        this.appendAttachments((res.tempFiles || []).map(f => this.toFileAttachment(f)))
+    const conversationId = conversationIdFor(this.currentSessionId)
+    wx.navigateTo({
+      url: `/pages/file-picker/index?conversation_id=${encodeURIComponent(conversationId)}`,
+      events: {
+        picked: (files: Array<{ attachmentId: number; name: string; size?: number; url?: string }>) => {
+          if (!Array.isArray(files) || !files.length) return
+          this.appendAttachments(files.map(file => ({
+            id: `file-${file.attachmentId}`,
+            kind: 'file' as const,
+            path: file.url || '',
+            name: file.name,
+            ext: (file.name.split('.').pop() || 'FILE').toUpperCase(),
+            size: file.size,
+            attachmentId: file.attachmentId,
+            remoteUrl: file.url,
+          })))
+          wx.showToast({ title: `已添加 ${files.length} 个文件`, icon: 'none' })
+        },
       },
-      fail: () => { /* 用户取消 */ },
     })
   },
 
@@ -6744,7 +6814,6 @@ Page(themed({
   onPageTap() {
     if (this.data.showModelMenu || this.data.showAtPanel) {
       this.setData({ showModelMenu: false, showAtPanel: false })
-      this.atOpenedByTyping = false
     }
   },
 
@@ -6774,11 +6843,13 @@ Page(themed({
     const opening = !this.data.showAtPanel
     this.setData({
       showAtPanel: opening, showModelMenu: false,
-      atQuery: '', atItems: [], atHasMore: false, atError: '',
+      atQuery: '', atItems: [], atRows: [], atHasMore: false, atError: '',
     })
-    // 按钮唤起：清掉打字标记（此路径点选走追加插入，不替换触发词）
-    this.atOpenedByTyping = false
-    if (opening) void this.searchAtKb('')
+    if (!opening) return
+    // 打开即列「资料」树（文件夹可折叠），而不是先给一块空的推荐位
+    this.atExpandedIds = []
+    this.atFolderDocs = {}
+    void this.loadAtTree()
   },
 
   /**
@@ -6853,6 +6924,132 @@ Page(themed({
         this.setData({ atLoading: false })
       }
     }
+  },
+
+  /**
+   * 「资料」树形目录（搜索框为空时）：拉一次文件夹树，按展开状态摊平成行。
+   *
+   * 文件按需加载：只有展开某个文件夹时才拉它的 documents，
+   * 避免一进面板就把整个资料库的文件全部拉下来。
+   */
+  async loadAtTree() {
+    const projectId = this.data.currentProjectId || 0
+    this.setData({ atLoading: true, atError: '', atRecent: [] })
+    try {
+      if (!this.atBrowseKbId || this.atBrowseProjectId !== projectId) {
+        // 与「资料库」页口径一致：优先项目资料库（根），没有项目库时退回个人库
+        const project = await request<{ id?: number }>('/kb/project-archive').catch(() => null)
+        if (project && project.id) {
+          this.atBrowseKbId = project.id
+        } else {
+          const home = await request<{ id: number }>('/kb/mine')
+          this.atBrowseKbId = home.id
+        }
+        this.atBrowseProjectId = projectId
+        // 换库：展开状态与已缓存的文件都要作废
+        this.atExpandedIds = []
+        this.atFolderDocs = {}
+      }
+      const kbId = this.atBrowseKbId
+      const [folderRes, docRes] = await Promise.all([
+        request<{ items: KbFolderNodeLite[] }>(`/kb/${kbId}/folders`),
+        request<{ items: KbDocLite[] }>(`/kb/${kbId}/documents`, { data: { folder_id: 0 } }),
+      ])
+      this.atTreeRoots = folderRes.items || []
+      this.atFolderDocs[0] = docRes.items || []
+      this.setData({ atRows: this.buildAtRows(), atError: '' })
+    } catch (error) {
+      console.warn('[kb/tree] 失败:', (error as Error)?.message || error)
+      this.setData({ atRows: [], atError: '⚠︎ 资料目录加载失败，请重试' })
+    } finally {
+      this.setData({ atLoading: false })
+    }
+  },
+
+  /** 把文件夹树按展开状态摊平成可见行（WXML 不能递归）；勾选态直接取自 mentions */
+  buildAtRows() {
+    const kbId = this.atBrowseKbId
+    const selected = new Set(this.data.mentions.map(m => m.key))
+    const rows: AtTreeRow[] = []
+    const pushDocs = (folderId: number, depth: number, path: string) => {
+      for (const doc of this.atFolderDocs[folderId] || []) {
+        const key = `kb-doc-${doc.id}`
+        rows.push({
+          key, kind: 'doc', id: doc.id, kbId, name: doc.name,
+          path: path || '根目录', depth, count: 0,
+          hasChildren: false, expanded: false, checked: selected.has(key),
+          meta: path || '根目录',
+        })
+      }
+    }
+    const walk = (nodes: KbFolderNodeLite[], depth: number, parentPath: string) => {
+      for (const node of nodes) {
+        const path = parentPath ? `${parentPath} / ${node.name}` : node.name
+        const children = node.children || []
+        const key = `kb-folder-${node.id}`
+        const expanded = this.atExpandedIds.indexOf(node.id) >= 0
+        const docs = this.atFolderDocs[node.id]
+        rows.push({
+          key, kind: 'folder', id: node.id, kbId, name: node.name,
+          path, depth, count: node.count || 0,
+          // 还没加载过文件的文件夹按 count 判断是否可展开
+          hasChildren: children.length > 0 || (docs ? docs.length > 0 : (node.count || 0) > 0),
+          expanded, checked: selected.has(key),
+          meta: node.count ? `${node.count} 份资料` : '空文件夹',
+        })
+        if (expanded) {
+          walk(children, depth + 1, path)
+          pushDocs(node.id, depth + 1, path)
+        }
+      }
+    }
+    walk(this.atTreeRoots, 0, '')
+    pushDocs(0, 0, '')
+    return rows
+  },
+
+  /** 展开/收起文件夹；首次展开时按需拉该文件夹的文件 */
+  async toggleAtExpand(event: WechatMiniprogram.TouchEvent) {
+    const key = event.currentTarget.dataset.key as string
+    const row = this.data.atRows.find(r => r.key === key)
+    if (!row || row.kind !== 'folder') return
+    const index = this.atExpandedIds.indexOf(row.id)
+    if (index >= 0) {
+      this.atExpandedIds.splice(index, 1)
+      this.setData({ atRows: this.buildAtRows() })
+      return
+    }
+    this.atExpandedIds.push(row.id)
+    if (!this.atFolderDocs[row.id]) {
+      try {
+        const res = await request<{ items: KbDocLite[] }>(`/kb/${row.kbId}/documents`, { data: { folder_id: row.id } })
+        this.atFolderDocs[row.id] = res.items || []
+      } catch {
+        this.atFolderDocs[row.id] = []
+      }
+    }
+    this.setData({ atRows: this.buildAtRows() })
+  },
+
+  /** 点行：有子项的文件夹 = 展开/收起；其余（文件、空文件夹）= 勾选/取消 */
+  onAtRowTap(event: WechatMiniprogram.TouchEvent) {
+    const row = this.data.atRows.find(r => r.key === event.currentTarget.dataset.key)
+    if (!row) return
+    if (row.kind === 'folder' && row.hasChildren) {
+      void this.toggleAtExpand(event)
+      return
+    }
+    this.toggleAtCheck(event)
+  },
+
+  /** 勾选框：选中即登记引用（文件夹 = 整棵子树），再点一次取消 */
+  toggleAtCheck(event: WechatMiniprogram.TouchEvent) {
+    const row = this.data.atRows.find(r => r.key === event.currentTarget.dataset.key)
+    if (!row) return
+    this.applyAtPick({
+      kind: row.kind, key: row.key, kbId: row.kbId, id: row.id,
+      name: row.name, path: row.path, count: row.count, score: 0,
+    })
   },
 
   /**
@@ -6935,6 +7132,12 @@ Page(themed({
   onAtSearch(event: WechatMiniprogram.Input) {
     const raw = event.detail.value
     this.setData({ atQuery: raw })
+    if (this.atSearchTimer !== null) { clearTimeout(this.atSearchTimer); this.atSearchTimer = null }
+    // 清空搜索词 → 回到「资料」树形目录
+    if (!raw.trim()) {
+      void this.loadAtTree()
+      return
+    }
     // 立刻用本地索引出结果（不打网络），随后再用服务端结果覆盖
     const local = this.filterLocalItems(raw)
     if (local.length) {
@@ -6942,7 +7145,6 @@ Page(themed({
       this.applyCandidateFilter()
     }
     // 250ms 防抖：搜索走服务端，敲字节奏远快于往返，攒一攒再发
-    if (this.atSearchTimer !== null) clearTimeout(this.atSearchTimer)
     this.atSearchTimer = setTimeout(() => {
       this.atSearchTimer = null
       void this.searchAtKb(raw)
@@ -6961,6 +7163,11 @@ Page(themed({
     const key = event.currentTarget.dataset.key as string
     const item = this.data.atItems.find(i => i.key === key)
     if (!item) return
+    this.applyAtPick(item)
+  },
+
+  /** 选中/取消一条引用：搜索列表点击与树形目录勾选框共用同一套登记/撤销逻辑 */
+  applyAtPick(item: AtKbItem) {
     // 分组标题只是视觉分隔，点它不产生引用
     if (item.kind === 'header') return
     const already = this.data.mentions.some(m => m.key === item.key)
@@ -7012,11 +7219,8 @@ Page(themed({
     this.refreshMentions(mentions)
   },
 
-  /** 把引用追加进输入框，同时登记引用；打字唤起时替换触发词而不是追加。
-   *  2026-11-23：输入框与气泡都只显示名字（去掉 @[ ] 外壳），
-   *  引用语义仍由 mentions 数组结构化承载，不依赖这段文本。 */
   /**
-   * 把引用追加进输入框，同时登记引用；打字唤起时替换触发词而不是追加。
+   * 把引用追加进输入框，同时登记引用。
    *
    * 2026-11-23：输入框与气泡都只显示名字（去掉 @[ ] 外壳），
    *  引用语义仍由 mentions 数组结构化承载，不依赖这段文本。
@@ -7032,28 +7236,17 @@ Page(themed({
     const mentions = this.data.mentions.concat([mention])
     // 输入框是纯文本，用「@名字」做可见区分：去掉 @[ ] 外壳，但保留 @ 前缀
     const display = '@' + (mention.name || mentionDisplayName(token))
-    const typed = this.atOpenedByTyping
-    this.atOpenedByTyping = false
 
     // editor 模式：只动编辑器；data.input 在编辑完成后再对齐
     if (this.data.useEditor && this.editorCtx) {
       const current = this.data.input
-      const triggerRe = /[@＠]([^\s@＠]*)\s*$/
       // 预期的最终文本：与下面真正执行的编辑一一对应
-      const expected = typed
-        ? current.replace(triggerRe, `${display} `)
-        : current
-          ? `${current.replace(/\s+$/, '')} ${display} `
-          : `${display} `
+      const expected = current
+        ? `${current.replace(/\s+$/, '')} ${display} `
+        : `${display} `
       this.mentionEditing = true
       try {
-        if (typed) {
-          const trigger = triggerRe.exec(current)
-          const triggerLen = trigger ? trigger[0].trimEnd().length : 0
-          await this.replaceTriggerWithMention(current.length - triggerLen, triggerLen, display)
-        } else {
-          await this.insertMentionIntoEditor(display)
-        }
+        await this.insertMentionIntoEditor(display)
         this.refreshMentions(mentions)
         // 部分基础库对程序化改动不派发 bindinput，这里显式对齐一次。
         // 此时编辑器内容已等于 expected，不属于"乐观写入"，不会造成两套数据源打架。
@@ -7066,11 +7259,9 @@ Page(themed({
 
     // textarea 路径（当前唯一路径）：直接改文本，然后把焦点交回输入框
     const current = this.data.input
-    const next = typed
-      ? current.replace(/[@＠]([^\s@＠]*)\s*$/, `${display} `)
-      : current
-        ? `${current.replace(/\s+$/, '')} ${display} `
-        : `${display} `
+    const next = current
+      ? `${current.replace(/\s+$/, '')} ${display} `
+      : `${display} `
     this.setData({ input: next, canSend: true })
     this.refreshMentions(mentions)
     // 选完引用要让用户能直接接着打字：把焦点交回输入框（textarea 支持 focus）
@@ -7122,6 +7313,10 @@ Page(themed({
     this.setData({ mentions, mentionChips: chips, mentionOverflow: overflow, mentionsSummary: summary })
     // 选中 → 从候选里消失；撤销 → 回到候选。两处必须同步刷新。
     this.applyCandidateFilter()
+    // 树形目录用勾选框而不是「消失」，勾选态要跟着 mentions 同步刷新
+    if (!this.data.atQuery && this.data.showAtPanel) {
+      this.setData({ atRows: this.buildAtRows() })
+    }
   },
 
   /** 发给后端的结构化引用；空数组表示不限定范围 */
@@ -7248,7 +7443,7 @@ Page(themed({
         this.editorCtx.setContents({ html: this.inputToEditorHtml(text) })
       }
     }
-    // 复用 textarea 的既有处理：同步 canSend / 撤销引用 / 打 @ 唤起面板
+    // 复用 textarea 的既有处理：同步 canSend / 撤销引用
     this.onInput({ detail: { value: text } } as unknown as WechatMiniprogram.Input)
   },
 
@@ -7260,11 +7455,10 @@ Page(themed({
     const input = event.detail.value
     this.setData({ input, canSend: Boolean(input.trim()) || this.data.attachments.length > 0 })
     // 程序化插入引用期间的中间态：先删触发词、再插名字，这中间的文本不能参与
-    // 「引用同步」（会误删刚登记的引用）和「@ 唤起」（会重新弹面板）
+    // 「引用同步」（会误删刚登记的引用）
     if (this.mentionEditing) return
     // 用户手工删掉引用名 → 撤销对应引用，避免「界面没引用但模型仍在限定范围内搜」
     this.syncMentionsWithInput(input)
-    this.detectAtTrigger(input)
   },
 
   bindKeyboardListeners() {
@@ -7391,48 +7585,6 @@ Page(themed({
   },
 
   /**
-   * 打字唤起路径专用：先删掉用户敲的「@关键词」，再在原位插入蓝色引用名。
-   *
-   * 为什么不用 setContents 重建：实测重建之后编辑器失去输入能力
-   * （用户反馈"名字后面没法继续打字、也不能再 @ 新的"）。
-   * deleteText 只动这几个字符，焦点与光标都保留，删完可以直接接着打字。
-   *
-   * 参数都按「删除前的编辑器文本」计算：
-   *   index  = 触发词起点（current.length - triggerLen）
-   *   length = 触发词长度（@ 加上关键词）
-   */
-  async replaceTriggerWithMention(index: number, triggerLen: number, display: string) {
-    if (!this.data.useEditor || !this.editorCtx) return
-    const ctx = this.editorCtx
-    if (triggerLen > 0 && index >= 0) {
-      const ok = await new Promise<boolean>(resolve => {
-        ctx.deleteText({
-          index,
-          length: triggerLen,
-          success: () => resolve(true),
-          fail: () => resolve(false),
-        })
-      })
-      if (!ok) {
-        // deleteText 需要基础库 2.10.0+；老版本删不掉时至少不要把名字插到 @关键词 后面
-        return
-      }
-    }
-    ctx.format('color', '#0a84ff')
-    ctx.format('backgroundColor', 'transparent')
-    await new Promise<void>(resolve => {
-      ctx.insertText({
-        text: display + ' ',
-        success: () => resolve(),
-        fail: () => resolve(),
-      })
-    })
-    // 复位样式，避免后续输入继续是蓝色
-    ctx.format('backgroundColor', '#ffffff')
-    ctx.format('color', '#11131a')
-  },
-
-  /**
    * 插入一条引用名：先给插入点设样式，再插入文本。
    *
    * editor 没有 setSelection，无法"插入后再选中"改样式，
@@ -7481,48 +7633,6 @@ Page(themed({
     // 清空后把颜色与底色都复位，避免下一次输入继承上一条引用的样式
     this.editorCtx.format('backgroundColor', '#ffffff')
     this.editorCtx.format('color', '#11131a')
-  },
-
-  /**
-   * 打字打出 @ 自动唤起资料库面板。
-   *
-   * 触发口径：文本末尾是「@」或「@关键词」。
-   * 关键：@ 前面**不要求空格或行首** —— 之前用 /(^|\s)@…/ 前缀，
-   * 只有行首或空格后的 @ 才触发，用户句中打「你好@」完全没反应。
-   * 排除 [ 是为了不把已插入的「@[资料库 …]」再当成触发词（它以 [ 开头）。
-   * 已点选插入的引用结尾是空格或 ]，同样不会误触发。
-   *
-   * 另外两处真机坑（2026-11-23「打 @ 还是没反应」排查出来的）：
-   * 1) <editor> 的 detail.text 末尾常带换行，正则用 $ 锚定会失配 —— 先去掉尾部空白；
-   * 2) 中文输入法可能打出全角「＠」，统一归一成半角再匹配。
-   */
-  detectAtTrigger(rawInput: string) {
-    const input = (rawInput || '').replace(/[\s\u00a0\u200b]+$/, '').replace(/＠/g, '@')
-    const m = /@([^\s@\[\]]*)$/.exec(input)
-    if (!m) {
-      // 没有正在输入的 @：收起由打字唤起的面板
-      if (this.data.showAtPanel && this.atOpenedByTyping) {
-        this.setData({ showAtPanel: false, atQuery: '' })
-        this.atOpenedByTyping = false
-      }
-      return
-    }
-    const keyword = m[1]
-    if (!this.data.showAtPanel) {
-      this.atOpenedByTyping = true
-      this.setData({ showAtPanel: true, showModelMenu: false, atQuery: keyword, atItems: [] })
-      void this.searchAtKb(keyword)
-      return
-    }
-    if (this.atOpenedByTyping) {
-      // 面板已开（打字开的）：关键词同步进搜索框，防抖后再查
-      this.setData({ atQuery: keyword })
-      if (this.atSearchTimer !== null) clearTimeout(this.atSearchTimer)
-      this.atSearchTimer = setTimeout(() => {
-        this.atSearchTimer = null
-        void this.searchAtKb(this.data.atQuery)
-      }, 250)
-    }
   },
 
   onLogDateChange(event: WechatMiniprogram.PickerChange) {
