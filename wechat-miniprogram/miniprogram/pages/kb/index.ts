@@ -80,7 +80,8 @@ Page(themed({
      * 所以两个入口看到的是同一批文档，只是定位不同。
      */
     libraries: [] as LibraryEntry[],
-    activeLibKey: 'personal' as 'project' | 'personal',
+    /** 默认进「项目资料」（项目在岗成员都可见）；没有项目库时才退回「我的资料」 */
+    activeLibKey: 'project' as 'project' | 'personal',
     /** 我在项目库里的成员文件夹 id（0 = 当前没有项目库） */
     myFolderId: 0,
     /** 个人私有库（监理日记 / 私有上传，仅本人可见）id */
@@ -290,7 +291,8 @@ Page(themed({
           role: home.role || 'owner',
         })
       }
-      const active = libraries.find((lib) => lib.key === 'personal') || libraries[0]
+      // 进入资料库默认看项目资料；没有项目库（无项目/非在岗）时才落到我的资料
+      const active = libraries.find((lib) => lib.key === 'project') || libraries[0]
       this.setData({
         libraries,
         activeLibKey: active.key,
