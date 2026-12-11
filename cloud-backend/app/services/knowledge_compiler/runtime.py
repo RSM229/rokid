@@ -248,7 +248,8 @@ def _required_issues(event: dict[str, Any], record: str,
         return []
     form = str(next(iter(fields_obj.keys())) or "")
     required = record_field_spec.required_ask_fields(form)
-    if record == "巡视":
+    # 注意：record 已被 canonical_record_type 规范成「日常巡视记录」，不能只比「巡视」。
+    if "巡视" in record:
         from app.services.record_fields import system_fill_sources, xunshi_system_content
 
         # 系统带出的栏位（口径见 app/data/record_field_policy.json）不作为缺失项：

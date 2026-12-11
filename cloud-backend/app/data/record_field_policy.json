@@ -19,8 +19,8 @@
         "inspector": "current_user"
       },
       "time_windows": [
-        { "start": "08:00", "end": "12:00" },
-        { "start": "13:00", "end": "18:00" }
+        { "start": "08:00", "end": "12:00", "keywords": ["早上", "上午", "早晨"] },
+        { "start": "13:00", "end": "18:00", "keywords": ["下午"] }
       ],
       "vague_time_phrases": ["早上", "上午", "中午", "下午", "傍晚", "晚上", "凌晨"],
       "ask_when_missing": {},

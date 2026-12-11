@@ -24,7 +24,15 @@ def field_policy() -> dict:
 
 def _record_policy(record_type: str) -> dict:
     records = field_policy().get("records") or {}
-    return records.get(str(record_type or "")) or {}
+    key = str(record_type or "")
+    policy = records.get(key)
+    if isinstance(policy, dict):
+        return policy
+    # 别名兜底：知识包会把「巡视」规范化成「日常巡视记录」，口径仍按「巡视」取。
+    for name, value in records.items():
+        if name and name in key and isinstance(value, dict):
+            return value
+    return {}
 
 
 def system_fill_sources(record_type: str) -> dict[str, str]:
@@ -45,12 +53,28 @@ def default_when_missing(record_type: str) -> dict[str, str]:
     return {str(key): str(value) for key, value in defaults.items() if key and value}
 
 
-def period_window(record_type: str, at: datetime | None = None) -> tuple[str, str] | None:
-    """按口径返回当前时段（上午 08:00-12:00 / 下午 13:00-18:00）。"""
-    windows = [
+def _time_windows(record_type: str) -> list[dict]:
+    return [
         item for item in (_record_policy(record_type).get("time_windows") or [])
         if isinstance(item, dict) and item.get("start") and item.get("end")
     ]
+
+
+def phrase_window(record_type: str, text: str) -> tuple[str, str] | None:
+    """用户明确说「上午/下午」时返回对应时段（关键词见口径配置）。"""
+    content = str(text or "")
+    if not content:
+        return None
+    for item in _time_windows(record_type):
+        keywords = [str(word) for word in (item.get("keywords") or []) if word]
+        if any(word in content for word in keywords):
+            return str(item["start"]), str(item["end"])
+    return None
+
+
+def period_window(record_type: str, at: datetime | None = None) -> tuple[str, str] | None:
+    """按口径返回当前时段（上午 08:00-12:00 / 下午 13:00-18:00）。"""
+    windows = _time_windows(record_type)
     if not windows:
         return None
     clock = (at or now_local()).strftime("%H:%M")
@@ -72,8 +96,10 @@ def strip_vague_times(fields: dict, record_type: str) -> dict:
     for key, value in (fields or {}).items():
         text = str(value or "").strip()
         if "time" in key or "时间" in key:
-            if text and any(phrase in text for phrase in phrases) and not re.search(r"\d", text):
-                continue
+            if text and any(phrase in text for phrase in phrases):
+                # 只有能直接解析的「HH:MM」才保留；「上午」「下午三点」交给时段口径。
+                if not re.fullmatch(r"\d{1,2}[:：]\d{2}", text):
+                    continue
         cleaned[key] = value
     return cleaned
 

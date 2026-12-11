@@ -52,6 +52,13 @@ async def _proposal_work_records(ctx: agent_tools.ToolContext, args: dict[str, A
         # 「早上/下午」这类模糊时间不留成字段值（会被时间校验拦下），
         # 交给系统按上午/下午时段补 08:00-12:00 / 13:00-18:00。
         fields = record_fields.strip_vague_times(fields, record_type)
+        # 用户明确说「上午/下午」时按对应时段取值（关键词见 record_field_policy.json），
+        # 否则晚上补录上午的巡视会被按当前时刻算成下午。
+        window = record_fields.phrase_window(record_type, ctx.message or "")
+        if window and record_fields.system_fill_sources(record_type):
+            window_start, window_end = window
+            fields.setdefault("start_time", window_start)
+            fields.setdefault("end_time", window_end)
         # 模型常把字段填在 fields（字段模板 key）里，顶层 content/section 可能为空；
         # 统一兜底，避免「说了巡视内容却带不出来」。
         content = coalesce_event_field(item, fields, "content")

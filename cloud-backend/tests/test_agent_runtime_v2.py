@@ -316,6 +316,33 @@ class RuntimeV2Test(unittest.TestCase):
         self.assertNotIn("巡视内容", missing)
         self.assertNotIn("巡视开始时间", missing)
         self.assertNotIn("巡视人", missing)
+        # 走真正门禁：validate_plan 会先规范成「日常巡视记录」，口径必须仍命中。
+        plan = {"events": [{
+            "id": "e2", "record_type": "巡视",
+            "fields": {"shijian_11_xunshi": {"section": "临边洞口防护"}},
+        }]}
+        plan_issues = knowledge_runtime.validate_plan(plan)
+        plan_missing = [
+            item for issue in plan_issues
+            if issue.get("type") == "missing_required_field"
+            for item in (issue.get("missing") or [])
+        ]
+        self.assertNotIn("巡视内容", plan_missing)
+        self.assertNotIn("巡视开始时间", plan_missing)
+        self.assertNotIn("巡视人", plan_missing)
+
+    def test_period_window_honours_morning_afternoon_phrase(self):
+        """口径按别名命中，且用户明确说上午/下午时优先于当前时刻。"""
+        from app.services import record_fields
+
+        self.assertEqual(
+            {"content", "start_time", "end_time", "inspector"},
+            set(record_fields.system_fill_sources("日常巡视记录")),
+        )
+        self.assertEqual(("08:00", "12:00"), record_fields.phrase_window("日常巡视记录", "上午去看了现场"))
+        self.assertEqual(("13:00", "18:00"), record_fields.phrase_window("巡视", "下午巡视"))
+        self.assertEqual({}, record_fields.strip_vague_times({"start_time": "上午"}, "巡视"))
+        self.assertEqual({}, record_fields.strip_vague_times({"start_time": "下午三点"}, "巡视"))
 
     def test_candidate_drops_system_placeholder_values_and_fills_defaults(self):
         """模型把系统填充口径写进 fields 要丢弃；缺问题及处理按口径填「符合要求」。"""
