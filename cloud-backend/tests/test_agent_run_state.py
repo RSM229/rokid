@@ -114,6 +114,24 @@ class AgentRunStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(old.error_stage, "stale")
         self.assertIsNotNone(old.finished_at)
 
+    async def test_stale_same_request_id_is_taken_over(self):
+        """同一 request_id 过期后重发应接管重跑，而不是返回 409。"""
+        row_id = await self._insert(
+            request_id="req-stale-same", user_id=11, project_id=None,
+            conversation_id="wx-stale-same", status="running",
+            started_at=datetime.now() - timedelta(hours=1),
+            updated_at=datetime.now() - timedelta(hours=1),
+        )
+        async with self.session_factory() as db:
+            outcome = await agent_run_state.claim_run(
+                db, user_id=11, project_id=None, conversation_id="wx-stale-same",
+                request_id="req-stale-same", stale_seconds=60,
+            )
+        self.assertEqual(outcome.kind, "claimed")
+        self.assertIsNotNone(outcome.trace)
+        self.assertEqual(outcome.trace.id, row_id)
+        self.assertEqual(outcome.trace.status, "running")
+
     async def test_concurrent_claims_have_one_winner(self):
         async def claim(req: str):
             async with self.session_factory() as db:

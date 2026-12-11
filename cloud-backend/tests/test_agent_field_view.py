@@ -196,6 +196,25 @@ class FieldViewValueTest(unittest.TestCase):
         self.assertEqual("1.现场已处理", view._format_inspection_items("1.现场已处理"))
         self.assertEqual("（甲 乙）", view._format_inspection_items("（甲 乙）"))
 
+    def test_patrol_content_is_preprinted_six_items_not_candidate_content(self):
+        """2026-12-12 用户截图：巡视内容＝表式预印六项，不能被候选正文覆盖。"""
+        sections = _sections(
+            {
+                "id": 127, "record_type": "巡视",
+                "section": "临边洞口防护、高处作业",
+                "work_content": "临边洞口防护、高处作业",
+            },
+            {"content": "临边洞口防护、高处作业"},
+        )
+        content = _field(sections, "巡视内容")
+        lines = content["value"].splitlines()
+        self.assertEqual(6, len(lines))
+        self.assertTrue(lines[0].startswith("① 施工单位是否按工程设计文件"))
+        self.assertNotIn("临边洞口防护", content["value"])
+        self.assertEqual(
+            "临边洞口防护、高处作业", _field(sections, "巡视的工程部位")["value"],
+        )
+
     def test_photo_field_shows_count_not_url_list(self):
         sections = _sections({
             "id": 126, "record_type": "验收",

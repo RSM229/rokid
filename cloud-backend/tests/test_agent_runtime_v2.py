@@ -10,6 +10,7 @@ import unittest
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 _WORKDIR = tempfile.mkdtemp(prefix="gdjl_runtime_v2_")
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + str(
@@ -155,6 +156,204 @@ class RuntimeV2Test(unittest.TestCase):
             "candidates": [{"record_type": "巡视", "date": "2026-12-02", "content": "现场巡视"}],
         }))
         self.assertEqual(result["error"]["code"], "MISSING_SOURCE")
+
+    def test_proposal_uses_preprinted_content_and_keeps_section(self):
+        """房建巡视内容取表式预印六项；部位仍从 fields 带出。"""
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx(set()), {
+            "candidates": [{
+                "record_type": "巡视",
+                "date": "2026-12-12",
+                "fields": {"section": "3号楼二层", "content": "临边洞口防护、高处作业"},
+            }],
+        }))
+        self.assertTrue(result["ok"])
+        event = result["review_plan"]["plan"]["events"][0]
+        self.assertIn("施工单位是否按", event["content"])
+        self.assertEqual(event["section"], "3号楼二层")
+
+    def test_proposal_prefills_pangzhan_template_checklist(self):
+        """旁站候选按关键工序带出施工情况要点 + 监理情况检查项（每项待核）。"""
+        with patch("app.services.pangzhan_templates._dynamic_generate", return_value=None):
+            result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx(set()), {
+                "candidates": [{
+                    "record_type": "旁站",
+                    "date": "2026-12-12",
+                    "section": "3号楼二层梁板",
+                    "station_process": "混凝土浇筑",
+                }],
+            }))
+        self.assertTrue(result["ok"])
+        entity = result["review_plan"]["plan"]["events"][0]["entity_fields"]
+        self.assertIn("待核", entity["station_content"])
+        self.assertIn("坍落度", entity["station_supervision_status"])
+
+    def test_pangzhan_common_fallback_loaded_from_data_file(self):
+        """通用兜底检查项由 app/data/pangzhan_common_template.json 驱动。"""
+        from app.services import pangzhan_templates
+
+        construction, supervision, source = pangzhan_templates.match_template(
+            "未识别工序xyz", allow_dynamic=False,
+        )
+        self.assertEqual("通用兜底", source)
+        self.assertTrue(construction)
+        self.assertTrue(supervision)
+
+    def test_pangzhan_builtin_templates_loaded_from_data_file(self):
+        """内置工序范本由 app/data/pangzhan_builtin_templates.json 驱动。"""
+        from app.services import pangzhan_templates
+
+        entries = pangzhan_templates._load_builtin_templates()
+        self.assertEqual(27, len(entries))
+        self.assertIn("静压桩", entries[0][0])
+        self.assertTrue(entries[0][1])
+        self.assertTrue(entries[0][2])
+
+    def test_pangzhan_rag_prefill_prefers_retrieved_context(self):
+        """RAG 有命中时优先于内置 JSON，并在来源里标注命中文档。"""
+        from app.services import pangzhan_templates
+
+        hits = [{
+            "source_name": "旁站记录范本汇编",
+            "content": "混凝土浇筑旁站应检查坍落度、配合比与振捣情况。",
+            "score": 0.9,
+        }]
+        answers = {"construction": ["核对坍落度"], "supervision": ["是否按配合比拌制"]}
+        with patch("app.services.rag_index.search", return_value=hits), \
+                patch("app.services.model_gateway.chat_completion",
+                      new=AsyncMock(return_value=(json.dumps(answers, ensure_ascii=False), {}))):
+            construction, supervision, source = pangzhan_templates.match_template(
+                "RAG测试工序-Z9", use_rag=True, allow_dynamic=False,
+            )
+        self.assertEqual(["核对坍落度"], construction)
+        self.assertEqual(["是否按配合比拌制"], supervision)
+        self.assertTrue(source.startswith("范本检索"))
+        self.assertIn("旁站记录范本汇编", source)
+
+    def test_pangzhan_rag_falls_back_when_no_hit(self):
+        """RAG 无命中时回落 JSON 通用兜底。"""
+        from app.services import pangzhan_templates
+
+        with patch("app.services.rag_index.search", return_value=[]):
+            construction, supervision, source = pangzhan_templates.match_template(
+                "RAG测试空命中-Z9", use_rag=True, allow_dynamic=False,
+            )
+        self.assertEqual("通用兜底", source)
+        self.assertTrue(construction)
+        self.assertTrue(supervision)
+
+    def test_pangzhan_rag_miss_uses_llm_before_builtin(self):
+        """RAG 未命中时先走大模型，内置 JSON 只做最后防线。"""
+        from app.services import pangzhan_templates
+
+        pangzhan_templates._DYNAMIC_ENABLED = True
+        pangzhan_templates._DYNAMIC_CACHE.clear()
+        answers = {"construction": ["大模型要点A"], "supervision": ["大模型检查A"]}
+        try:
+            with patch("app.services.pangzhan_templates._match_user", return_value=None), \
+                    patch("app.services.rag_index.search", return_value=[]), \
+                    patch("app.services.model_gateway.chat_completion",
+                          new=AsyncMock(return_value=(json.dumps(answers, ensure_ascii=False), {}))):
+                construction, supervision, source = pangzhan_templates.match_template(
+                    "混凝土浇筑", use_rag=True, allow_dynamic=True,
+                )
+        finally:
+            pangzhan_templates._DYNAMIC_CACHE.pop("混凝土浇筑", None)
+            pangzhan_templates._DYNAMIC_ENABLED = True
+        self.assertEqual(["大模型要点A"], construction)
+        self.assertEqual(["大模型检查A"], supervision)
+        self.assertEqual("大模型生成", source)
+
+    def test_pangzhan_learned_template_has_priority(self):
+        """项目学习模板优先于 RAG / 内置 JSON。"""
+        from app.services import pangzhan_templates
+
+        rows = [(["混凝土浇筑"], ["学习要点1"], ["学习检查1"])]
+        with patch("app.services.pangzhan_templates._learned_rows", return_value=rows):
+            construction, supervision, source = pangzhan_templates.match_template(
+                "三层梁板混凝土浇筑", use_rag=True, allow_dynamic=False, project_id=9,
+            )
+        self.assertEqual(["学习要点1"], construction)
+        self.assertEqual(["学习检查1"], supervision)
+        self.assertEqual("学习模板", source)
+
+    def test_pangzhan_split_checklist_strips_numbering_and_values(self):
+        from app.services import pangzhan_templates
+
+        text = "1. 施工人员到岗情况（待核）\n2. 材料报验：10 吨\n- 安全防护是否到位"
+        self.assertEqual(
+            ["施工人员到岗情况", "材料报验", "安全防护是否到位"],
+            pangzhan_templates._split_checklist(text),
+        )
+
+    def test_candidate_reply_lists_recognized_fields(self):
+        """候选回执要带出已识别字段，而不只是一句「已整理 N 条候选」。"""
+        from app.services.agent_runtime_proposals import _candidate_reply
+
+        event = {
+            "record_type": "巡视",
+            "fields": {"gd_b_214_xunshi": {}},
+            "entity_fields": {
+                "section": "临边洞口防护、高处作业",
+                "content": "1. 施工单位是否按图施工\n2. 使用的工程材料是否合格",
+            },
+        }
+        reply = _candidate_reply([event])
+        self.assertIn("巡视的工程部位：临边洞口防护", reply)
+        self.assertIn("巡视内容：\n  1. 施工单位是否按图施工\n  2. 使用的工程材料是否合格", reply)
+
+    def test_xunshi_content_not_required_as_ask_field(self):
+        """巡视内容由系统六项带出，不作为缺失必填项追问。"""
+        from app.services.knowledge_compiler import runtime as knowledge_runtime
+
+        event = {
+            "id": "e1", "record_type": "巡视",
+            "fields": {"shijian_11_xunshi": {"section": "临边洞口防护"}},
+        }
+        issues = knowledge_runtime._required_issues(
+            event, "巡视", knowledge_runtime.load_pack(),
+        )
+        missing = [item for issue in issues for item in (issue.get("missing") or [])]
+        self.assertNotIn("巡视内容", missing)
+        self.assertNotIn("巡视开始时间", missing)
+        self.assertNotIn("巡视人", missing)
+
+    def test_candidate_drops_system_placeholder_values_and_fills_defaults(self):
+        """模型把系统填充口径写进 fields 要丢弃；缺问题及处理按口径填「符合要求」。"""
+        result = asyncio.run(agent_runtime_v2._proposal_work_records(_proposal_ctx(set()), {
+            "candidates": [{
+                "record_type": "巡视",
+                "date": "2026-12-12",
+                "fields": {
+                    "section": "3号楼二层",
+                    "start_time": "按系统当前时间自动记录",
+                    "inspector": "按系统当前登录用户自动带出",
+                },
+            }],
+        }))
+        self.assertTrue(result["ok"])
+        entity = result["review_plan"]["plan"]["events"][0]["entity_fields"]
+        self.assertNotIn("start_time", entity)
+        self.assertNotIn("inspector", entity)
+        self.assertEqual("符合要求", entity["problems"])
+        self.assertEqual("符合要求", entity["treatment"])
+        self.assertNotIn("有没有发现问题", result["reply"])
+        self.assertIn("符合要求", result["reply"])
+
+    def test_auto_content_uses_preprinted_items(self):
+        """房建巡视内容取表式预印六项，不用模型自拟的复述句。"""
+        from app.services.record_fields import auto_content_text, xunshi_system_content
+
+        text = auto_content_text("gd_b_214_xunshi")
+        self.assertIn("施工单位是否按", text)
+        self.assertIn("安全文明施工", text)
+        self.assertEqual("", auto_content_text("shijian_11_xunshi"))
+        # 市政表单没有 auto 标记时，回退到知识包里的系统六项
+        municipal = xunshi_system_content("shijian_11_xunshi")
+        self.assertIn("施工单位是否按", municipal)
+        self.assertIn("安全文明施工", municipal)
+        # 去掉外层括号，按序号分行
+        self.assertTrue(municipal.startswith("1. 施工单位是否按"))
+        self.assertIn("\n6. 其他", municipal)
 
     def test_proposal_rejects_unread_source(self):
         ctx = SimpleNamespace(
@@ -737,7 +936,8 @@ class RuntimeV2Test(unittest.TestCase):
             finally:
                 agent_runtime_v2.model_gateway.chat_completion_message = original
             self.assertTrue(result.get("review_plan"))
-            self.assertEqual(result["review_plan"]["plan"]["events"][0]["content"], "模板拆除")
+            self.assertIn("施工单位是否按",
+                          result["review_plan"]["plan"]["events"][0]["content"])
             events = (await db.execute(__import__("sqlalchemy").select(AgentSessionEvent))).scalars().all()
             types = [event.type for event in events]
             self.assertIn("user/message", types)

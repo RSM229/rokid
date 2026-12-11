@@ -1,6 +1,7 @@
 """提案类工具（从 agent_tools 拆出）。"""
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from typing import Any
@@ -9,7 +10,7 @@ from sqlalchemy import select
 
 from app.services.agent_tool_base import ToolContext, invalid as _invalid, ok as _ok
 from app.services.agent_tools_read import _norm_record_type
-from app.services.record_fields import event_date_for_proposal
+from app.services.record_fields import coalesce_event_field, event_date_for_proposal
 
 
 async def _proposal_create_hazard(ctx: ToolContext, args: dict) -> dict:
@@ -72,12 +73,49 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
         if not isinstance(item, dict):
             continue
         record_type = _norm_record_type(str(item.get("record_type") or "待定"))
-        content = str(item.get("content") or item.get("work_content") or "").strip()
+        raw_fields = item.get("fields")
+        fields: dict[str, str] = {}
+        if isinstance(raw_fields, dict):
+            for key, value in raw_fields.items():
+                if isinstance(value, dict):
+                    for inner_key, inner_value in value.items():
+                        text = str(inner_value).strip()
+                        if text:
+                            fields[str(inner_key)] = text
+                    continue
+                text = str(value).strip()
+                if text:
+                    fields[str(key)] = text
+        # 模型常把字段填在 fields（字段模板 key）里，顶层 content/section 可能为空；
+        # 统一兜底，避免「说了巡视内容却带不出来」。
+        content = coalesce_event_field(item, fields, "content")
+        section = coalesce_event_field(item, fields, "section")
+        location = coalesce_event_field(item, fields, "location")
+        problems = coalesce_event_field(item, fields, "problems")
+        treatment = coalesce_event_field(item, fields, "treatment")
         date_value, date_source = event_date_for_proposal(item, record_type or "")
-        section = str(item.get("section") or "").strip()
-        location = str(item.get("location") or "").strip()
         if not (content or section or location):
             continue
+        from app.services import pangzhan_templates
+
+        if record_type == "旁站":
+            # 与直接建档口径一致：按关键工序范本补「施工情况要点 + 监理情况检查项」，
+            # 用户已口述的 content/station_content/supervision 优先，不被覆盖。
+            process = str(fields.get("station_process") or item.get("station_process") or section).strip()
+            hint = " ".join(str(x or "").strip() for x in (section, location, content) if str(x or "").strip())[:200]
+            fields = await asyncio.to_thread(
+                pangzhan_templates.prefill_for_fields, process, fields,
+                content=content, allow_dynamic=True, use_rag=True,
+                hint=hint, project_id=ctx.project_id,
+            )
+            if not content:
+                # 施工情况用范本要点兜底，候选正文不再为空（必填校验也依赖它）。
+                content = str(fields.get("station_content") or "").strip()
+                if content:
+                    # 知识包硬门禁禁止「待核」等资料缺口词进入候选正文；
+                    # 记录字段 station_content 仍保留待核标记（与直接建档一致）。
+                    item["_content_from_prefill"] = True
+                    content = pangzhan_templates.strip_pending_marks(content)
         evidence_ids: list[str] = []
         if ctx.attachment_ids:
             sources = item.get("sources")
@@ -109,6 +147,7 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
             "location": location,
             "section": section,
             "content": content,
+            "content_from_prefill": bool(item.get("_content_from_prefill")),
             "date": date_value,
             "date_confirmed": bool(date_value),
             "date_source": date_source,
@@ -119,11 +158,12 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
             "record_type_confidence": 0.9 if record_type != "待定" else 0.4,
             "fields": {},
             "entity_fields": {
+                **fields,
                 "section": section,
                 "location": location,
                 "content": content,
-                "problems": str(item.get("problems") or ""),
-                "treatment": str(item.get("treatment") or ""),
+                "problems": problems,
+                "treatment": treatment,
             },
             "import_simple": True,
             "item_status": "ready" if record_type != "待定" else "needs_type",
@@ -181,7 +221,11 @@ async def _proposal_create_work_records(ctx: ToolContext, args: dict) -> dict:
         "execution_result": None, "plan": plan,
         "issues": agent_review_plan.review_issues(plan),
     }
-    return _ok(
-        f"已整理 {len(events)} 条候选，请核对后确认。",
-        review_plan=payload,
-    )
+    summary = f"已整理 {len(events)} 条候选，请核对后确认。"
+    for event in events[:3]:
+        detail = str(
+            event.get("content") or event.get("section") or event.get("title") or ""
+        ).strip()
+        if detail:
+            summary += f"\n- {event.get('record_type') or '待定'}：{detail[:80]}"
+    return _ok(summary, review_plan=payload)

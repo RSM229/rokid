@@ -142,6 +142,7 @@ async def init_db():
     from app.models import collaboration, project_archive  # noqa: F401
     from app.models import szcj_push_code  # noqa: F401  # 穗建通定位码回写
     from app.models import szcj_external_code  # noqa: F401  # 穗建通上游编码映射
+    from app.models import pangzhan_template  # noqa: F401  # 旁站检查项学习模板
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_reconcile_missing_columns)

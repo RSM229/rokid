@@ -248,6 +248,20 @@ def _required_issues(event: dict[str, Any], record: str,
         return []
     form = str(next(iter(fields_obj.keys())) or "")
     required = record_field_spec.required_ask_fields(form)
+    if record == "巡视":
+        from app.services.record_fields import system_fill_sources, xunshi_system_content
+
+        # 系统带出的栏位（口径见 app/data/record_field_policy.json）不作为缺失项：
+        # 巡视内容由表式六项带出、开始时间按系统当前时间、巡视人按当前登录用户。
+        # 否则用户只给部位时会被这些栏位卡住、反过来追问检查结果。
+        system_filled = {
+            key for key in system_fill_sources(record)
+            if key != "content" or xunshi_system_content(form)
+        }
+        required = [
+            field for field in required
+            if (field.get("canonical") or field.get("key")) not in system_filled
+        ]
     if not required:
         return []
     flattened: dict[str, Any] = {}

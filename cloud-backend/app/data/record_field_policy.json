@@ -1,0 +1,33 @@
+{
+  "_comment": "记录字段的「系统填充」口径：哪些栏位由系统带出、缺哪些栏位要追问。改口径只改这里，不在代码里写死字段清单。",
+  "placeholder_phrases": [
+    "自动带出",
+    "自动记录",
+    "自动生成",
+    "自动填充",
+    "由系统",
+    "系统生成",
+    "系统预印",
+    "按系统"
+  ],
+  "records": {
+    "巡视": {
+      "system_fill": {
+        "content": "form_template",
+        "start_time": "period_default",
+        "end_time": "period_default",
+        "inspector": "current_user"
+      },
+      "time_windows": [
+        { "start": "08:00", "end": "12:00" },
+        { "start": "13:00", "end": "18:00" }
+      ],
+      "vague_time_phrases": ["早上", "上午", "中午", "下午", "傍晚", "晚上", "凌晨"],
+      "ask_when_missing": {},
+      "default_when_missing": {
+        "problems": "符合要求",
+        "treatment": "符合要求"
+      }
+    }
+  }
+}

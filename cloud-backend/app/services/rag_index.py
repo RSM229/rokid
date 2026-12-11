@@ -166,6 +166,7 @@ _MODEL_MODULES = (
     "regulation_chunk", "signature", "meeting", "progress", "parallel",
     "resources", "visa", "equipment", "ledger", "miniprogram",
     "wechat_subscription", "regulation_version", "notification", "model_config",
+    "pangzhan_template",
 )
 _models_ready = False
 
@@ -207,6 +208,18 @@ def _table_version(session: Session) -> tuple[int, int]:
     """(行数, 最大 id) —— 任一变化即表示索引内容已更新。"""
     row = session.execute(select(func.count(KbChunk.id), func.max(KbChunk.id))).one()
     return int(row[0] or 0), int(row[1] or 0)
+
+
+def index_version() -> tuple[int, int] | None:
+    """当前索引版本（行数, 最大 id），供外部缓存按语料变化失效。"""
+    try:
+        session = get_sync_session()
+        try:
+            return _table_version(session)
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 — 版本不可用不影响主流程
+        return None
 
 
 def _cut(text: str) -> list[str]:

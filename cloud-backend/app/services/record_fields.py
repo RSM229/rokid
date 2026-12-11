@@ -1,9 +1,119 @@
 """监理记录字段口径。草稿可补录，提交前校验；结论与签章不得自动代办。"""
+import json
+import re
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
+
 from fastapi import HTTPException
 
 CN_TZ = timezone(timedelta(hours=8))
 ACCEPTANCE_RESULTS = ("合格", "不合格", "待整改")
+
+# 系统填充口径的数据源：哪些栏位由系统带出、缺哪些要追问。
+_POLICY_PATH = Path(__file__).resolve().parents[1] / "data" / "record_field_policy.json"
+
+
+@lru_cache(maxsize=1)
+def field_policy() -> dict:
+    try:
+        return json.loads(_POLICY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _record_policy(record_type: str) -> dict:
+    records = field_policy().get("records") or {}
+    return records.get(str(record_type or "")) or {}
+
+
+def system_fill_sources(record_type: str) -> dict[str, str]:
+    """返回「系统带出」的栏位 → 取值方式（form_template/system_now/current_user）。"""
+    fill = _record_policy(record_type).get("system_fill") or {}
+    return {str(key): str(value) for key, value in fill.items() if key and value}
+
+
+def ask_when_missing(record_type: str) -> dict[str, str]:
+    """返回「缺失时要追问用户」的栏位 → 追问话术。"""
+    questions = _record_policy(record_type).get("ask_when_missing") or {}
+    return {str(key): str(value) for key, value in questions.items() if key and value}
+
+
+def default_when_missing(record_type: str) -> dict[str, str]:
+    """返回「缺失时按系统口径补默认值」的栏位 → 默认值（如巡视无问题时填符合要求）。"""
+    defaults = _record_policy(record_type).get("default_when_missing") or {}
+    return {str(key): str(value) for key, value in defaults.items() if key and value}
+
+
+def period_window(record_type: str, at: datetime | None = None) -> tuple[str, str] | None:
+    """按口径返回当前时段（上午 08:00-12:00 / 下午 13:00-18:00）。"""
+    windows = [
+        item for item in (_record_policy(record_type).get("time_windows") or [])
+        if isinstance(item, dict) and item.get("start") and item.get("end")
+    ]
+    if not windows:
+        return None
+    clock = (at or now_local()).strftime("%H:%M")
+    for item in windows:
+        if clock < str(item["end"]):
+            return str(item["start"]), str(item["end"])
+    last = windows[-1]
+    return str(last["start"]), str(last["end"])
+
+
+def strip_vague_times(fields: dict, record_type: str) -> dict:
+    """丢弃「早上/下午」这类模糊时间值，交给按时段补默认时间。"""
+    phrases = tuple(
+        str(item) for item in (_record_policy(record_type).get("vague_time_phrases") or []) if item
+    )
+    if not phrases:
+        return dict(fields or {})
+    cleaned = {}
+    for key, value in (fields or {}).items():
+        text = str(value or "").strip()
+        if "time" in key or "时间" in key:
+            if text and any(phrase in text for phrase in phrases) and not re.search(r"\d", text):
+                continue
+        cleaned[key] = value
+    return cleaned
+
+
+def apply_missing_defaults(values: dict, record_type: str) -> dict:
+    """给缺失栏位补口径默认值；用户/材料已给值的栏位不动。"""
+    filled = dict(values or {})
+    for key, value in default_when_missing(record_type).items():
+        if not str(filled.get(key) or "").strip():
+            filled[key] = value
+    return filled
+
+
+def strip_system_placeholders(fields: dict, record_type: str) -> dict:
+    """去掉模型把「系统填充口径」写成字段值的说明文字。
+
+    模型会把提示词里的「按系统当前时间自动记录」当成字段值填进 fields，
+    落库后详情页就显示这句话而不是真实时间。这些说明不是业务数据，直接丢弃，
+    由系统填充/追问逻辑接管；用户或材料给出的真实值不受影响。
+    """
+    sources = system_fill_sources(record_type)
+    if not sources:
+        return dict(fields or {})
+    phrases = tuple(str(item) for item in (field_policy().get("placeholder_phrases") or []) if item)
+    cleaned = {}
+    for key, value in (fields or {}).items():
+        text = str(value or "").strip()
+        if key in sources and text and any(phrase in text for phrase in phrases):
+            continue
+        cleaned[key] = value
+    return cleaned
+
+
+def missing_field_questions(record_type: str, values: dict) -> list[str]:
+    """按口径列出缺失栏位的追问话术（有值就不再问）。"""
+    questions = []
+    for key, question in ask_when_missing(record_type).items():
+        if not str((values or {}).get(key) or "").strip():
+            questions.append(question)
+    return questions
 
 
 def now_local():
@@ -29,6 +139,36 @@ def business_date(record):
     return (getattr(record, "station_start_time", None) or
             getattr(record, "inspection_start_time", None) or
             getattr(record, "created_at", None) or now_local()).date()
+
+
+# 候选的顶层字段与 fields（字段模板）可能用不同名字；落库前按这里统一兜底。
+_EVENT_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "section": ("section", "work_area", "station_part", "part"),
+    "location": ("location", "address"),
+    "content": ("content", "work_content", "inspection_content", "activity"),
+    "problems": ("problems", "problem", "issue", "inspection_remark"),
+    "treatment": ("treatment", "handling"),
+}
+
+
+def coalesce_event_field(item, fields, name: str) -> str:
+    """取候选值：顶层字段为空时，用 fields 里的同一字段/同义键兜底。
+
+    模型按 record_field_template 把内容填进 fields（如 content/section），
+    如果落库只读顶层 content/section，用户说了却带不出来（巡视内容为空）。
+    """
+    candidates = (name, *_EVENT_FIELD_ALIASES.get(name, ()))
+    for source in (item, fields):
+        if not isinstance(source, dict):
+            continue
+        for key in candidates:
+            value = source.get(key)
+            if value in (None, ""):
+                continue
+            text = str(value).strip()
+            if text:
+                return text
+    return ""
 
 
 # 「无异常」类结论：不是「发现问题」，落文书正文时不冠「发现问题：」前缀（与 agent_tools._NO_ISSUE_HINTS 同口径）
@@ -67,6 +207,67 @@ def validate_times(start, end):
         raise HTTPException(400, "现场时间请使用北京时间，不带时区偏移")
     if start and end and end < start:
         raise HTTPException(400, "结束时间不能早于开始时间")
+
+
+def auto_content_text(form_code: str) -> str:
+    """表式中由系统生成的内容栏（如房建巡视六项检查内容）的预印原文。
+
+    这类栏目不能由模型自拟；候选、回执、落库统一用表式原文。
+    """
+    if not form_code:
+        return ""
+    try:
+        from app.services import record_field_spec
+
+        for field in record_field_spec.fields_of(form_code):
+            if field.get("canonical") != "content" or field.get("kind") != "auto":
+                continue
+            raw = str(field.get("raw_label") or field.get("label") or "").strip()
+            if "：" in raw:
+                raw = raw.split("：", 1)[-1].strip()
+            return raw
+    except Exception:  # noqa: BLE001 — 字段清单不可用时保持模型原文
+        return ""
+    return ""
+
+
+def _format_content_items(value: str) -> str:
+    """把「（1.… 2.… 6.其他）」拆成带序号的分行清单，去掉外层括号。"""
+    text = str(value or "").strip().strip("（）() ")
+    parts = [part.strip() for part in re.split(r"\s*(?=\d+[.、])", text) if part.strip()]
+    if len(parts) <= 1:
+        return text
+    items = [re.sub(r"^\d+[.、]\s*", "", part) for part in parts]
+    return "\n".join(f"{index}. {item}" for index, item in enumerate(items, 1) if item)
+
+
+def xunshi_system_content(form_code: str) -> str:
+    """巡视类「巡视内容」的系统预印原文（六项检查内容）。
+
+    优先取字段清单里 kind=auto 的内容栏（房建 GD-B-214）；市政等表单没有
+    标 auto 时，回退到知识包里「巡视记录 / 巡视内容 / 系统生成」的标签原文。
+    """
+    text = auto_content_text(form_code)
+    if text:
+        return _format_content_items(text)
+    try:
+        from app.services.knowledge_compiler.runtime import load_pack
+
+        pack = load_pack()
+        for field in (pack.get("objects") or {}).get("fields") or []:
+            if str(field.get("record_type") or "") != "巡视记录":
+                continue
+            if str(field.get("section") or "") != "巡视内容":
+                continue
+            if not field.get("system_generated"):
+                continue
+            label = str(field.get("label") or "").strip()
+            if label:
+                body = label.split("：", 1)[-1].strip() if "：" in label else label
+                return _format_content_items(body)
+    except Exception:  # noqa: BLE001 — 知识包不可用时由调用方回退
+        return ""
+    return ""
 
 
 def validate_record(record, project):

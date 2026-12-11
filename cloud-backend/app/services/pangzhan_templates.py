@@ -1,17 +1,26 @@
-"""旁站记录工序范本库（内置 + 用户自定义 + 动态生成）。
 
-来源：D:\\rokid\\rokid\\文档\\旁站记录范本汇编（19类工序）.md（19 类房建工序）
-      + 市政道路/排水/桥梁常见工序（2026-11-27 补充）
+"""旁站记录工序范本库（数据文件 + 用户自定义 + 动态生成）。
+
+数据来源：
+  - 内置范本：app/data/pangzhan_builtin_templates.json（19 类房建 + 市政工序）
+  - 通用兜底：app/data/pangzhan_common_template.json
+  - 用户自定义：文档/旁站记录范本汇编（19类工序）.md（可用 PANGZHAN_USER_TEMPLATE 覆盖）
 
 三条通道（优先级从高到低）：
   1. 用户自定义模板：从文档目录的 md 读取，热加载（改文件即生效，无需重启）
-  2. 内置模板：19 类房建 + 市政工序关键词匹配
-  3. 动态生成：未知工序时调用模型生成检查项（带缓存，结果不稳定时回落通用）
+  2. 学习模板：用户确认/修改过的项目级工序清单（数据库，越用越准）
+  3. RAG 范本检索：用工序/部位/口述描述检索范本、规范与同项目历史记录
+  4. 大模型生成：RAG 未命中时按工序生成检查项（提示词在 RAG 配置 dynamic 段）
+  5. 内置模板：JSON 文件按工序关键词匹配，热加载（最后防线）
+  6. 通用兜底：JSON 数据文件
 
 口径（用户 2026-11-27 选定）：带出检查项清单 + 待填，不预填"符合要求"类结论。
 """
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import json
 import re
 import os
 import time
@@ -26,191 +35,234 @@ _DEFAULT_USER_TEMPLATE = (
 )
 USER_TEMPLATE_PATH = Path(os.getenv("PANGZHAN_USER_TEMPLATE", str(_DEFAULT_USER_TEMPLATE)))
 
-# 每类：(关键词元组, 施工情况要点列表, 监理情况检查项列表)
-TEMPLATES: list[tuple[tuple[str, ...], list[str], list[str]]] = [
-    # ===== 房建 19 类（来自范本 md） =====
-    (
-        ("静压桩", "压桩", "接桩", "管桩"),
-        ["桩机司机/起重工/电焊工等特种工上岗证情况", "施工机械设备（桩机）台数", "当天桩进场数量",
-         "当天完成压桩数量及最大/最小压力"],
-        ["压桩顺序符合施工方案", "接桩同心度、垂直度、焊缝质量符合规范", "焊缝自然冷却时间≥1min",
-         "端板清理干净、焊接层数≥2层、内层焊缝清理", "复核桩定位、垂直度、桩顶标高符合设计"],
-    ),
-    (
-        ("梁柱节点", "节点钢筋", "梁板柱"),
-        ["质检员、施工员到岗情况", "特殊工种上岗证情况", "梁柱节点钢筋施工情况", "施工单位自检情况"],
-        ["钢筋绑扎（搭接、焊接）按方案执行", "钢筋锚固符合设计规范", "加强筋布置符合设计规范",
-         "钢筋间距符合设计规范", "保护层设置符合设计规范", "梁板柱尺寸符合设计", "节点混凝土振捣密实"],
-    ),
-    (
-        ("混凝土", "砼", "浇筑", "墙柱", "梁板", "底板", "楼板"),
-        ["质检员/安全员到岗及各工种到场人数", "振捣器/泵车等机械设备台数", "商品混凝土配合比单编号、强度等级、坍落度",
-         "浇筑量与浇筑顺序", "试块留置（标养/同条件/拆模）组数"],
-        ["坍落度抽查（每组试块3个数据，含车号与时间）", "运输/浇筑/间歇时间未超初凝时间",
-         "施工缝留置位置及处理符合方案", "混凝土无漏振过振", "主要受力筋、负弯矩筋无位移"],
-    ),
-    (
-        ("钢结构", "吊装", "构件安装", "桁架"),
-        ["技术负责人/质检员/安全员到岗", "吊装指挥及特殊工上岗证", "机械设备及测量仪器到位", "钢结构吊装情况", "自检与安全防护情况"],
-        ["吊装按方案及安全专项方案执行", "基础轴线/标高/锚栓/支承面符合设计", "构件验收：顶紧面、垂直度、侧弯度符合设计",
-         "主体结构尺寸符合规范", "主要构件中心线/标高基准点核验正确", "安装精度与现场焊缝组对精度复核", "构件表面质量检查"],
-    ),
-    (
-        ("回填土", "回填", "分层碾压", "压实", "环刀"),
-        ["质检员/安全员到岗指挥", "特殊工上岗证", "施工机械设备", "回填土（含砂石垫层）检验", "回填分层标记"],
-        ["基底清理干净无积水垃圾", "按规范用压路机/打夯机分层碾压夯实", "回填土执行施工方案", "环刀取样检测密实度符合设计"],
-    ),
-    (
-        ("防水", "卷材", "地下室底板防水", "附加层"),
-        ["防水材料进场与复试情况", "喷灯/皮锤等工具到位", "防水操作人员持证上岗", "施工方案报审情况"],
-        ["材料品种规格符合要求、复试报告合格", "基层清理干净", "材料厚度抽查（多处）符合设计",
-         "搭接宽度抽查符合规范", "阴角附加层按要求设置", "铺设平整无起拱气泡", "接头敲实、搭接粘结牢固"],
-    ),
-    (
-        ("水压试验", "承压管道", "压力降", "稳压"),
-        ["水压试验方案报审", "质检员/安全员到岗、特殊工上岗证", "试验设备与压力表检定证书"],
-        ["试验准备与操作符合方案规范", "试验水压为工作压力1.5倍", "稳压时间符合规范", "压力降符合验收规范",
-         "阀门及连接处无渗漏", "水箱满水24h无渗漏"],
-    ),
-    (
-        ("灌水试验", "排水系统灌水", "通球"),
-        ["灌水试验方案报审", "质检员/安全员到岗、特殊工上岗证", "试验设备到位状态良好"],
-        ["试验符合方案规范", "灌水高度符合设计", "灌水持续时间符合规范", "管道及接口无渗漏",
-         "排水立管及水平干管通球率100%", "排水通畅"],
-    ),
-    (
-        ("冲洗", "消毒", "给水管道"),
-        ["冲洗消毒方案报审", "质检员/安全员到岗、特殊工上岗证", "冲洗消毒设备到位", "室外给水管防腐检查"],
-        ["试压后冲洗达到设计规范", "饮用水消毒（游离氯20~30mg/L、滞留≥24h、再冲洗2遍）",
-         "消毒后取样检测符合饮用水卫生要求"],
-    ),
-    (
-        ("试运行", "调试", "联动"),
-        ["试运行及调试方案报审", "技术负责人/质检员/安全员到岗", "机械设备与检测仪器配置到位"],
-        ["水压/灌水/通球/冲洗消毒等前置试验符合要求", "卫生器具满水试验符合要求", "地漏及清扫口排水试验",
-         "消火栓系统检测", "安全阀及报警联动测试", "电动调节阀动作与行程伺服时间符合设计"],
-    ),
-    (
-        ("接地电阻", "绝缘电阻", "接地测试"),
-        ["测试方案报审", "质检员/安全员到岗、特殊工上岗证", "测试仪器检定证书有效", "测试记录数据真实"],
-        ["测试过程符合方案", "绝缘电阻符合设计规范", "接地电阻与PE/PEN导通符合规范", "插座安装接线符合规范",
-         "电缆直流耐压试验符合设计", "中性点接地符合设计", "金属支架/导管接地可靠"],
-    ),
-    (
-        ("吊芯", "抽芯", "变压器", "电动机"),
-        ["吊芯/抽芯方案报审", "质检员/安全员到岗、特殊工上岗证", "机械设备到位状态良好", "检查情况正常"],
-        ["吊芯抽芯过程符合方案", "变压器/电动机无明显缺陷", "检查记录数据真实"],
-    ),
-    (
-        ("电气设备调试", "继电保护", "负荷试运行"),
-        ["调试方案报审", "技术负责人/质检员/安全员到岗", "设备到位状态良好", "调试记录真实"],
-        ["电缆与继电保护调试结果符合设计", "大电流节点温升符合规范", "空载与负荷试运行结果符合设计", "调试过程执行方案"],
-    ),
-    (
-        ("不间断电源", "UPS", "重复接地"),
-        ["方案报审", "质检员/安全员到岗、特殊工上岗证", "设备到位状态良好", "检验情况正常"],
-        ["输出端N线接地符合设计", "重复接地符合设计", "性能试验执行方案", "输入输出电特性符合设计及产品文件"],
-    ),
-    (
-        ("母线", "工频耐压", "交接试验"),
-        ["试验方案审核通过", "质检员/安全员到岗、特殊工上岗证", "试验装置到位状态良好", "检验记录真实"],
-        ["高压母线交流工频耐压试验符合规范", "低压母线交接试验符合规范", "试验过程执行方案"],
-    ),
-    (
-        ("照明", "通电试运行", "灯具", "调速开关"),
-        ["试运行方案审核通过", "技术负责人/质检员/安全员到岗", "试验装置到位", "试运行记录真实"],
-        ["灯具控制回路符合设计", "回路控制与配电箱标识一致", "控制顺序符合设计", "开关与灯具顺序对应",
-         "调速开关与风扇转向符合功能要求", "照明系统通电运行符合规范", "试运行执行方案"],
-    ),
-    (
-        ("通风", "空调设备", "制冷机组", "冷却塔"),
-        ["试运行调试验核", "技术负责人/质检员/安全员到岗", "试验装置到位", "试运行记录真实"],
-        ["制冷设备严密性试验与技术数据符合设计", "制冷机组吹污/气密/真空试验合格", "制冷管道强度气密真空试验合格",
-         "试运行执行方案且平稳安全"],
-    ),
-    (
-        ("系统调试", "联合试运转", "防排烟", "风量"),
-        ["调试验核", "技术负责人/质检员/安全员到岗", "试验装置到位", "调试记录真实"],
-        ["风机/水泵运转2h轴承温度符合规定", "冷却塔运转正常噪声达标", "制冷机组连续运转超8h", "电控阀门操作灵活可靠",
-         "总风量与设计差值≤10%", "温湿度符合设计", "防排烟风量与正压测试符合消防规定", "调试过程执行方案"],
-    ),
-    (
-        ("电梯", "整机试运行"),
-        [],
-        ["参照通用结构：施工情况（人/机/方案/记录真实性）+ 监理逐项核查 + 问题处理闭环"],
-    ),
-    # ===== 市政道路 / 排水 / 桥梁（2026-11-27 补充） =====
-    (
-        ("水泥搅拌桩", "搅拌桩", "深层搅拌", "水泥土搅拌"),
-        ["质检员/施工员到岗", "搅拌机/灰浆泵等设备台数与完好情况", "水泥品种标号与进场复试", "桩位放样与标识",
-         "水灰比、喷浆量、提升速度等参数记录"],
-        ["桩位、桩长、桩径符合设计", "水泥掺量与浆液水灰比符合方案", "喷浆均匀、无断浆，复搅深度符合设计",
-         "垂直度偏差符合规范", "成桩试验与试块强度符合设计"],
-    ),
-    (
-        ("沟槽开挖", "沟槽", "基坑开挖", "土方开挖"),
-        ["质检员/安全员到岗", "挖掘机/运输车辆配置", "槽底土质与地下管线探明情况", "弃土堆放与运输安排"],
-        ["开挖断面、坡度符合方案，边坡稳定", "基底清理到位、无扰动原状土", "支护（钢板桩/横撑）设置符合方案",
-         "临边防护与警示标识到位", "槽内排水与积水抽排措施"],
-    ),
-    (
-        ("钢板桩", "打设", "围护桩", "拉森桩"),
-        ["质检员/安全员到岗", "打桩机/振动锤设备与导向架", "钢板桩规格与锁口检查", "打设顺序与垂直度控制"],
-        ["桩位、垂直度符合方案", "锁口严密、无漏水漏砂", "围檩与支撑设置符合设计", "打设深度与贯入度符合设计",
-         "临边防护与作业平台安全"],
-    ),
-    (
-        ("沥青", "摊铺", "面层", "AC-", "SMA"),
-        ["质检员/安全员到岗", "摊铺机/压路机台数与组合", "沥青混合料出厂温度与到场温度", "摊铺厚度与横坡控制",
-         "接缝处理与碾压遍数记录"],
-        ["混合料到场温度、摊铺温度符合规范", "摊铺厚度、平整度、横坡符合设计", "初压/复压/终压温度与遍数符合方案",
-         "接缝平顺、无离析", "压实度检测符合规范"],
-    ),
-    (
-        ("管道安装", "雨水管", "污水管", "涵管", "顶管"),
-        ["质检员/安全员到岗", "吊装与接口设备", "管材规格与外观检查", "管道基础与垫层处理", "接口材料与工艺"],
-        ["管材、接口材料符合设计与规范", "管道中心线、高程、坡度符合设计", "基础与垫层密实、无扰动",
-         "接口严密、无渗漏", "回填前闭水/闭气试验合格"],
-    ),
-    (
-        ("检查井", "雨水口", "井室"),
-        ["质检员/安全员到岗", "砌筑/混凝土材料", "井位放样与井筒尺寸", "踏步与井盖安装准备"],
-        ["井位、井底高程符合设计", "砌筑砂浆饱满、抹面平整", "踏步安装牢固、位置正确",
-         "井盖座标高与路面一致、无松动", "井内流槽顺畅、无渗漏"],
-    ),
-    (
-        ("路缘石", "侧石", "平石", "人行道砖"),
-        ["质检员/安全员到岗", "路缘石/砖材规格与外观", "基础与靠背混凝土", "挂线与控制桩"],
-        ["路缘石材质、尺寸符合设计", "线形顺直、顶面平顺、接缝均匀", "靠背混凝土密实、无开裂",
-         "人行道砖平整度与缝隙符合规范"],
-    ),
-    (
-        ("桥梁", "墩台", "盖梁", "箱梁", "支座"),
-        ["质检员/安全员到岗", "模板/支架/张拉设备", "钢筋与混凝土材料检验", "支架预压与沉降观测"],
-        ["支架基础与预压符合方案", "钢筋加工安装符合设计", "混凝土浇筑与养护符合规范",
-         "支座安装位置与标高符合设计", "预应力张拉与孔道压浆符合设计"],
-    ),
-]
+# 内置工序范本：从数据文件读取（改 JSON 即生效，不在代码里写死检查项）
+_BUILTIN_TEMPLATE_PATH = Path(os.getenv(
+    "PANGZHAN_BUILTIN_TEMPLATE",
+    str(Path(__file__).resolve().parents[2] / "app" / "data" / "pangzhan_builtin_templates.json"),
+))
+_BUILTIN_CACHE: tuple[float, list[tuple[tuple[str, ...], list[str], list[str]]]] | None = None
 
-# 通用兜底
-COMMON_CONSTRUCTION = ["施工人员到岗及持证情况", "施工机械设备到场情况", "施工材料/构配件报验情况",
-                       "施工方案报审情况", "施工记录真实性"]
-COMMON_SUPERVISION = ["施工方案是否已审批、作业前是否进行安全技术交底", "特种作业人员是否持证上岗",
-                      "进场材料构配件是否报验合格", "施工机具设备是否完好运行正常",
-                      "施工过程是否按批准方案及规范执行", "现场安全防护措施是否到位"]
 
-# 动态生成缓存：{工序名: (施工要点, 监理检查项, 时间戳)}
+def _load_builtin_templates() -> list[tuple[tuple[str, ...], list[str], list[str]]]:
+    """读取内置工序范本：[(关键词元组, 施工情况要点, 监理情况检查项)]。"""
+    global _BUILTIN_CACHE
+    try:
+        mtime = _BUILTIN_TEMPLATE_PATH.stat().st_mtime
+    except OSError:
+        return []
+    if _BUILTIN_CACHE and _BUILTIN_CACHE[0] == mtime:
+        return list(_BUILTIN_CACHE[1])
+    try:
+        obj = json.loads(_BUILTIN_TEMPLATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("读取旁站内置范本失败: %s", exc)
+        return []
+    entries: list[tuple[tuple[str, ...], list[str], list[str]]] = []
+    for item in (obj.get("templates") or []):
+        if not isinstance(item, dict):
+            continue
+        keywords = tuple(str(x).strip() for x in (item.get("keywords") or []) if str(x).strip())
+        construction = [str(x).strip() for x in (item.get("construction") or []) if str(x).strip()]
+        supervision = [str(x).strip() for x in (item.get("supervision") or []) if str(x).strip()]
+        if keywords:
+            entries.append((keywords, construction, supervision))
+    _BUILTIN_CACHE = (mtime, entries)
+    return list(entries)
+
+
+# 通用兜底：从数据文件读取（改文件即生效，不在代码里写死检查项）
+_COMMON_TEMPLATE_PATH = Path(os.getenv(
+    "PANGZHAN_COMMON_TEMPLATE",
+    str(Path(__file__).resolve().parents[2] / "app" / "data" / "pangzhan_common_template.json"),
+))
+_COMMON_CACHE: tuple[float, list[str], list[str], str] | None = None
+
+
+def _load_common_template() -> tuple[list[str], list[str], str]:
+    """读取通用兜底检查项与待填占位标记（施工情况要点 / 监理检查项 / 标记）。"""
+    global _COMMON_CACHE
+    try:
+        mtime = _COMMON_TEMPLATE_PATH.stat().st_mtime
+    except OSError:
+        return [], [], ""
+    if _COMMON_CACHE and _COMMON_CACHE[0] == mtime:
+        return list(_COMMON_CACHE[1]), list(_COMMON_CACHE[2]), _COMMON_CACHE[3]
+    try:
+        obj = json.loads(_COMMON_TEMPLATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("读取旁站通用兜底模板失败: %s", exc)
+        return [], [], ""
+    construction = [str(x).strip() for x in (obj.get("construction") or []) if str(x).strip()]
+    supervision = [str(x).strip() for x in (obj.get("supervision") or []) if str(x).strip()]
+    marker = str(obj.get("pending_marker") or "").strip()
+    _COMMON_CACHE = (mtime, construction, supervision, marker)
+    return list(construction), list(supervision), marker
+
+
+def strip_pending_marks(text: str) -> str:
+    """去掉预填占位标记（标记词从数据文件读取，不写死）。"""
+    marker = _load_common_template()[2]
+    value = str(text or "")
+    if not marker:
+        return value.strip()
+    return (
+        value.replace(f"（{marker}）", "")
+        .replace(f"({marker})", "")
+        .replace(f"：{marker}", "")
+        .strip()
+    )
+
+
+# RAG 配置：检索参数、提示词全部来自数据文件（改文件即生效）
+_RAG_CONFIG_PATH = Path(os.getenv(
+    "PANGZHAN_RAG_CONFIG",
+    str(Path(__file__).resolve().parents[2] / "app" / "data" / "pangzhan_rag_config.json"),
+))
+_RAG_CONFIG_CACHE: tuple[float, dict] | None = None
+_RAG_CACHE: dict[tuple[str, int | None, tuple[int, int] | None],
+                 tuple[float, list[str], list[str], list[str]]] = {}
+
+
+def _load_rag_config() -> dict:
+    global _RAG_CONFIG_CACHE
+    try:
+        mtime = _RAG_CONFIG_PATH.stat().st_mtime
+    except OSError:
+        return {}
+    if _RAG_CONFIG_CACHE and _RAG_CONFIG_CACHE[0] == mtime:
+        return _RAG_CONFIG_CACHE[1]
+    try:
+        obj = json.loads(_RAG_CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("读取旁站 RAG 配置失败: %s", exc)
+        return {}
+    if not isinstance(obj, dict):
+        return {}
+    _RAG_CONFIG_CACHE = (mtime, obj)
+    return obj
+
+# 大模型生成缓存：{工序名: (施工要点, 监理检查项, 时间戳)}
 _DYNAMIC_CACHE: dict[str, tuple[list[str], list[str], float]] = {}
-_CACHE_TTL = 86400  # 24 小时
 _DYNAMIC_ENABLED = True
 
 
 def _match_builtin(process: str) -> tuple[list[str], list[str]] | None:
     text = (process or "").strip()
-    for keywords, construction, supervision in TEMPLATES:
+    for keywords, construction, supervision in _load_builtin_templates():
         if any(k in text for k in keywords):
             return list(construction), list(supervision)
     return None
+
+
+def _split_checklist(text: str) -> list[str]:
+    """把「1. 检查项：值」拆成纯检查项清单，供学习模板复用。"""
+    items: list[str] = []
+    marker = _load_common_template()[2]
+    for line in str(text or "").splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        value = re.sub(r"^\s*(?:\d+[.、)）]|[-•·])\s*", "", value)
+        if marker:
+            value = value.replace(f"（{marker}）", "").replace(f"：{marker}", "")
+        value = value.split("：", 1)[0].strip()
+        if value and value not in items:
+            items.append(value)
+    return items
+
+
+def _learned_rows(project_id: int | None
+                  ) -> list[tuple[list[str], list[str], list[str]]]:
+    """读取项目内的学习模板：[(关键词, 施工要点, 监理检查项)]。"""
+    if not project_id:
+        return []
+    try:
+        from sqlalchemy import select
+
+        from app.models.pangzhan_template import PangzhanLearnedTemplate
+        from app.services.rag_index import get_sync_session
+
+        session = get_sync_session()
+        try:
+            rows = session.execute(
+                select(PangzhanLearnedTemplate).where(
+                    PangzhanLearnedTemplate.project_id == int(project_id)
+                )
+            ).scalars().all()
+            return [
+                (
+                    [str(x).strip() for x in (row.keywords or [row.process]) if str(x).strip()],
+                    [str(x).strip() for x in (row.construction or []) if str(x).strip()],
+                    [str(x).strip() for x in (row.supervision or []) if str(x).strip()],
+                )
+                for row in rows
+            ]
+        finally:
+            session.close()
+    except Exception as exc:  # noqa: BLE001 — 学习模板不可用不影响主流程
+        logger.warning("读取旁站学习模板失败: %s", exc)
+        return []
+
+
+def _match_learned(process: str, project_id: int | None
+                   ) -> tuple[list[str], list[str]] | None:
+    """项目内已确认的工序模板优先命中（关键词互相包含即视为同工序）。"""
+    text = (process or "").strip()
+    if not text or not project_id:
+        return None
+    best: tuple[str, list[str], list[str]] | None = None
+    for keywords, construction, supervision in _learned_rows(project_id):
+        for keyword in keywords:
+            if keyword and (keyword in text or text in keyword):
+                if best is None or len(keyword) > len(best[0]):
+                    best = (keyword, construction, supervision)
+                break
+    if best and (best[1] or best[2]):
+        return best[1], best[2]
+    return None
+
+
+def learn_from_record(*, project_id: int | None, record_id: int | None, process: str,
+                      construction_text: str, supervision_text: str) -> None:
+    """把用户确认/修改后的旁站检查项沉淀为项目级学习模板（下次优先命中）。"""
+    process = str(process or "").strip()
+    if not project_id or not process:
+        return
+    construction = _split_checklist(construction_text)
+    supervision = _split_checklist(supervision_text)
+    if not construction and not supervision:
+        return
+    try:
+        from sqlalchemy import select
+
+        from app.models.pangzhan_template import PangzhanLearnedTemplate
+        from app.services.rag_index import get_sync_session
+
+        session = get_sync_session()
+        try:
+            row = session.execute(
+                select(PangzhanLearnedTemplate).where(
+                    PangzhanLearnedTemplate.project_id == int(project_id),
+                    PangzhanLearnedTemplate.process == process,
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                row = PangzhanLearnedTemplate(project_id=int(project_id), process=process)
+                session.add(row)
+            row.keywords = [process]
+            if construction:
+                row.construction = construction
+            if supervision:
+                row.supervision = supervision
+            row.source_record_id = int(record_id) if record_id else None
+            session.commit()
+        finally:
+            session.close()
+    except Exception as exc:  # noqa: BLE001 — 沉淀失败不影响记录保存
+        logger.warning("沉淀旁站学习模板失败: %s", exc)
+        return
+    _RAG_CACHE.clear()
+    _DYNAMIC_CACHE.pop(process, None)
 
 
 def _parse_user_template() -> list[tuple[tuple[str, ...], list[str], list[str]]]:
@@ -264,43 +316,156 @@ def _match_user(process: str) -> tuple[list[str], list[str]] | None:
     return None
 
 
-def _dynamic_generate(process: str) -> tuple[list[str], list[str]] | None:
-    """未知工序：调用模型生成检查项（带缓存）。失败返回 None。"""
-    global _DYNAMIC_ENABLED
-    if not _DYNAMIC_ENABLED or not process:
-        return None
-    cached = _DYNAMIC_CACHE.get(process)
-    if cached and time.time() - cached[2] < _CACHE_TTL:
-        return list(cached[0]), list(cached[1])
+def _chat_sync(messages: list[dict], **kwargs):
+    """同步上下文调用异步模型网关（线程内、事件循环内都可安全使用）。"""
+    from app.services.model_gateway import chat_completion
+
     try:
-        from app.services.model_gateway import chat_completion
-        import json
-        prompt = (
-            f"你是工程监理专家。旁站工序：{process}。\n"
-            "请给出该工序旁站监理时，【施工情况核查要点】和【监理情况检查项】各 4~6 条。\n"
-            "只输出 JSON：{\"construction\":[\"...\"],\"supervision\":[\"...\"]}\n"
-            "要求：检查项是可核查的动作，不要写\"符合要求\"等结论性词，不要编造现场数值。"
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(chat_completion(messages, **kwargs))
+    # 已在事件循环内：放到独立线程跑，避免嵌套事件循环报错
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, chat_completion(messages, **kwargs)).result()
+
+
+def _dynamic_generate(process: str) -> tuple[list[str], list[str]] | None:
+    """未知工序：调用模型生成检查项（提示词/参数取自 RAG 配置的 dynamic 段）。"""
+    global _DYNAMIC_ENABLED
+    config = _load_rag_config().get("dynamic") or {}
+    if not _DYNAMIC_ENABLED or not process or not config.get("enabled"):
+        return None
+    ttl = float(config.get("cache_ttl_seconds") or 0)
+    cached = _DYNAMIC_CACHE.get(process)
+    if cached and (ttl <= 0 or time.time() - cached[2] < ttl):
+        return list(cached[0]), list(cached[1])
+    prompt = str(config.get("prompt") or "")
+    if not prompt:
+        return None
+    try:
+        kwargs: dict = {"temperature": float(config.get("temperature") or 0)}
+        if config.get("max_tokens"):
+            kwargs["max_tokens"] = int(config["max_tokens"])
+        answer, _ = _chat_sync(
+            [{"role": "user", "content": prompt.replace("{{QUERY}}", process)}],
+            **kwargs,
         )
-        answer, _ = chat_completion(
-            [{"role": "user", "content": prompt}],
-            temperature=0.2, max_tokens=600,
-        )
-        obj = json.loads(answer.strip().replace("```json", "").replace("```", ""))
-        construction = [str(x).strip() for x in (obj.get("construction") or []) if str(x).strip()][:6]
-        supervision = [str(x).strip() for x in (obj.get("supervision") or []) if str(x).strip()][:6]
+        obj = json.loads(str(answer or "").strip().replace("```json", "").replace("```", ""))
+        limit = int(config.get("max_items") or 0)
+
+        def _clean(values) -> list[str]:
+            items = [str(x).strip() for x in (values or []) if str(x).strip()]
+            return items[:limit] if limit > 0 else items
+
+        construction = _clean(obj.get("construction") if isinstance(obj, dict) else None)
+        supervision = _clean(obj.get("supervision") if isinstance(obj, dict) else None)
         if construction and supervision:
             _DYNAMIC_CACHE[process] = (construction, supervision, time.time())
+            if len(_DYNAMIC_CACHE) > 256:
+                _DYNAMIC_CACHE.clear()
             return construction, supervision
     except Exception as e:
-        logger.warning("动态生成旁站检查项失败: %s", e)
+        logger.warning("大模型生成旁站检查项失败: %s", e)
         _DYNAMIC_ENABLED = False  # 连续失败时关闭，避免拖慢建记录
     return None
 
 
-def match_template(process: str | None, *, allow_dynamic: bool = True) -> tuple[list[str], list[str], str]:
+def _rag_generate(query: str, *, project_id: int | None = None
+                  ) -> tuple[list[str], list[str], list[str]] | None:
+    """RAG：检索范本/规范片段 → 模型抽取检查项。无命中/失败返回 None。"""
+    config = _load_rag_config()
+    text = (query or "").strip()
+    if not config.get("enabled") or not text:
+        return None
+    try:
+        from app.services import rag_index
+
+        version = rag_index.index_version()
+    except Exception:  # noqa: BLE001 — 检索不可用不应阻断建档
+        return None
+    # 缓存 key 带索引版本：知识库/历史记录有新内容入库后，旧答案自动失效
+    key = (text, project_id, version)
+    ttl = float(config.get("cache_ttl_seconds") or 0)
+    cached = _RAG_CACHE.get(key)
+    if cached and (ttl <= 0 or time.time() - cached[0] < ttl):
+        return list(cached[1]), list(cached[2]), list(cached[3])
+
+    source_types = tuple(
+        str(x).strip() for x in (config.get("source_types") or []) if str(x).strip()
+    )
+    if not source_types:
+        return None
+    try:
+        results = rag_index.search(
+            text,
+            top_k=int(config.get("top_k") or 5),
+            source_types=source_types,
+            project_id=project_id,
+        )
+    except Exception as exc:  # noqa: BLE001 — 检索不可用不应阻断建档
+        logger.warning("旁站 RAG 检索失败: %s", exc)
+        return None
+
+    min_score = float(config.get("min_score") or 0)
+    hits = [item for item in (results or []) if float(item.get("score") or 0) >= min_score]
+    if not hits:
+        return None
+
+    max_chars = int(config.get("max_chunk_chars") or 0)
+    blocks: list[str] = []
+    source_names: list[str] = []
+    for hit in hits:
+        content = str(hit.get("content") or "").strip()
+        if not content:
+            continue
+        name = str(hit.get("source_name") or "").strip()
+        blocks.append(f"【{name}】\n{content[:max_chars] if max_chars > 0 else content}")
+        if name and name not in source_names:
+            source_names.append(name)
+    if not blocks:
+        return None
+
+    prompt = str(config.get("prompt") or "")
+    if not prompt:
+        return None
+    prompt = prompt.replace("{{QUERY}}", text).replace("{{CONTEXT}}", "\n\n".join(blocks))
+    try:
+        kwargs: dict = {"temperature": float(config.get("temperature") or 0)}
+        if config.get("max_tokens"):
+            kwargs["max_tokens"] = int(config["max_tokens"])
+        answer, _ = _chat_sync([{"role": "user", "content": prompt}], **kwargs)
+        obj = json.loads(str(answer or "").strip().replace("```json", "").replace("```", ""))
+    except Exception as exc:  # noqa: BLE001 — 抽取失败回落 JSON 范本
+        logger.warning("旁站 RAG 抽取失败: %s", exc)
+        return None
+
+    limit = int(config.get("max_items") or 0)
+
+    def _clean(values) -> list[str]:
+        out: list[str] = []
+        for value in values or []:
+            item = str(value).strip().lstrip("-").strip()
+            if item and item not in out:
+                out.append(item)
+        return out[:limit] if limit > 0 else out
+
+    construction = _clean(obj.get("construction") if isinstance(obj, dict) else None)
+    supervision = _clean(obj.get("supervision") if isinstance(obj, dict) else None)
+    if not construction and not supervision:
+        return None
+    _RAG_CACHE[key] = (time.time(), construction, supervision, source_names)
+    if len(_RAG_CACHE) > 256:
+        _RAG_CACHE.clear()
+    return construction, supervision, source_names
+
+
+def match_template(process: str | None, *, allow_dynamic: bool = True, use_rag: bool = False,
+                   hint: str = "", project_id: int | None = None
+                   ) -> tuple[list[str], list[str], str]:
     """按工序返回 (施工要点, 监理检查项, 来源)。
 
-    通道优先级：用户自定义 > 内置（19类房建+市政） > 动态生成 > 通用兜底。
+    启用 RAG：用户自定义 > 学习模板 > RAG 范本检索 > 大模型生成 > 内置 JSON > 通用 JSON。
+    未启用 RAG：用户自定义 > 学习模板 > 内置 JSON > 大模型生成 > 通用 JSON。
     """
     text = (process or "").strip()
 
@@ -308,29 +473,88 @@ def match_template(process: str | None, *, allow_dynamic: bool = True) -> tuple[
     if hit:
         return hit[0], hit[1], "自定义模板"
 
-    hit = _match_builtin(text)
+    # 项目内人工确认过的模板优先于检索/生成
+    hit = _match_learned(text, project_id)
     if hit:
-        return hit[0], hit[1], "内置模板"
+        return hit[0], hit[1], "学习模板"
 
-    if allow_dynamic:
-        hit = _dynamic_generate(text)
+    if use_rag:
+        query = " ".join(part for part in (text, str(hint or "").strip()) if part).strip()
+        rag = _rag_generate(query, project_id=project_id)
+        if rag:
+            label = "范本检索"
+            if rag[2]:
+                label = f"范本检索：{'、'.join(rag[2][:2])}"
+            return rag[0], rag[1], label
+        # RAG 未命中：先走大模型生成，内置 JSON 只做最后防线（2026-12-11 用户选定）
+        if allow_dynamic:
+            hit = _dynamic_generate(text)
+            if hit:
+                return hit[0], hit[1], "大模型生成"
+        hit = _match_builtin(text)
         if hit:
-            return hit[0], hit[1], "动态生成"
+            return hit[0], hit[1], "内置模板"
+    else:
+        hit = _match_builtin(text)
+        if hit:
+            return hit[0], hit[1], "内置模板"
+        if allow_dynamic:
+            hit = _dynamic_generate(text)
+            if hit:
+                return hit[0], hit[1], "大模型生成"
 
-    return list(COMMON_CONSTRUCTION), list(COMMON_SUPERVISION), "通用兜底"
+    construction, supervision, _ = _load_common_template()
+    return construction, supervision, "通用兜底"
 
 
-def build_prefill(process: str | None, *, allow_dynamic: bool = True) -> dict[str, str]:
-    """生成预填内容：施工情况要点 + 监理检查项（每项留「待核」）。
+def build_prefill(process: str | None, *, allow_dynamic: bool = True, use_rag: bool = False,
+                  hint: str = "", project_id: int | None = None) -> dict[str, str]:
+    """生成预填内容：施工情况要点 + 监理检查项（每项带待填标记）。
 
     只带出"该检查什么"，不写"符合要求"等实测结论——现场结果由用户口述或图片补充。
+    待填标记从 app/data/pangzhan_common_template.json 的 pending_marker 读取。
     """
-    construction, supervision, source = match_template(process, allow_dynamic=allow_dynamic)
+    construction, supervision, source = match_template(
+        process, allow_dynamic=allow_dynamic, use_rag=use_rag,
+        hint=hint, project_id=project_id,
+    )
+    marker = _load_common_template()[2]
+    content_suffix = f"（{marker}）" if marker else ""
+    supervision_suffix = f"：{marker}" if marker else ""
     # 分点内容一律换行显示（2026-11-27 用户要求「凡是 1、2… 分点的都要分行」）
-    construction_text = "\n".join(f"{i+1}. {x}（待核）" for i, x in enumerate(construction))
-    supervision_text = "\n".join(f"{i+1}. {x}：待核" for i, x in enumerate(supervision))
+    construction_text = "\n".join(f"{i+1}. {x}{content_suffix}" for i, x in enumerate(construction))
+    supervision_text = "\n".join(f"{i+1}. {x}{supervision_suffix}" for i, x in enumerate(supervision))
     return {
         "station_content": construction_text,
         "station_supervision_status": supervision_text,
         "source": source,
     }
+
+
+def prefill_for_fields(process: str | None, fields: dict[str, str], *,
+                       content: str = "", allow_dynamic: bool = True,
+                       use_rag: bool = False, hint: str = "",
+                       project_id: int | None = None) -> dict[str, str]:
+
+    out = {str(key): str(value).strip() for key, value in (fields or {}).items() if str(value).strip()}
+    has_content = bool(
+        str(content or "").strip()
+        or out.get("station_content")
+        or out.get("work_content")
+    )
+    has_supervision = bool(out.get("station_supervision_status") or out.get("supervision"))
+    if has_content and has_supervision:
+        return out
+    prefill = build_prefill(
+        process, allow_dynamic=allow_dynamic, use_rag=use_rag,
+        hint=hint, project_id=project_id,
+    )
+    if not has_content:
+        text = re.sub(r"【[^】]*】", "", str(prefill.get("station_content") or "")).strip("。；; ")
+        if text:
+            out["station_content"] = text
+    if not has_supervision:
+        text = str(prefill.get("station_supervision_status") or "").strip()
+        if text:
+            out["station_supervision_status"] = text
+    return out

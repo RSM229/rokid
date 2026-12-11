@@ -216,8 +216,24 @@ async def claim_run(
             status = str(existing.status or "")
             if status == "running":
                 if _is_stale(existing, stale_seconds):
+                    # 同一 request_id 的旧运行已过期（进程重启/请求中断）：
+                    # 直接接管复用该行重跑。不能返回 409，否则前端「点击重发」
+                    # 会一直失败，直到换一个新的 request_id。
                     await mark_stale(db, existing, reason="claim found stale request_id")
-                    return ClaimOutcome("conflict", existing, "stale")
+                    existing.status = "running"
+                    existing.current_stage = "claim"
+                    existing.started_at = datetime.now()
+                    existing.updated_at = datetime.now()
+                    existing.finished_at = None
+                    existing.duration_ms = None
+                    existing.error_stage = ""
+                    existing.error_message = ""
+                    existing.result_json = "{}"
+                    existing.stages_json = "[]"
+                    existing.cancel_requested = False
+                    await db.commit()
+                    await db.refresh(existing)
+                    return ClaimOutcome("claimed", existing, "stale-takeover")
                 return ClaimOutcome("conflict", existing, "running")
             if status in {"completed", "waiting"}:
                 return ClaimOutcome("replay", existing, status)

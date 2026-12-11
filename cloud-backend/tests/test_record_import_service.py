@@ -127,6 +127,38 @@ class RecordImportTest(unittest.TestCase):
         self.assertEqual(record.content_json["import"]["file"], "log.xlsx")
         self.assertIs(db.row, record)
 
+    def test_imported_record_fills_system_time_and_inspector(self):
+        """系统带出的栏位不能落「按系统…自动…」说明文字，要填真实时间/当前用户。"""
+        from app.services.agent_review_execute import _create_imported_record
+
+        class _Db:
+            def add(self, row):
+                self.row = row
+
+        event = {
+            "id": "import_2", "title": "巡视 1#楼", "record_type": "巡视",
+            "date": "2026-11-28",
+            "fields": {
+                "section": "1#楼",
+                "start_time": "按系统当前时间自动记录",
+                "inspector": "按系统当前登录用户自动带出",
+            },
+        }
+        db = _Db()
+        record = _create_imported_record(
+            db, event, record_type="巡视", project_id=7, creator_id=4,
+            media_ids=[], inspector_name="张三",
+        )
+        self.assertIsNotNone(record.inspection_start_time)
+        self.assertEqual(record.inspection_start_time.date().isoformat(), "2026-11-28")
+        self.assertIn(record.inspection_start_time.strftime("%H:%M"), ("08:00", "13:00"))
+        self.assertIsNotNone(record.inspection_end_time)
+        self.assertIn(record.inspection_end_time.strftime("%H:%M"), ("12:00", "18:00"))
+        self.assertEqual(record.content_json["inspector"], "张三")
+        self.assertNotIn("start_time", record.content_json["fields"])
+        self.assertEqual(record.problems, "符合要求")
+        self.assertEqual(record.treatment, "符合要求")
+
     def test_text_without_llm_falls_back_to_rules(self):
         async def boom(*_args, **_kwargs):
             raise RuntimeError("模型不可用")

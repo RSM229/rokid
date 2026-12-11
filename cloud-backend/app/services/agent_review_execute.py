@@ -82,18 +82,6 @@ def _selected_event_fields(event: dict[str, Any], form_code: str | None) -> dict
     }
 
 
-def _business_content(value: Any, form_fields: dict[str, Any], record_type: str) -> str:
-    text = str(value or "").strip()
-    if text and not record_fields.is_instruction_only(text):
-        return text
-    for key in ("work_content", "content", "activity", "work_area"):
-        candidate = str(form_fields.get(key) or "").strip()
-        if candidate and not record_fields.is_instruction_only(candidate):
-            return candidate
-    place = str(form_fields.get("section") or form_fields.get("work_area") or "").strip()
-    return f"{place}{record_type}检查" if place else f"现场{record_type}检查"
-
-
 def _business_problem(form_fields: dict[str, Any]) -> str:
     """Return a real inspection problem, never the user's command text."""
     for key in ("problems", "problem", "issue"):
@@ -110,6 +98,7 @@ def _event_datetime(value: Any, event_date: str) -> datetime | None:
 def _create_imported_record(
     db: AsyncSession, event: dict[str, Any], *, record_type: str,
     project_id: int, creator_id: int, media_ids: list[int], project_name: str = "",
+    inspector_name: str = "",
 ) -> dict[str, Any]:
     """导入候选 → 草稿工作记录（只落基础字段 + 来源，不校验省统表必填栏）。"""
     raw_date = event.get("date") or ""
@@ -121,11 +110,6 @@ def _create_imported_record(
     date_text = record_date.isoformat()
     start = parse_local_datetime(event.get("start_time"), date_text) if event.get("start_time") else None
     end = parse_local_datetime(event.get("end_time"), date_text) if event.get("end_time") else None
-    section = str(event.get("section") or event.get("location") or "").strip() or None
-    content = str(event.get("content") or "").strip()
-    problems = str(event.get("problems") or "").strip()
-    treatment = str(event.get("treatment") or "").strip()
-    source = event.get("source") if isinstance(event.get("source"), dict) else {}
     raw_fields = event.get("fields")
     fields: dict[str, str] = {}
     if isinstance(raw_fields, dict):
@@ -138,6 +122,48 @@ def _create_imported_record(
                 })
             elif str(value).strip():
                 fields[str(key)] = str(value).strip()
+    raw_entity = event.get("entity_fields")
+    if isinstance(raw_entity, dict):
+        for key, value in raw_entity.items():
+            if isinstance(value, dict):
+                continue
+            text = str(value).strip()
+            if text:
+                fields.setdefault(str(key), text)
+    # 模型会把「按系统当前时间自动记录」这类提示词口径写进 fields；系统带出的
+    # 栏位只保留真实值，说明文字丢弃后由系统填充（当前时间/当前登录用户）接管。
+    fields = record_fields.strip_system_placeholders(fields, record_type)
+    # 缺失栏位补口径默认值（巡视无问题时问题/处理情况填「符合要求」）。
+    fields = record_fields.apply_missing_defaults(fields, record_type)
+    # 系统带出的栏位：巡视时间按上午(08:00-12:00)/下午(13:00-18:00)时段补齐，
+    # 巡视人按当前登录用户（时段口径见 app/data/record_field_policy.json）。
+    fill_sources = record_fields.system_fill_sources(record_type)
+    if "period_default" in (fill_sources.get("start_time"), fill_sources.get("end_time")):
+        window = record_fields.period_window(record_type, start or end)
+        if window:
+            window_start, window_end = window
+            if start is None:
+                start = datetime.combine(
+                    record_date, datetime.strptime(window_start, "%H:%M").time(),
+                )
+            if end is None:
+                end = datetime.combine(
+                    record_date, datetime.strptime(window_end, "%H:%M").time(),
+                )
+    if fill_sources.get("inspector") == "current_user" and inspector_name:
+        fields.setdefault("inspector", inspector_name)
+    # 顶层字段为空时用 fields 兜底：模型按字段模板把巡视内容/部位填在 fields 里，
+    # 早期只读顶层 content/section，导致用户说了却带不出来。
+    section = (
+        record_fields.coalesce_event_field(event, fields, "section")
+        or record_fields.coalesce_event_field(event, fields, "location")
+        or None
+    )
+    location = record_fields.coalesce_event_field(event, fields, "location")
+    content = record_fields.coalesce_event_field(event, fields, "content")
+    problems = record_fields.coalesce_event_field(event, fields, "problems")
+    treatment = record_fields.coalesce_event_field(event, fields, "treatment")
+    source = event.get("source") if isinstance(event.get("source"), dict) else {}
     content_json = {
         **fields,
         "import": {
@@ -151,7 +177,7 @@ def _create_imported_record(
     record = WorkRecord(
         record_type=record_type, status=WorkRecordStatus.DRAFT.value,
         creator_id=creator_id, project_id=project_id,
-        section=section, location=str(event.get("location") or "").strip() or None,
+        section=section, location=location or None,
         work_content=content or None,
         problems=problems, treatment=treatment,
         record_date=record_date,
@@ -204,8 +230,30 @@ def _create_imported_record(
         record.station_start_time = station_start
         record.station_end_time = station_end
         record.station_process = str(fields.get("station_process") or "").strip() or record.station_process
-        record.station_content = content or None
+        if content and (
+            not event.get("content_from_prefill")
+            or not str(record.station_content or "").strip()
+        ):
+            record.station_content = content
         record.station_conclusion = treatment or None
+        # 旧候选/其它入口可能没带范本预填：按关键工序补空项（不覆盖已口述内容）。
+        if (not str(record.station_content or "").strip()
+                or not str(record.station_supervision_status or "").strip()):
+            from app.services import pangzhan_templates
+
+            process = str(
+                fields.get("station_process") or record.station_process or section or ""
+            ).strip()
+            fill = pangzhan_templates.prefill_for_fields(
+                process, fields, content=content, allow_dynamic=False,
+                project_id=project_id,
+            )
+            if not str(record.station_content or "").strip():
+                record.station_content = str(fill.get("station_content") or "").strip() or None
+            if not str(record.station_supervision_status or "").strip():
+                record.station_supervision_status = str(
+                    fill.get("station_supervision_status") or ""
+                ).strip() or None
     elif record_type == "验收":
         record.acceptance_result = str(
             fields.get("acceptance_result")
@@ -305,6 +353,7 @@ async def execute_confirmed_plan(
             imported = _create_imported_record(
                 db, event, record_type=record_type, project_id=project_id,
                 creator_id=user.id, media_ids=event_media_ids,
+                inspector_name=str(getattr(user, "real_name", "") or ""),
             )
             await db.flush()
             if urls:
@@ -395,6 +444,10 @@ async def execute_confirmed_plan(
         # every downstream form renderer. Keep raw watermark values separately
         # for audit; they must never override the user's confirmed selection.
         form_fields = {**selected_fields, **form_requirements.get("values", {})}
+        # 与导入路径同口径：系统带出栏位的说明文字丢弃，缺失栏位补默认值
+        # （巡视无问题时问题/处理填「符合要求」）。
+        form_fields = record_fields.strip_system_placeholders(form_fields, record_type)
+        form_fields = record_fields.apply_missing_defaults(form_fields, record_type)
         for legacy, canonical in FIELD_ALIASES.items():
             if form_fields.get(legacy) not in (None, "") and form_fields.get(canonical) in (None, ""):
                 form_fields[canonical] = form_fields[legacy]
@@ -414,6 +467,22 @@ async def execute_confirmed_plan(
             form_fields.get("start_time") or form_fields.get("taken_at"), record_date_text,
         )
         inspection_end = _event_datetime(form_fields.get("end_time"), record_date_text)
+        # 巡视时间缺省按上午/下午时段补齐（口径见 record_field_policy.json）。
+        fill_sources = record_fields.system_fill_sources(record_type)
+        if "period_default" in (fill_sources.get("start_time"), fill_sources.get("end_time")):
+            window = record_fields.period_window(record_type, inspection_start or inspection_end)
+            if window:
+                window_start, window_end = window
+                if inspection_start is None:
+                    inspection_start = datetime.combine(
+                        record_date, datetime.strptime(window_start, "%H:%M").time(),
+                    )
+                    form_fields["start_time"] = window_start
+                if inspection_end is None:
+                    inspection_end = datetime.combine(
+                        record_date, datetime.strptime(window_end, "%H:%M").time(),
+                    )
+                    form_fields["end_time"] = window_end
         for key, parsed in (("start_time", inspection_start), ("end_time", inspection_end)):
             if form_fields.get(key) not in (None, "") and parsed is None:
                 raise HTTPException(

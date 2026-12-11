@@ -1,4 +1,6 @@
-from app.services.agent_review_execute import _business_problem, _flatten_event_fields, _selected_event_fields
+from app.services.agent_review_execute import (
+    _business_problem, _create_imported_record, _flatten_event_fields, _selected_event_fields,
+)
 from app.services.agent_form_requirements import resolve_event_form
 from app.services.record_fields import business_record_fields
 from types import SimpleNamespace
@@ -61,6 +63,57 @@ def test_user_selected_form_alias_overrides_stale_entity_canonical_value():
 def test_instruction_never_becomes_inspection_problem():
     assert _business_problem({"problems": "记录这个工作"}) == ""
     assert _business_problem({"problems": "临边防护缺失，已要求整改"}) == "临边防护缺失，已要求整改"
+
+
+def test_imported_record_takes_content_and_section_from_fields():
+    """模型按字段模板把内容填在 fields 时，巡视内容/部位不能丢。"""
+
+    class _Db:
+        def add(self, obj):
+            self.record = obj
+
+    db = _Db()
+    record = _create_imported_record(db, {
+        "date": "2026-12-12",
+        "fields": {"section": "3号楼二层", "content": "临边洞口防护、高处作业"},
+    }, record_type="巡视", project_id=1, creator_id=1, media_ids=[], project_name="")
+    assert record.work_content == "临边洞口防护、高处作业"
+    assert record.section == "3号楼二层"
+
+
+def test_imported_pangzhan_record_prefills_template_checklist():
+    """旧候选没有范本预填时，落库按工序补「施工情况 + 监理情况」。"""
+
+    class _Db:
+        def add(self, obj):
+            self.record = obj
+
+    db = _Db()
+    record = _create_imported_record(db, {
+        "date": "2026-12-12",
+        "section": "3号楼二层梁板",
+        "fields": {"station_process": "混凝土浇筑"},
+    }, record_type="旁站", project_id=1, creator_id=1, media_ids=[], project_name="")
+    assert "待核" in record.station_content
+    assert "坍落度" in record.station_supervision_status
+
+
+def test_imported_pangzhan_record_keeps_user_content():
+    """用户口述了施工情况时，范本只补监理情况，不覆盖用户内容。"""
+
+    class _Db:
+        def add(self, obj):
+            self.record = obj
+
+    db = _Db()
+    record = _create_imported_record(db, {
+        "date": "2026-12-12",
+        "section": "3号楼二层梁板",
+        "content": "现场浇筑C30混凝土，振捣密实",
+        "fields": {"station_process": "混凝土浇筑"},
+    }, record_type="旁站", project_id=1, creator_id=1, media_ids=[], project_name="")
+    assert record.station_content == "现场浇筑C30混凝土，振捣密实"
+    assert "坍落度" in record.station_supervision_status
 
 
 def test_confirmed_values_are_authoritative_over_watermark_and_system_values():

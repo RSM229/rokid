@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping
 
-from app.services import record_field_spec
+from app.services import record_field_spec, record_fields
 
 # 「记录类型 → 表式」的补充别名：生成物 RECORD_TYPE_TO_FORM 未覆盖的类型，
 # 在这里指到同一份 FORMS，不复制字段定义。
@@ -284,6 +284,12 @@ def build_field_sections(
         prov = detail["prov_fields"]
 
     rtype = str(record_type or "").strip()
+    # 旧记录里模型写过「按系统当前时间自动记录」这类说明文字，详情页不能原样
+    # 显示；按口径把系统带出栏位的说明值剔掉，真实值不动。
+    if rtype:
+        detail = record_fields.strip_system_placeholders(dict(detail), rtype)
+        cj = record_fields.strip_system_placeholders(dict(cj), rtype)
+        prov = record_fields.strip_system_placeholders(dict(prov), rtype)
     form_code = (
         record_field_spec.RECORD_TYPE_TO_FORM.get(rtype)
         or _EXTRA_TYPE_FORMS.get(rtype)
@@ -312,18 +318,15 @@ def build_field_sections(
                 keys = _value_keys(field)
                 canonical = str(field.get("canonical") or "")
                 if canonical == "content" and auto:
-                    # 巡视内容等「由系统生成」的固定检查项：不把水印识别的
-                    # 施工内容（work_content）冒充成检查结论，工序名留给
-                    # 「其他记录信息」，六项全文保留在 note。
-                    keys = tuple(k for k in keys if k != "work_content")
-                value = _lookup(keys, detail, cj, prov)
-                if canonical == "content" and auto and _is_placeholder(value) and note:
-                    # 「巡视内容」这类由系统生成的固定检查项：字段清单的
-                    # 字段名本身就是六项全文，把它作为值展示给用户核对，
-                    # 别显示成空的「-」，也不冒充成现场填写的内容。
-                    value = note.split("：", 1)[-1].strip() if "：" in note else note
+                    # 巡视内容等「由系统生成」的固定检查项：始终展示字段清单里的
+                    # 预印原文（GD-B-214 六项），不被候选正文、水印 work_content
+                    # 或 fields.content 覆盖（2026-12-12 用户截图确认口径）。
+                    value = note or label
+                    value = value.split("：", 1)[-1].strip() if "：" in value else value
                     value = _format_inspection_items(value)
                     note = ""
+                else:
+                    value = _lookup(keys, detail, cj, prov)
                 if canonical == "photo":
                     # 举牌验收照片：列表是图片 URL，展示张数即可，缩略图在
                     # 下方「影像资料」区块，不要把一串 URL 塞进字段值。

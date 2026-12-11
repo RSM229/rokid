@@ -88,7 +88,9 @@ function decorateRecord(r: WorkRecordItem): WorkRecordItem {
 
   const missing: string[] = []
   if (!r.section) missing.push('施工部位')
-  if (!r.location) missing.push('具体位置')
+  // 「具体位置」不作为待补充项：已生成文书里巡视（市政监-11/GD-B-214）、
+  // 旁站（GD-B-212/市政监-9）、平行检验（GD-B-213）等表式都只有「部位」，
+  // 没有单独的「具体位置」栏，列为待补充会让用户反复补一个表里没有的字段。
   if (!r.work_content) missing.push('工作内容')
   if (r.project_mismatch) missing.push('项目归属')
 

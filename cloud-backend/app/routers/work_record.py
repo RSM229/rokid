@@ -1,4 +1,5 @@
 """工作记录路由 — 巡视/验收/见证/旁站"""
+import asyncio
 import re
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -2398,6 +2399,18 @@ async def update_work_record(
         linked_doc.status = DocStatus.DRAFT.value
         invalidate_document(linked_doc)
     await db.commit()
+    if record.record_type == "旁站":
+        # 用户确认/修改后的检查项沉淀为项目级学习模板，下次同工序优先命中
+        from app.services import pangzhan_templates
+
+        await asyncio.to_thread(
+            pangzhan_templates.learn_from_record,
+            project_id=record.project_id,
+            record_id=record.id,
+            process=str(record.station_process or "").strip(),
+            construction_text=str(record.station_content or ""),
+            supervision_text=str(record.station_supervision_status or ""),
+        )
     if linked_doc:
         from app.services.project_archive import sync_document_to_project_archive
 

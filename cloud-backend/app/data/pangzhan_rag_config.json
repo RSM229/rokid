@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "top_k": 5,
+  "min_score": 0.3,
+  "max_items": 6,
+  "max_chunk_chars": 700,
+  "cache_ttl_seconds": 3600,
+  "temperature": 0.2,
+  "max_tokens": 800,
+  "source_types": ["knowledge_doc", "work_record"],
+  "prompt": "你是工程监理专家。根据下面检索到的范本/规范片段，为旁站工序「{{QUERY}}」抽取【施工情况核查要点】和【监理情况检查项】各 4~6 条。\n只依据给定片段，不编造；片段不足时少给条目，不要补通用套话。\n只输出 JSON：{\"construction\":[\"...\"],\"supervision\":[\"...\"]}\n要求：检查项是可核查的动作，不要写\"符合要求\"等结论性词，不要编造现场数值。\n\n检索片段：\n{{CONTEXT}}",
+  "dynamic": {
+    "enabled": true,
+    "max_items": 6,
+    "temperature": 0.2,
+    "max_tokens": 600,
+    "cache_ttl_seconds": 3600,
+    "prompt": "你是工程监理专家。旁站工序：{{QUERY}}。\n请给出该工序旁站监理时，【施工情况核查要点】和【监理情况检查项】各 4~6 条。\n只输出 JSON：{\"construction\":[\"...\"],\"supervision\":[\"...\"]}\n要求：检查项是可核查的动作，不要写\"符合要求\"等结论性词，不要编造现场数值。"
+  }
+}

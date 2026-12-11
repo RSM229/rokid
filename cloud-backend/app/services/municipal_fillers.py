@@ -284,7 +284,17 @@ def fill_shijian_11_xunshi(doc, data: dict) -> None:
     _set_cell_text(table.rows[1].cells[1], str(data.get("section") or ""))
     _set_cell_text(table.rows[1].cells[3], str(data.get("inspector") or ""))
 
-    _append_new_para(table.rows[2].cells[0], str(data.get("content") or ""))
+    # 巡视内容：模板已预印 1-6 项；系统六项原文不再重复追加
+    content = str(data.get("content") or "").strip()
+    try:
+        from app.services.record_fields import xunshi_system_content
+
+        system_content = xunshi_system_content("shijian_11_xunshi")
+    except Exception:  # noqa: BLE001 — 取不到系统原文时按原内容追加
+        system_content = ""
+    if system_content and "".join(content.split()) == "".join(system_content.split()):
+        content = ""
+    _append_new_para(table.rows[2].cells[0], content)
     _append_new_para(table.rows[3].cells[0], str(data.get("problems") or ""))
     _append_new_para(table.rows[4].cells[0], str(data.get("handling") or ""))
 
