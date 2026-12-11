@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Awaitable, Callable
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -217,22 +217,43 @@ async def claim_run(
             if status == "running":
                 if _is_stale(existing, stale_seconds):
                     # 同一 request_id 的旧运行已过期（进程重启/请求中断）：
-                    # 直接接管复用该行重跑。不能返回 409，否则前端「点击重发」
+                    # 接管复用该行重跑。不能返回 409，否则前端「点击重发」
                     # 会一直失败，直到换一个新的 request_id。
-                    await mark_stale(db, existing, reason="claim found stale request_id")
-                    existing.status = "running"
-                    existing.current_stage = "claim"
-                    existing.started_at = datetime.now()
-                    existing.updated_at = datetime.now()
-                    existing.finished_at = None
-                    existing.duration_ms = None
-                    existing.error_stage = ""
-                    existing.error_message = ""
-                    existing.result_json = "{}"
-                    existing.stages_json = "[]"
-                    existing.cancel_requested = False
+                    # 接管必须是条件更新：三副本下两个重发可能同时读到 stale 行，
+                    # 只有真正把该行从 stale 改成 running 的那个请求算接管成功。
+                    now = datetime.now()
+                    stale_value = int(stale_seconds if stale_seconds is not None
+                                      else settings.agent_run_stale_seconds)
+                    taken = await db.execute(
+                        update(AgentRequestTrace)
+                        .where(
+                            AgentRequestTrace.id == existing.id,
+                            AgentRequestTrace.status == "running",
+                            AgentRequestTrace.updated_at <= now - timedelta(seconds=stale_value),
+                        )
+                        .values(
+                            current_stage="claim",
+                            started_at=now,
+                            updated_at=now,
+                            finished_at=None,
+                            duration_ms=None,
+                            error_stage="",
+                            error_message="",
+                            result_json="{}",
+                            stages_json="[]",
+                            cancel_requested=False,
+                        )
+                    )
                     await db.commit()
                     await db.refresh(existing)
+                    if (taken.rowcount or 0) != 1:
+                        # 另一个请求已抢先接管（或旧运行刚好完成），按现有状态处理。
+                        status = str(existing.status or "")
+                        if status == "running":
+                            return ClaimOutcome("conflict", existing, "running")
+                        if status in {"completed", "waiting"}:
+                            return ClaimOutcome("replay", existing, status)
+                        return ClaimOutcome("conflict", existing, status or "failed")
                     return ClaimOutcome("claimed", existing, "stale-takeover")
                 return ClaimOutcome("conflict", existing, "running")
             if status in {"completed", "waiting"}:

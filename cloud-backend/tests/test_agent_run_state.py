@@ -132,6 +132,28 @@ class AgentRunStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome.trace.id, row_id)
         self.assertEqual(outcome.trace.status, "running")
 
+    async def test_concurrent_stale_takeover_has_one_winner(self):
+        """同一条 stale 行被两个重发同时命中时，只能有一个接管成功。"""
+        await self._insert(
+            request_id="req-stale-race", user_id=11, project_id=None,
+            conversation_id="wx-stale-race", status="running",
+            started_at=datetime.now() - timedelta(hours=1),
+            updated_at=datetime.now() - timedelta(hours=1),
+        )
+
+        async def claim():
+            async with self.session_factory() as db:
+                return await agent_run_state.claim_run(
+                    db, user_id=11, project_id=None, conversation_id="wx-stale-race",
+                    request_id="req-stale-race", stale_seconds=60,
+                )
+
+        outcomes = await asyncio.gather(claim(), claim())
+        kinds = sorted(item.kind for item in outcomes)
+        self.assertEqual(kinds, ["claimed", "conflict"])
+        conflict = next(item for item in outcomes if item.kind == "conflict")
+        self.assertEqual(conflict.reason, "running")
+
     async def test_concurrent_claims_have_one_winner(self):
         async def claim(req: str):
             async with self.session_factory() as db:
