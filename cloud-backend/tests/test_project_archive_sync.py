@@ -99,7 +99,10 @@ def test_archive_sync_uses_project_library_member_folder_and_is_retryable(tmp_pa
             member_folder = await db.get(KbFolder, parent.parent_id)
             assert member_folder.name == "档案员"
             assert member_folder.owner_id == owner.id
-            assert member_folder.parent_id is None
+            # 成员文件夹统一挂在库根的「成员文件夹」容器下（2026-12-11）
+            member_root = await db.get(KbFolder, member_folder.parent_id)
+            assert member_root.name == "成员文件夹"
+            assert member_root.parent_id is None
 
             source_file.write_bytes(b"revision two")
             doc.content_revision = 2

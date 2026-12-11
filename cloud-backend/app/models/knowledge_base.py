@@ -238,8 +238,10 @@ PRESET_FOLDER_TREE_PERSONAL: list[dict] = [
 
 # 项目库里每个在岗成员一个根文件夹（owner_id 指向 users.id）。
 # 生成的文书只存一份，落在创建人的成员文件夹下：
-#   项目资料 / 张三 / 工作记录与表单 / 巡视记录
+#   项目资料 / 成员文件夹 / 张三 / 工作记录与表单 / 巡视记录
 # 「我的资料」= 直接定位到「张三」这个文件夹，同一份数据，不复制。
+MEMBER_ROOT_NAME = "成员文件夹"
+
 PRESET_FOLDER_TREE_MEMBER: list[dict] = [
     _WORK_RECORD_FOLDER,
     {"name": "我的文件"},
@@ -513,19 +515,60 @@ async def ensure_kb_folder_tree(
         await db.commit()
 
 
+async def ensure_member_root_folder(db: AsyncSession, kb_id: int) -> KbFolder:
+    """项目资料库根下的「成员文件夹」容器：所有成员的根文件夹都挂在它下面。
+
+    2026-12-11 起成员文件夹不再散落在库根（成员一多，公共分类会被挤下去）。
+    旧库在下次访问时惰性归位：库根上 owner_id 非空的文件夹统一迁进容器。
+    """
+    root = (
+        await db.execute(
+            select(KbFolder).where(
+                KbFolder.kb_id == kb_id,
+                KbFolder.parent_id.is_(None),
+                KbFolder.name == MEMBER_ROOT_NAME,
+            )
+        )
+    ).scalar_one_or_none()
+    if root is None:
+        root = KbFolder(
+            kb_id=kb_id,
+            parent_id=None,
+            name=MEMBER_ROOT_NAME,
+            # 与成员文件夹一致排在最前（sort_order 越小越前）
+            sort_order=-1,
+            is_preset=True,
+        )
+        db.add(root)
+        await db.flush()
+    # 旧结构归位（幂等）：owner_id 只标记成员文件夹，公共分类都是 NULL
+    await db.execute(
+        update(KbFolder)
+        .where(
+            KbFolder.kb_id == kb_id,
+            KbFolder.parent_id.is_(None),
+            KbFolder.owner_id.is_not(None),
+        )
+        .values(parent_id=root.id)
+    )
+    await db.flush()
+    return root
+
+
 async def ensure_member_folder(
     db: AsyncSession, kb_id: int, user, *, commit: bool = False
 ) -> KbFolder:
     """项目资料库里取/建某个成员的根文件夹（owner_id = 该用户）。
 
-    生成的文书落在 `<成员>/工作记录与表单/<类型>`；「我的资料」直接打开这个
-    文件夹，所以同一份文档不会写两次。
+    生成的文件落在 `<成员文件夹>/<成员>/工作记录与表单/<类型>`；「我的资料」
+    直接打开这个成员文件夹，所以同一份文档不会写两次。
     """
+    root = await ensure_member_root_folder(db, kb_id)
     folder = (
         await db.execute(
             select(KbFolder).where(
                 KbFolder.kb_id == kb_id,
-                KbFolder.parent_id.is_(None),
+                KbFolder.parent_id == root.id,
                 KbFolder.owner_id == user.id,
             )
         )
@@ -537,7 +580,7 @@ async def ensure_member_folder(
             (
                 await db.execute(
                     select(KbFolder.name).where(
-                        KbFolder.kb_id == kb_id, KbFolder.parent_id.is_(None)
+                        KbFolder.kb_id == kb_id, KbFolder.parent_id == root.id
                     )
                 )
             ).scalars().all()
@@ -548,10 +591,9 @@ async def ensure_member_folder(
             suffix += 1
         folder = KbFolder(
             kb_id=kb_id,
-            parent_id=None,
+            parent_id=root.id,
             name=name,
-            # 成员文件夹排在公共分类前面（sort_order 越小越前）
-            sort_order=-1,
+            sort_order=0,
             is_preset=False,
             owner_id=user.id,
         )

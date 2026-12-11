@@ -1,7 +1,7 @@
 """项目资料库的成员文件夹结构（2026-11-27）。
 
 口径：
-  * 生成的文书只写一份，落「项目资料库 / <创建人> / 工作记录与表单 / <类型>」；
+  * 生成的文书只写一份，落「项目资料库 / 成员文件夹 / <创建人> / 工作记录与表单 / <类型>」；
   * 每个在岗成员一个根文件夹（KbFolder.owner_id），「我的资料」只是定位过去；
   * 监理日记是个人工作记录，仍只进创建人个人库，不进项目库。
 """
@@ -156,7 +156,12 @@ def test_member_folders_per_creator_and_diary_stays_personal(tmp_path, monkeypat
             folder_b = await db.get(KbFolder, member_b.parent_id)
             assert folder_a.owner_id == owner.id and folder_a.name == "张三"
             assert folder_b.owner_id == colleague.id and folder_b.name == "李四"
-            assert folder_a.parent_id is None and folder_b.parent_id is None
+            # 成员文件夹统一挂在库根的「成员文件夹」容器下（2026-12-11）
+            root_a = await db.get(KbFolder, folder_a.parent_id)
+            root_b = await db.get(KbFolder, folder_b.parent_id)
+            assert root_a.id == root_b.id
+            assert root_a.name == "成员文件夹"
+            assert root_a.parent_id is None
 
             # 项目库里只有两份正式文书；日记不在项目库
             project_docs = (
